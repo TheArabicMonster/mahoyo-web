@@ -137,15 +137,11 @@ describe("mise en page logique (#319)", () => {
 });
 
 describe("extractTextPages", () => {
-  it("regroupe le texte par page ; [l] insère un retour à la ligne avant l'attente (#407)", () => {
-    const pages = extractTextPages("*start|\nBonjour[l]le monde.[p]\nDeuxième page.[p]\n@return\n", "t.ks");
+  it("regroupe le texte par page ; [l] attend sans saut de ligne, [r] passe à la ligne", () => {
+    const pages = extractTextPages("*start|\nBonjour [l]le monde.[l][r]\nLigne 2.[p]\nDeuxième page.[p]\n@return\n", "t.ks");
     expect(pages).toHaveLength(2);
     expect(pages[0]!.page).toBe(0);
-    // #407 : `[l]` coupe la ligne AVANT d'afficher l'indicateur de clic (fini l'icône au milieu
-    // d'une phrase) ; la sémantique du moteur reste retour à la ligne + attente de clic.
-    expect(pages[0]!.text).toContain("Bonjour");
-    expect(pages[0]!.text).toContain("\n");
-    expect(pages[0]!.text).toContain("le monde.");
+    expect(pages[0]!.text).toBe("Bonjour le monde.\nLigne 2.");
     expect(pages[1]!.text).toContain("Deuxième page.");
     expect(pages[0]!.scriptSizes).toEqual([]);
     expect(pages[0]!.nonSpaceChars).toBeGreaterThan(0);

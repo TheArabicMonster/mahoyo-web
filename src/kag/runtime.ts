@@ -795,7 +795,7 @@ export class Runtime {
         }
         case "tag": {
           if (token.name === "l") {
-            instructions.push({ kind: "text", segments: [{ lineBreak: true }, { pause: true }] });
+            instructions.push({ kind: "text", segments: [{ pause: true }] });
           } else if (token.name === "p") {
             instructions.push({ kind: "text", segments: [{ pause: true }] });
           } else if (token.name === "r") {

@@ -728,16 +728,21 @@ describe("parse — commandes visuelles secondaires (#85)", () => {
 });
 
 
-describe("sémantique [l]/[r] (#407)", () => {
-  it("[l] produit un retour à la ligne avant la pause ; [r] reste un saut de ligne", () => {
+describe("sémantique [l]/[r]", () => {
+  it("[l] est une pause de clic sans saut de ligne ; [r] seul porte le saut de ligne", () => {
     const page = parse(lex("Bonjour[l]le monde.[r]\n")).pages[0]!;
     const text = page.instructions.find((i) => i.kind === "text");
     expect(text?.kind).toBe("text");
     if (text?.kind === "text") {
-      expect(text.segments[0]).toEqual({ text: "Bonjour" });
-      expect(text.segments).toContainEqual({ lineBreak: true });
-      expect(text.segments).toContainEqual({ pause: true });
+      expect(text.segments).toEqual([{ text: "Bonjour" }, { pause: true }, { text: "le monde." }]);
     }
-    expect(page.instructions.some((i) => i.kind === "break")).toBe(true);
+    expect(page.instructions.filter((i) => i.kind === "break")).toHaveLength(1);
+  });
+
+  it("[l][r] produit exactement un seul saut de ligne (pas de ligne vide parasite)", () => {
+    const page = parse(lex("Ligne 1[l][r]\nLigne 2[p]\n")).pages[0]!;
+    expect(page.instructions.filter((i) => i.kind === "break")).toHaveLength(1);
+    const texts = page.instructions.filter((i) => i.kind === "text");
+    expect(texts.flatMap((t) => (t.kind === "text" ? t.segments : [])).some((s) => "lineBreak" in s)).toBe(false);
   });
 });

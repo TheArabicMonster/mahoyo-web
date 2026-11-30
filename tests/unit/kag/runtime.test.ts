@@ -509,16 +509,17 @@ describe("Runtime", () => {
     }
   });
 
-  it("[l] coupe la ligne avant l'icône et n'affiche pas la suite avant le clic (#407)", () => {
+  it("[l] attend le clic sans insérer de saut de ligne (seul [r] passe à la ligne)", () => {
     const SRC = `
 *page0|
-Quelques minutes plus tard, [l]ils trouvèrent un être vivant.[l]
+Quelques minutes plus tard, [l]ils trouvèrent un être vivant.[l][r]
+Ligne suivante.
 @pg
 `;
     const runtime = new Runtime(parse(lex(SRC)));
     const step = runtime.step();
     expectClick(step.stop, "line");
-    expect(step.events.some((e) => e.kind === "lineBreak")).toBe(true);
+    expect(step.events.some((e) => e.kind === "lineBreak")).toBe(false);
     const text = step.events
       .filter((e): e is Extract<RenderEvent, { kind: "text" }> => e.kind === "text")
       .flatMap((e) => e.segments)
@@ -526,6 +527,13 @@ Quelques minutes plus tard, [l]ils trouvèrent un être vivant.[l]
       .map((s) => (s as { text: string }).text)
       .join("");
     expect(text).toBe("Quelques minutes plus tard, ");
+    // Après clic : suite sur la même ligne, puis pause [l] sans saut de ligne.
+    const step2 = runtime.step();
+    expectClick(step2.stop, "line");
+    expect(step2.events.some((e) => e.kind === "lineBreak")).toBe(false);
+    // Après second clic : [r] émet exactement un seul lineBreak avant "Ligne suivante.".
+    const step3 = runtime.step();
+    expect(step3.events.filter((e) => e.kind === "lineBreak")).toHaveLength(1);
   });
 
   it("les animations page=back sont émises après la scène de transition (#408)", () => {

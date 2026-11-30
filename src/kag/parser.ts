@@ -886,8 +886,8 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
     case "return":
       return { kind: "return" };
     case "l":
-      // @l en commande : retour à la ligne **puis** attente de clic (showLineBreak du moteur).
-      return { kind: "text", segments: [{ lineBreak: true }, { pause: true }] };
+      // @l en commande = pause texte (attente de clic sans retour à la ligne, équivalent à [l]).
+      return { kind: "text", segments: [{ pause: true }] };
     case "p":
       // @p en commande = pause + page break (comme @pg avec [p]).
       return { kind: "text", segments: [{ pause: true }] };
@@ -1340,11 +1340,10 @@ export function parse(tokens: Token[]): ParsedScript {
         }
         case "tag": {
           if (token.name === "r") {
-            // [r] = attente de clic (le retour à la ligne est porté par [l], #407).
             flushBlockText();
-            instructions.push({ kind: "text", segments: [{ pause: true }] });
+            instructions.push({ kind: "break" });
           } else if (token.name === "l") {
-            blockPending.push({ lineBreak: true });
+            blockPending.push({ pause: true });
           } else if (token.name === "ruby") {
             const rubyArgs = parseRubyArgs(token.args);
             if (rubyArgs.baseText !== undefined) {
@@ -1522,8 +1521,8 @@ export function parse(tokens: Token[]): ParsedScript {
           flushText();
           current.instructions.push({ kind: "break" });
         } else if (token.name === "l") {
-          // [l] : retour à la ligne puis attente de clic (#407, icône en fin de ligne).
-          pendingSegments.push({ lineBreak: true }, { pause: true });
+          // [l] = attente de clic (showLineBreak affiche l'icône sans saut de ligne ; [r] fait le saut).
+          pendingSegments.push({ pause: true });
         } else if (token.name === "ruby") {
           // Set pending ruby for next text — DON'T flush here.
           // `char` numérique = nombre de caractères suivants ; `char` chaîne = texte de base
