@@ -187,6 +187,14 @@ height=576 type=13 effect=monocro noclear=1 srczoom=400 id=pb1`
   Un pivot au coin haut gauche repoussait l'image dans un coin de la fenêtre dès que
   `srcleft`/`srctop` sont négatifs (636 des 2 171 `@partbg` du corpus japonais) — correction #169
   conservée.
+- `bordersize=N` / `bordercolor=` : largeur (px logiques, **défaut 32**, `0` = bord net) du fondu
+  appliqué aux bords **intérieurs** du recadrage. Rendu par un masque CSS en dégradé linéaire
+  (`applyPartbgFeather`), borné à la moitié de la plus petite dimension du rect. Les bords qui
+  touchent le bord de l'écran ne sont pas adoucis. `bordersize` animé dans `@partbgact` : voir
+  étape 2 de la feuille de route (non encore implémenté).
+- `partbg=<storage>` (155 occurrences) : forme alternative désignant l'image source du recadrage.
+  Les sprites transformés (rotation/zoom) sont clippés dans le repère **non transformé** du stage
+  (wrapper `.mh-stage-partbg-clip`), avec remontée du `mix-blend-mode`.
 - `bgstorage` : remplace le fond de la page cible (via `@bg`, donc avec ses défauts de position).
 - `rule/time` : transition implicite (voir §2) ; `noclear` ne contrôle que le **backlay**
   effectué avant cette transition, pas l'effacement des calques.
@@ -354,12 +362,15 @@ Les noms de fichiers peuvent contenir des parenthèses :
 
 ### `[l]`, `[r]`, `[p]` (sauts et attentes de texte)
 
-- **`[l]`** : **retour à la ligne puis attente de clic**. Le saut de ligne est rendu **avant**
-  l'indicateur (`showLineBreak` du moteur), ce qui évite l'icône collée au milieu d'une phrase
-  (#407). La suite du texte attend le clic.
-- **`[r]`** : retour à la ligne simple.
+- **`[l]`** : **attente de clic sans retour à la ligne** (l'icône d'attente s'affiche en fin de
+  texte courant). Le saut de ligne n'est porté que par `[r]`.
+- **`[r]`** : retour à la ligne simple (instruction `break`, aucune attente).
+- **`[l][r]`** : attente puis saut de ligne, **sans ligne vide parasite** (l'ancienne sémantique
+  #407, qui faisait porter le saut à `[l]`, doublait le saut et provoquait des débordements de
+  texte sur `1-0`/`1-1`/`1-2` ; elle est abandonnée, 20 → 0 débordement).
 - **`[p]`** : attente de **fin de page** (icône de page) et changement de page.
-- `@l` en commande : même sémantique que `[l]` ; `@r` saut de ligne ; `@p` attente de page.
+- `@l` en commande : même sémantique que `[l]` (pause seule) ; `@r` saut de ligne ; `@p` attente
+  de page.
 
 ### `@playtimeline`, `@seloop`
 
