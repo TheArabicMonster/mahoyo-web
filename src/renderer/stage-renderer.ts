@@ -36,7 +36,7 @@ function decodeStorageName(url: string): string {
   }
 }
 import { PARTBG_INNER_ORIGIN, partbgInnerTransform, partbgWrapperTransform, spriteTransform } from "./transform-helpers.js";
-import { partbgClipRect, resolvePlacement, spriteAnchorSize, type ImageSize, type Rect } from "./sprite-placement.js";
+import { partbgClipRect, resolvePlacement, type ImageSize, type Rect } from "./sprite-placement.js";
 import { storageKey } from "@/core/storage-key.js";
 import { DecodableImage, decodeImage, ensureDecoded, type InflightDecodes } from "./image-decode.js";
 import { DecodedImageCache, decodedCacheLimitBytes } from "./image-cache.js";
@@ -1883,12 +1883,10 @@ export class DomStageRenderer implements StageRenderer {
             img.addEventListener("load", () => this.renderScene(true), { once: true });
           }
         }
-        // Ancrage effectif (center2left/center2top) : pour une image plus grande que la fenêtre,
-        // l'ancre moteur est plafonnée à la view area (stage) ; le CSS centrant par translate(-50%)
-        // sur la taille native, on compense de (taille native − taille de view area)/2 (#315).
-        const anchor = spriteAnchorSize(size ?? { width: STAGE_WIDTH, height: STAGE_HEIGHT }, STAGE_SIZE);
-        img.style.left = `${s.x + (size ? (size.width - anchor.width) / 2 : 0)}px`;
-        img.style.top = `${s.y + (size ? (size.height - anchor.height) / 2 : 0)}px`;
+        // Ancrage moteur (center2left/center2top) : le CSS centre déjà par translate(-50%, -50%)
+        // sur la taille native de l'image, donc left/top = center/vcenter directement.
+        img.style.left = `${s.x}px`;
+        img.style.top = `${s.y}px`;
         img.style.opacity = String(s.opacity);
         img.style.zIndex = String(s.z);
         img.style.visibility = s.visible === false ? "hidden" : "";

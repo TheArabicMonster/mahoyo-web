@@ -4,7 +4,7 @@
  * @vitest-environment node
  */
 import { describe, it, expect } from "vitest";
-import { KAG_LAYER_DEFAULT_SIZE, partbgClipRect, resolvePlacement, spriteAnchorSize, type PlacementParams } from "@/renderer/sprite-placement.js";
+import { partbgClipRect, resolvePlacement, spriteAnchorSize, type PlacementParams } from "@/renderer/sprite-placement.js";
 
 const STAGE = { width: 1024, height: 576 };
 const IMG = { width: 800, height: 600 };
@@ -27,17 +27,18 @@ describe("resolvePlacement — boîte et ancrage (#315)", () => {
     expect(p).toMatchObject({ x: 412, y: 238 });
   });
 
-  it("ancre une image plus grande que l'écran sur la view area (largeur stage + marge KAG)", () => {
-    const image = { width: 2048, height: 1152 };
-    expect(spriteAnchorSize(image, STAGE)).toEqual({ width: 1024, height: 576 + KAG_LAYER_DEFAULT_SIZE });
-    const p = place({ center: 512, vcenter: 288 }, image);
-    expect(p).toMatchObject({ x: 0, y: 288 - (576 + KAG_LAYER_DEFAULT_SIZE) / 2, width: 2048, height: 1152 });
+  it("ancre une image pleine hauteur (全) sur sa taille native sans la pousser hors écran", () => {
+    // 1-2.ks : 青子制服02b(全) (726×3043) avec center=408 vcenter=1119 → y = 1119 − 1521.5 = -402.5
+    // (buste/visage cadré dans le stage 576 px, au lieu de +815 px hors écran avec un plafond).
+    const image = { width: 726, height: 3043 };
+    expect(spriteAnchorSize(image)).toEqual({ width: 726, height: 3043 });
+    const p = place({ center: 408, vcenter: 1119 }, image);
+    expect(p).toMatchObject({ x: 408 - 363, y: 1119 - 1521.5, width: 726, height: 3043 });
   });
 
-  it("plan rapproché (#315) : 304×672 ancré sur la view area, pas sur la hauteur native", () => {
-    // vcenter=335 du script 1-2.ks : anchor 608 → top = 335 − 304 = 31 px logiques.
+  it("plan rapproché (304×672) ancré sur son centre natif", () => {
     const p = place({ center: 831, vcenter: 335 }, { width: 304, height: 672 });
-    expect(p).toMatchObject({ x: 831 - 152, y: 31, width: 304, height: 672 });
+    expect(p).toMatchObject({ x: 831 - 152, y: 335 - 336, width: 304, height: 672 });
   });
 
   it("applique zoom/rotation par transform autour du centre, sans translate(-50%)", () => {

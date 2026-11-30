@@ -22,17 +22,14 @@ export type ImageSize = { width: number; height: number };
 export type StageSize = { width: number; height: number };
 
 /**
- * Marge de la couche de base KAG (#315) : `CharacterLayer` utilise 32 comme taille de calque par
- * défaut (store/restore, `data/override/characterlayer.override.tjs`). La zone d'ancrage effective
- * d'un sprite ne dépasse pas `stage.height + 32` (mesuré sur le plan rapproché : 608 px logiques).
+ * Taille d'ancrage utilisée par `center2left/center2top` pour une image de sprite :
+ * les dimensions natives de l'image sans plafond à la taille du stage (un plafond à 608 px
+ * poussait les sprites pleine hauteur `(全)` de ~3000 px avec `vcenter ≈ 1100..1300` hors écran).
  */
-export const KAG_LAYER_DEFAULT_SIZE = 32;
-
-/** Taille de la « view area » utilisée par `center2left/center2top` pour une image de sprite. */
-export function spriteAnchorSize(imageSize: ImageSize, stage: StageSize): { width: number; height: number } {
+export function spriteAnchorSize(imageSize: ImageSize): { width: number; height: number } {
   return {
-    width: Math.min(imageSize.width, stage.width),
-    height: Math.min(imageSize.height, stage.height + KAG_LAYER_DEFAULT_SIZE),
+    width: imageSize.width,
+    height: imageSize.height,
   };
 }
 export type Rect = { x: number; y: number; width: number; height: number };
@@ -120,11 +117,9 @@ export function resolvePlacement(
   const crop = params.crop ?? null;
   const width = crop ? crop.width : imageSize.width;
   const height = crop ? crop.height : imageSize.height;
-  // Ancrage moteur : la couche ne peut pas dépasser la fenêtre (repère du stage). Pour une image
-  // plus grande que l'écran (plan rapproché 304×672 > 576), `center2top` utilise la hauteur de la
-  // **view area** (stage), pas la hauteur native de l'image : sans ce plafond le sprite est ancré
-  // ~48 px du stage trop haut (#315).
-  const anchor = spriteAnchorSize(imageSize, stage);
+  // Ancrage moteur KAG3 : center/vcenter désignent le centre de l'image native (`left = center - w/2`,
+  // `top = vcenter - h/2`), y compris pour les sprites pleine hauteur `(全)` (~3000 px, vcenter ≈ 1100–1300).
+  const anchor = spriteAnchorSize(imageSize);
   const anchorWidth = crop ? crop.width : anchor.width;
   const anchorHeight = crop ? crop.height : anchor.height;
   const x = center - anchorWidth / 2;
