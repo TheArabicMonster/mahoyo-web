@@ -128,6 +128,8 @@ export type AnimKeyframe = {
   srctop?: number;
   srczoomx?: number;
   srczoomy?: number;
+  /** Largeur du fondu de bordure d'un partbg (px), animable (`bordersize`). */
+  bordersize?: number;
   /** Luminosité (−255..255) et flou de boîte (px), props `-brightness` / `-xblur` / `-yblur`. */
   brightness?: number;
   blurx?: number;

@@ -8,6 +8,8 @@
  * Sémantique (figée par docs/KAG_MAHOYO_SEMANTICS.md) :
  * - `time` (absolu ms) → `offset` WAAPI (0..1) relatif à la durée totale.
  * - `interp` : `l`=linear, `n`=steps(1, end) palier, `~`=warning (linear).
+ * - `accel` d'une keyframe k : accélération du segment k → k+1 (même loi `easeProgress` que les
+ *   timelines, rendue en `linear(...)` CSS) ; ignorée pour un palier `n`.
  * - `loop=1` → `iterations: Infinity`.
  * - Props continues (center/vcenter/opacity/zoomx/zoomy/rotate) interpolées.
  * - Props discrètes (storage/effect/contrast/visible/type) appliquées
@@ -15,6 +17,7 @@
  * - `absolute` = z-index : appliqué discrètement (pas interpolé).
  */
 import type { AnimKeyframe, AnimationDef } from "@/kag/types.js";
+import { cssEasing } from "@/core/easing.js";
 import { partbgInnerTransform, spriteTransform } from "./transform-helpers.js";
 
 /** Un changement discret à appliquer à un instant t (ms). */
@@ -44,6 +47,9 @@ export type CompiledAction = {
   discrete: DiscreteChange[];
 };
 
+/** Variable CSS du fondu de bordure d'un partbg (animable une fois enregistrée en `<length>`). */
+export const FEATHER_VAR = "--mh-feather";
+
 const DISCRETE_FIELDS = new Set([
   "storage",
   "effect",
@@ -69,6 +75,7 @@ export function resolveKeyframes(kfs: readonly AnimKeyframe[]): AnimKeyframe[] {
     if (kf.zoomx === undefined && prev?.zoomx !== undefined) kf.zoomx = prev.zoomx;
     if (kf.zoomy === undefined && prev?.zoomy !== undefined) kf.zoomy = prev.zoomy;
     if (kf.rotate === undefined && prev?.rotate !== undefined) kf.rotate = prev.rotate;
+    if (kf.bordersize === undefined && prev?.bordersize !== undefined) kf.bordersize = prev.bordersize;
     if (kf.srcleft === undefined && prev?.srcleft !== undefined) kf.srcleft = prev.srcleft;
     if (kf.srctop === undefined && prev?.srctop !== undefined) kf.srctop = prev.srctop;
     if (kf.srczoomx === undefined && prev?.srczoomx !== undefined) kf.srczoomx = prev.srczoomx;
@@ -99,7 +106,7 @@ export function compileAction(def: AnimationDef): CompiledAction | null {
 
   for (const kf of resolveKeyframes(kfs)) {
     const offset = total > 0 ? kf.time / total : 0;
-    const easing = interpToEasing(kf.interp);
+    const easing = interpToEasing(kf.interp, kf.accel);
     const wrapperFrame: Keyframe = { offset, easing };
     const innerFrame: Keyframe = { offset, easing };
 
@@ -107,6 +114,8 @@ export function compileAction(def: AnimationDef): CompiledAction | null {
     if (kf.center !== undefined) wrapperFrame.left = `${kf.center}px`;
     if (kf.vcenter !== undefined) wrapperFrame.top = `${kf.vcenter}px`;
     if (kf.opacity !== undefined) wrapperFrame.opacity = kf.opacity;
+    // `bordersize` animé : variable CSS enregistrée (`--mh-feather`) lue par le masque de fondu.
+    if (kf.bordersize !== undefined) wrapperFrame[FEATHER_VAR] = `${Math.max(0, kf.bordersize)}px`;
     if (kf.zoomx !== undefined || kf.zoomy !== undefined || kf.rotate !== undefined) {
       wrapperFrame.transform = spriteTransform({
         zoomx: kf.zoomx ?? 1,
@@ -138,7 +147,7 @@ export function compileAction(def: AnimationDef): CompiledAction | null {
     }
 
     // N'ajoute la keyframe WAAPI que si elle a au moins une prop continue.
-    if (wrapperFrame.left !== undefined || wrapperFrame.top !== undefined || wrapperFrame.opacity !== undefined || wrapperFrame.transform !== undefined) {
+    if (wrapperFrame.left !== undefined || wrapperFrame.top !== undefined || wrapperFrame.opacity !== undefined || wrapperFrame[FEATHER_VAR] !== undefined || wrapperFrame.transform !== undefined) {
       wrapperKeyframes.push(wrapperFrame);
     }
     if (innerFrame.transform !== undefined) {
@@ -163,15 +172,15 @@ export function compileAction(def: AnimationDef): CompiledAction | null {
   };
 }
 
-function interpToEasing(interp: AnimKeyframe["interp"]): string {
+function interpToEasing(interp: AnimKeyframe["interp"], accel = 0): string {
   switch (interp) {
     case "n":
       return "steps(1, end)";
     case "~":
-      return "linear"; // warning → linear par défaut
     case "l":
     default:
-      return "linear";
+      // `~` = warning → linéaire ; `accel` non nul → courbe moteur échantillonnée.
+      return cssEasing(accel);
   }
 }
 

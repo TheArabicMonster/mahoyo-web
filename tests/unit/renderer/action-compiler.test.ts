@@ -197,3 +197,50 @@ describe("compileAction", () => {
     expect(compiled.keyframes.inner.some((k) => k.transform !== undefined)).toBe(true);
   });
 });
+
+describe("compileAction — accel par segment", () => {
+  const frame = (time: number, accel: number, interp: "l" | "n" | "~", center: number) => ({
+    time,
+    duration: 0,
+    interp,
+    easing: "linear",
+    accel,
+    center,
+  });
+
+  it("accel nul → easing linear", () => {
+    const c = compileAction({ storage: "t", keyframes: [frame(0, 0, "l", 0), frame(500, 0, "l", 100)] });
+    expect(c?.keyframes.wrapper[0]?.easing).toBe("linear");
+  });
+
+  it("accel non nul → courbe linear(...) sur le segment de la keyframe, pas sur les autres", () => {
+    const c = compileAction({
+      storage: "t",
+      keyframes: [frame(0, 3, "l", 0), frame(500, 0, "l", 100), frame(1000, 0, "l", 200)],
+    });
+    const w = c!.keyframes.wrapper;
+    // Selon le support CSS.supports (jsdom : absent) → ease-in ; sinon linear(...).
+    expect(String(w[0]?.easing)).toMatch(/^(linear\(|ease-in)/);
+    expect(w[1]?.easing).toBe("linear");
+  });
+
+  it("accel négatif → décélération", () => {
+    const c = compileAction({ storage: "t", keyframes: [frame(0, -3, "l", 0), frame(500, 0, "l", 100)] });
+    expect(String(c?.keyframes.wrapper[0]?.easing)).toMatch(/^(linear\(|ease-out)/);
+  });
+
+  it("palier n : accel ignoré (steps)", () => {
+    const c = compileAction({ storage: "t", keyframes: [frame(0, 5, "n", 0), frame(500, 0, "l", 100)] });
+    expect(c?.keyframes.wrapper[0]?.easing).toBe("steps(1, end)");
+  });
+});
+
+describe("compileAction — bordersize animé (@partbgact)", () => {
+  it("parse la colonne bordersize et l'émet en variable CSS --mh-feather avec carry", () => {
+    const def = defFrom("(0,0,l,0)(400,0,l,80)(800,0,l,)", "bordersize");
+    expect(def.keyframes.map((k) => k.bordersize)).toEqual([0, 80, 80]);
+    const c = compileAction(def)!;
+    const w = c.keyframes.wrapper;
+    expect(w.map((k) => (k as Record<string, unknown>)["--mh-feather"])).toEqual(["0px", "80px", "80px"]);
+  });
+});

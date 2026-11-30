@@ -242,8 +242,13 @@ keys=(time,accel,interp,<cols props>)(...)
   identique à l'`easing` par keyframe de la Web Animations API).
 - Pour `n` : `steps(1, end)` (palier).
 - Pour `l` : `linear`.
-- Pour accel > 0 : approximer par une fonction `linear(...)` CSS
-  (`t^a` pour a>0). 16 points suffisent.
+- **accel** de la keyframe k s'applique au segment k → k+1 : `cssEasing(accel)`
+  (`src/core/easing.ts`, même loi que les timelines : `t^k` si accel>0,
+  `1-(1-t)^k` si accel<0, rendue en `linear(...)` CSS) ; ignoré pour un palier `n`.
+- **bordersize** (colonne continue, `@partbgact`) : largeur du fondu de bordure
+  d'un partbg, animée via la variable CSS enregistrée `--mh-feather` lue par le
+  masque (sans `CSS.registerProperty`, le fondu reste statique). Limite : si le
+  fondu initial est 0, aucun masque n'est posé et l'animation n'a pas d'effet.
 
 ### Synchronisation
 Toutes les actions d'un même **step** partagent un `startTime` commun

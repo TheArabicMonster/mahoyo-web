@@ -158,6 +158,7 @@ function coerceProp(
     }
     case "left":
     case "top":
+    case "bordersize":
     case "srcleft":
     case "srctop": {
       const n = parseFloat(raw);

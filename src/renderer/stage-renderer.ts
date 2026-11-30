@@ -23,7 +23,7 @@ import {
   type StageRendererDeps,
   type StageReviewState,
 } from "./types.js";
-import { compileAction, resolveKeyframes, type DiscreteChange } from "./action-compiler.js";
+import { compileAction, FEATHER_VAR, resolveKeyframes, type DiscreteChange } from "./action-compiler.js";
 import { sampleTrack } from "./easing-track.js";
 
 /** Nom de storage lisible depuis une URL d'asset (diagnostic mode revue #400). */
@@ -300,6 +300,7 @@ export class DomStageRenderer implements StageRenderer {
 
   constructor(deps: StageRendererDeps) {
     this.resolver = deps.resolver;
+    registerFeatherProperty();
     this.imageDimensions = deps.imageDimensions ?? {};
     // Stats du cache décodé dans window.__mhPerf.summary() (#368) : no-op sans ?perf=1.
     this.perf.setImageCacheStats(() => this.decodedImages.stats());
@@ -1631,19 +1632,22 @@ export class DomStageRenderer implements StageRenderer {
       wrapper.style.removeProperty("-webkit-mask-composite");
       return;
     }
+    // Variable animable par `@partbgact` (prop `bordersize`) ; fallback = valeur statique.
+    wrapper.style.setProperty(FEATHER_VAR, `${feather}px`);
+    const F = `var(${FEATHER_VAR}, ${feather}px)`;
     const leftIn = centerX - crop.width / 2 > 0;
     const rightIn = centerX + crop.width / 2 < STAGE_WIDTH;
     const topIn = centerY - crop.height / 2 > 0;
     const bottomIn = centerY + crop.height / 2 < STAGE_HEIGHT;
     const masks: string[] = [];
     if (leftIn || rightIn) {
-      const lStop = leftIn ? `transparent 0px, black ${feather}px` : "black 0px";
-      const rStop = rightIn ? `black calc(100% - ${feather}px), transparent 100%` : "black 100%";
+      const lStop = leftIn ? `transparent 0px, black ${F}` : "black 0px";
+      const rStop = rightIn ? `black calc(100% - ${F}), transparent 100%` : "black 100%";
       masks.push(`linear-gradient(to right, ${lStop}, ${rStop})`);
     }
     if (topIn || bottomIn) {
-      const tStop = topIn ? `transparent 0px, black ${feather}px` : "black 0px";
-      const bStop = bottomIn ? `black calc(100% - ${feather}px), transparent 100%` : "black 100%";
+      const tStop = topIn ? `transparent 0px, black ${F}` : "black 0px";
+      const bStop = bottomIn ? `black calc(100% - ${F}), transparent 100%` : "black 100%";
       masks.push(`linear-gradient(to bottom, ${tStop}, ${bStop})`);
     }
     if (masks.length === 0) {
@@ -3580,6 +3584,20 @@ export class DomStageRenderer implements StageRenderer {
 
   private resolveAsset(ref: AssetRef): string {
     return this.resolver.image(ref);
+  }
+}
+
+/** Enregistre `--mh-feather` en `<length>` pour que WAAPI puisse l'animer (idempotent, no-op sans support). */
+let featherRegistered = false;
+function registerFeatherProperty(): void {
+  if (featherRegistered) return;
+  featherRegistered = true;
+  try {
+    if (typeof CSS !== "undefined" && typeof CSS.registerProperty === "function") {
+      CSS.registerProperty({ name: FEATHER_VAR, syntax: "<length>", inherits: false, initialValue: "0px" });
+    }
+  } catch {
+    // Déjà enregistrée ou non supportée : le fondu reste statique.
   }
 }
 
