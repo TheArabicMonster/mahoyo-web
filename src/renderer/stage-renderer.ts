@@ -1182,7 +1182,7 @@ export class DomStageRenderer implements StageRenderer {
         font-size: ${FRAME_TEXT_REM}rem;
         line-height: ${FRAME_TEXT_LINE_HEIGHT};
         letter-spacing: ${FRAME_TEXT_LETTER_SPACING};
-        text-shadow: 0 0 3px rgba(0,0,0,0.85), 1px 1px 2px rgba(0,0,0,0.7);
+        text-shadow: -1px 0 1px rgba(0,0,0,0.95), 1px 0 1px rgba(0,0,0,0.95), 0 -1px 1px rgba(0,0,0,0.95), 0 1px 1px rgba(0,0,0,0.95), 1px 1px 3px rgba(0,0,0,0.85);
       }
       /* [graph] (#284) : image inline dans le flux de texte (emoji), hauteur alignée sur la ligne. */
       .mh-stage-graph {
