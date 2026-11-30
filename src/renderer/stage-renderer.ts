@@ -1593,7 +1593,7 @@ export class DomStageRenderer implements StageRenderer {
   private partbgClipFor(sprite: { partbgId?: string }): Rect | null {
     if (!sprite.partbgId) return null;
     const parent = this.currentScene.sprites.find(
-      (candidate) => candidate.id === sprite.partbgId && candidate.crop,
+      (candidate) => candidate.crop && (candidate.id === sprite.partbgId || candidate.storage === sprite.partbgId),
     );
     if (!parent?.crop) return null;
     return partbgClipRect({ center: parent.x, vcenter: parent.y, crop: parent.crop });
@@ -1856,6 +1856,13 @@ export class DomStageRenderer implements StageRenderer {
         // décodage (plus de boîte 0×0 ni de translate(-50%) sur un point) ; le placement absolu et le
         // clip partbgid sont calculés par `resolvePlacement`.
         const size = this.imageSizeOf(s.storage) ?? (img.complete && img.naturalWidth > 0 ? { width: img.naturalWidth, height: img.naturalHeight } : null);
+        const clipRect = this.partbgClipFor(s);
+        const hasTransform =
+          (s.rotate !== undefined && s.rotate !== 0) ||
+          (s.zoomx !== undefined && s.zoomx !== 100) ||
+          (s.zoomy !== undefined && s.zoomy !== 100);
+        const useClipWrapper = clipRect !== null && (hasTransform || !size);
+
         if (size) {
           const placement = resolvePlacement(
             {
@@ -1866,14 +1873,15 @@ export class DomStageRenderer implements StageRenderer {
               rotate: s.rotate,
               afx: s.afx,
               afy: s.afy,
-              clipRect: this.partbgClipFor(s),
+              clipRect,
             },
             size,
             STAGE_SIZE,
           );
           img.style.width = `${size.width}px`;
           img.style.height = `${size.height}px`;
-          this.applySpriteClip(img, placement);
+          if (useClipWrapper) img.style.removeProperty("clip-path");
+          else this.applySpriteClip(img, placement);
         } else {
           // Taille inconnue : ne pas figer une boîte 0×0, re-rendre après décodage.
           img.style.removeProperty("width");
@@ -1904,14 +1912,50 @@ export class DomStageRenderer implements StageRenderer {
         // Point d'ancrage du zoom/rotation (aiguilles d'horloge : afx/afy du moteur).
         if (s.afx !== undefined && s.afy !== undefined) img.style.transformOrigin = `${s.afx}px ${s.afy}px`;
         else img.style.removeProperty("transform-origin");
-        this.spritesEl.appendChild(img);
+
+        if (useClipWrapper && clipRect) {
+          // Conteneur de clip non transformé dans le repère du stage : même un sprite tourné/zoomé
+          // (ex. faisceaux rotate=-172° ou dégradé rotate=-90°) reste strictement clippé au partbg.
+          let clipWrap =
+            img.parentElement?.classList.contains("mh-stage-partbg-clip")
+              ? (img.parentElement as HTMLElement)
+              : null;
+          if (!clipWrap) {
+            clipWrap = document.createElement("div");
+            clipWrap.className = "mh-stage-partbg-clip";
+            clipWrap.style.position = "absolute";
+            clipWrap.style.inset = "0";
+            clipWrap.style.pointerEvents = "none";
+          }
+          const cTop = Math.max(0, clipRect.y);
+          const cLeft = Math.max(0, clipRect.x);
+          const cRight = Math.max(0, STAGE_WIDTH - (clipRect.x + clipRect.width));
+          const cBottom = Math.max(0, STAGE_HEIGHT - (clipRect.y + clipRect.height));
+          clipWrap.style.clipPath = `inset(${cTop}px ${cRight}px ${cBottom}px ${cLeft}px)`;
+          clipWrap.style.zIndex = String(s.z);
+          // Remonter mix-blend-mode sur le wrapper (clip-path isole sinon le stacking context).
+          const blend = img.style.mixBlendMode;
+          if (blend) {
+            clipWrap.style.mixBlendMode = blend;
+            img.style.removeProperty("mix-blend-mode");
+          } else {
+            clipWrap.style.removeProperty("mix-blend-mode");
+          }
+          if (img.parentElement !== clipWrap) clipWrap.appendChild(img);
+          this.spritesEl.appendChild(clipWrap);
+        } else {
+          const oldWrap = img.parentElement?.classList.contains("mh-stage-partbg-clip") ? img.parentElement : null;
+          this.spritesEl.appendChild(img);
+          if (oldWrap) oldWrap.remove();
+        }
       }
     }
 
     // Retire les sprites disparus (+ annule leurs animations).
     for (const [id, el] of this.spriteEls) {
       if (!seen.has(id)) {
-        el.remove();
+        const host = el.parentElement?.classList.contains("mh-stage-partbg-clip") ? el.parentElement : el;
+        host.remove();
         this.spriteEls.delete(id);
         this.stopAnimation(id);
         this.pendingAnimations.delete(id);

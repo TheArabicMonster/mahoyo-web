@@ -283,7 +283,7 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
         opacity: args.opacity !== undefined ? parseIntArg(args.opacity) / 255 : undefined,
         page: parsePageLayer(args.page),
         id: args.id,
-        partbgId: args.partbgid,
+        partbgId: args.partbgid ?? (args.partbg ? normStorage(args.partbg) : undefined),
         time: parseIntArg(args.time),
         rule: args.rule,
         nowait: args.nowait === "1",
@@ -405,7 +405,7 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
       const keyframes = parseActionKeys(args.keys, args.props);
       const loop = args.loop === "1";
       const id = args.id;
-      const partbgid = args.partbgid;
+      const partbgid = args.partbgid ?? (args.partbg ? normStorage(args.partbg) : undefined);
 
       if (keyframes.length >= 2) {
         // On a des vraies keyframes -> instruction animate

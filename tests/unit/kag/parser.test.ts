@@ -745,4 +745,15 @@ describe("sémantique [l]/[r]", () => {
     const texts = page.instructions.filter((i) => i.kind === "text");
     expect(texts.flatMap((t) => (t.kind === "text" ? t.segments : [])).some((s) => "lineBreak" in s)).toBe(false);
   });
+
+  it("parse partbg=<storage> comme partbgId sur @fg et @fgact", () => {
+    const page = parse(
+      lex("@fg storage=grad center=355 vcenter=288 rotate=-90 partbg=im01\n@pg\n"),
+    ).pages[0]!;
+    const fg = page.instructions.find((i) => i.kind === "fg");
+    expect(fg?.kind).toBe("fg");
+    if (fg?.kind === "fg") {
+      expect(fg.partbgId).toBe("im01");
+    }
+  });
 });

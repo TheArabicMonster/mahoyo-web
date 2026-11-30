@@ -1854,4 +1854,33 @@ describe("Sprites — dimensions réservées et clip partbgid (#315)", () => {
     const img = root.querySelector<HTMLImageElement>('[data-sprite-id="p2"]')!;
     expect(img.style.clipPath).toBe("");
   });
+
+  it("enveloppe un sprite partbg/partbgid tourné dans un conteneur de clip non transformé", async () => {
+    await applyScene([
+      {
+        id: "pb1",
+        storage: "hallway",
+        x: 731,
+        y: 288,
+        z: 1000,
+        opacity: 1,
+        crop: { width: 517, height: 576, srcLeft: 0, srcTop: 0, srcZoomX: 100, srcZoomY: 100 },
+      },
+      {
+        id: "grad",
+        storage: "grand",
+        x: 355,
+        y: 288,
+        z: 1000,
+        opacity: 1,
+        rotate: -90,
+        partbgId: "hallway", // référence par storage du partbg
+      },
+    ]);
+    const img = root.querySelector<HTMLImageElement>('[data-sprite-id="grad"]')!;
+    const wrap = img.parentElement!;
+    expect(wrap.className).toBe("mh-stage-partbg-clip");
+    expect(wrap.style.clipPath).toBe("inset(0px 34.5px 0px 472.5px)");
+    expect(img.style.clipPath).toBe("");
+  });
 });
