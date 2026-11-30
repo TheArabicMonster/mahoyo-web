@@ -140,8 +140,8 @@ export const APPROXIMATIONS: readonly Approximation[] = [
     id: "action-modules-subset",
     ecart:
       "Seul le module d'action réellement utilisé (LayerNormalMoveModule) est complet : les autres modules " +
-      "sont approximés en translation linéaire et l'accélération `accel` n'est pas interpolée (les keyframes " +
-      "du port sont linéaires) ; `needlayer` (création du calque manquant) n'est pas reproduit.",
+      "sont approximés en translation linéaire et `accel` de `@action` n'est pas interpolé (les keyframes " +
+      "`@fgact`/`@bgact`/`@partbgact` l'appliquent par segment) ; `needlayer` (création du calque manquant) n'est pas reproduit.",
     issue: APPROXIMATIONS_ISSUE,
     test: "tests/unit/kag/actions-runtime.test.ts",
     compteur: 1,
