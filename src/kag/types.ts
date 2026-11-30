@@ -278,12 +278,12 @@ export type Instruction =
       /** Ne pas exécuter le backlay après une transition bloquante (`@trans noback=1`, #253). */
       noback?: boolean;
     }
-  | { kind: "play"; storage: string; volume?: number }
+  | { kind: "play"; storage: string; volume?: number; time?: number; delay?: number }
   | { kind: "playstop"; time?: number }
   | { kind: "playpause"; time: number; storage?: string }
   | { kind: "playresume"; time: number; volume: number; storage?: string }
   | { kind: "fadebgm"; time: number; volume?: number }
-  | { kind: "se"; storage: string; volume?: number; loop?: boolean; delay?: number }
+  | { kind: "se"; storage: string; volume?: number; loop?: boolean; delay?: number; time?: number }
   | { kind: "seact"; storage: string; delay: number; fadeIn: number; volume: number; loop: boolean; cond?: string }
   | { kind: "playtimeline"; scene: number; next?: number }
   | { kind: "sestop"; storage?: string; time?: number }

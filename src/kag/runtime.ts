@@ -2523,6 +2523,8 @@ export class Runtime {
           storage: instruction.storage,
           loop: true,
           volume: (instruction.volume ?? 100) / 100,
+          ...(instruction.delay !== undefined && instruction.delay > 0 ? { delay: instruction.delay } : {}),
+          ...(instruction.time !== undefined && instruction.time > 0 ? { fadeIn: instruction.time } : {}),
         });
         break;
       }
@@ -2565,7 +2567,10 @@ export class Runtime {
         const loop = instruction.kind === "se" ? (instruction.loop ?? false) : instruction.loop;
         const volume = (instruction.kind === "se" ? (instruction.volume ?? 100) : instruction.volume) / 100;
         const delay = instruction.delay;
-        const fadeIn = instruction.kind === "se" ? undefined : instruction.fadeIn;
+        const fadeIn =
+          instruction.kind === "se"
+            ? (instruction.time !== undefined && instruction.time > 0 ? instruction.time : undefined)
+            : instruction.fadeIn;
         // #358 : une voix Steam passe par `voice` (volume voix, pas de coupure d'ambiance).
         const channel: AudioChannel = isVoiceStorage(storage) ? "voice" : this.allocateSeChannel(storage, loop);
         this.recordSeChannel(channel, storage, loop, volume);

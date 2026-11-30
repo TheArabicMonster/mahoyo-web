@@ -564,6 +564,8 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
         kind: "play",
         storage: normStorage(args.storage),
         volume: args.volume !== undefined ? parseIntArg(args.volume) : undefined,
+        ...(args.time !== undefined ? { time: parseIntArg(args.time) } : {}),
+        ...(args.delay !== undefined ? { delay: parseIntArg(args.delay) } : {}),
       };
     case "playpause":
       // Pause de la BGM avec fondu ; `storage` désigne la piste concernée.
@@ -617,6 +619,7 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
         volume: args.volume !== undefined ? parseIntArg(args.volume) : undefined,
         loop: args.loop === "1" || args.loop === "true",
         delay: args.delay !== undefined ? parseIntArg(args.delay) : undefined,
+        ...(args.time !== undefined ? { time: parseIntArg(args.time) } : {}),
       };
     case "seloop": {
       // @seloop = SE en boucle avec fondu d'entrée (time) ; accepte cond=.

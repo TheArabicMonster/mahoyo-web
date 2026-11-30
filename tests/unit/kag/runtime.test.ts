@@ -509,6 +509,22 @@ describe("Runtime", () => {
     }
   });
 
+  it("@play transmet delay/time et @se transmet time (fadeIn)", () => {
+    const rt = new Runtime(
+      parse(lex("@play delay=1000 storage=m19 volume=100 time=500\n@se storage=se01001 volume=55 loop=1 time=1500\nTexte[p]\n")),
+    );
+    const step = rt.step();
+    const audio = step.events
+      .filter((e): e is Extract<RenderEvent, { kind: "audio" }> => e.kind === "audio")
+      .map((e) => e.event);
+    expect(audio).toContainEqual(
+      expect.objectContaining({ kind: "play", channel: "bgm", storage: "m19", delay: 1000, fadeIn: 500 }),
+    );
+    expect(audio).toContainEqual(
+      expect.objectContaining({ kind: "play", storage: "se01001", loop: true, fadeIn: 1500 }),
+    );
+  });
+
   it("[l] attend le clic sans insérer de saut de ligne (seul [r] passe à la ligne)", () => {
     const SRC = `
 *page0|
