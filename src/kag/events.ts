@@ -67,6 +67,8 @@ export type SpriteState = {
     srcZoomX: number;
     srcZoomY: number;
     bgStorage?: string;
+    borderSize?: number;
+    borderColor?: string;
   };
   /** Pour @fg/@fgact partbgid= : id du partbg parent (clipage). */
   partbgId?: string;
