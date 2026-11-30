@@ -60,6 +60,10 @@ export type CropSpec = {
   srcZoomX: number;
   /** Zoom source Y (100 = 1.0). */
   srcZoomY: number;
+  /** Largeur du fondu de bordure `@partbg bordersize=` (px logiques ; défaut moteur 32, 0 = net). */
+  borderSize?: number;
+  /** Couleur de bordure `@partbg bordercolor=` (`"none"` ou `0xRRGGBB`). */
+  borderColor?: string;
   /** Fond derrière le crop (storage). */
   bgStorage?: string;
 };

@@ -1612,6 +1612,59 @@ export class DomStageRenderer implements StageRenderer {
     el.style.clipPath = `inset(${top}px ${right}px ${bottom}px ${left}px)`;
   }
 
+  /**
+   * Adoucit les bords intérieurs d'un `@partbg` (`bordersize` défaut 32 px, `0` = net) par un
+   * masque CSS en dégradé linéaire, fidèle au fondu de bordure du moteur Mahoyo.
+   */
+  private applyPartbgFeather(
+    wrapper: HTMLElement,
+    centerX: number,
+    centerY: number,
+    crop: { width: number; height: number; borderSize?: number },
+  ): void {
+    const raw = crop.borderSize ?? 32;
+    const feather = Math.max(0, Math.min(raw, Math.floor(Math.min(crop.width, crop.height) / 2)));
+    if (feather <= 0) {
+      wrapper.style.removeProperty("mask-image");
+      wrapper.style.removeProperty("-webkit-mask-image");
+      wrapper.style.removeProperty("mask-composite");
+      wrapper.style.removeProperty("-webkit-mask-composite");
+      return;
+    }
+    const leftIn = centerX - crop.width / 2 > 0;
+    const rightIn = centerX + crop.width / 2 < STAGE_WIDTH;
+    const topIn = centerY - crop.height / 2 > 0;
+    const bottomIn = centerY + crop.height / 2 < STAGE_HEIGHT;
+    const masks: string[] = [];
+    if (leftIn || rightIn) {
+      const lStop = leftIn ? `transparent 0px, black ${feather}px` : "black 0px";
+      const rStop = rightIn ? `black calc(100% - ${feather}px), transparent 100%` : "black 100%";
+      masks.push(`linear-gradient(to right, ${lStop}, ${rStop})`);
+    }
+    if (topIn || bottomIn) {
+      const tStop = topIn ? `transparent 0px, black ${feather}px` : "black 0px";
+      const bStop = bottomIn ? `black calc(100% - ${feather}px), transparent 100%` : "black 100%";
+      masks.push(`linear-gradient(to bottom, ${tStop}, ${bStop})`);
+    }
+    if (masks.length === 0) {
+      wrapper.style.removeProperty("mask-image");
+      wrapper.style.removeProperty("-webkit-mask-image");
+      wrapper.style.removeProperty("mask-composite");
+      wrapper.style.removeProperty("-webkit-mask-composite");
+      return;
+    }
+    const value = masks.join(", ");
+    wrapper.style.maskImage = value;
+    wrapper.style.setProperty("-webkit-mask-image", value);
+    if (masks.length > 1) {
+      wrapper.style.maskComposite = "intersect";
+      wrapper.style.setProperty("-webkit-mask-composite", "source-in");
+    } else {
+      wrapper.style.removeProperty("mask-composite");
+      wrapper.style.removeProperty("-webkit-mask-composite");
+    }
+  }
+
   /** Calque de fond actuellement affiché (double tampon #373), null avant montage. */
   private activeBgLayer(): HTMLImageElement | null {
     return this.bgLayers[this.bgActiveLayer];
@@ -1793,6 +1846,7 @@ export class DomStageRenderer implements StageRenderer {
         wrapper.style.zIndex = String(s.z);
         wrapper.style.visibility = s.visible === false ? "hidden" : "";
         wrapper.style.transform = partbgWrapperTransform();
+        this.applyPartbgFeather(wrapper, s.x, s.y, crop);
         applyAppearance(wrapper, this.appearanceWithWarning(s), this.filterRegistry, this.envEffects);
         // Fond derrière le crop (bgstorage).
         if (crop.bgStorage) {

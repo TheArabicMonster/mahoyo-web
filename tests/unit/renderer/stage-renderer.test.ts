@@ -1883,4 +1883,31 @@ describe("Sprites — dimensions réservées et clip partbgid (#315)", () => {
     expect(wrap.style.clipPath).toBe("inset(0px 34.5px 0px 472.5px)");
     expect(img.style.clipPath).toBe("");
   });
+
+  it("applique un masque de fondu sur les bords intérieurs d'un @partbg (bordersize=0 désactive)", async () => {
+    await applyScene([
+      {
+        id: "pb-soft",
+        storage: "bgwin",
+        x: 731,
+        y: 288,
+        z: 1000,
+        opacity: 1,
+        crop: { width: 517, height: 576, srcLeft: 0, srcTop: 0, srcZoomX: 100, srcZoomY: 100, borderSize: 40 },
+      },
+      {
+        id: "pb-sharp",
+        storage: "bgwin",
+        x: 512,
+        y: 288,
+        z: 1001,
+        opacity: 1,
+        crop: { width: 500, height: 576, srcLeft: 0, srcTop: 0, srcZoomX: 100, srcZoomY: 100, borderSize: 0 },
+      },
+    ]);
+    const soft = root.querySelector<HTMLElement>('[data-sprite-id="pb-soft"]')!;
+    const sharp = root.querySelector<HTMLElement>('[data-sprite-id="pb-sharp"]')!;
+    expect(soft.style.getPropertyValue("-webkit-mask-image")).toContain("40px");
+    expect(sharp.style.getPropertyValue("-webkit-mask-image")).toBe("");
+  });
 });

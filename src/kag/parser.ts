@@ -472,6 +472,8 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
       // srczoom (uniforme) ou srczoomx/srczoomy (séparé). Défaut 100.
       const srcZoomX = args.srczoomx !== undefined ? parseIntArg(args.srczoomx) : parseIntArg(args.srczoom, 100);
       const srcZoomY = args.srczoomy !== undefined ? parseIntArg(args.srczoomy) : parseIntArg(args.srczoom, 100);
+      const borderSize = args.bordersize !== undefined ? parseIntArg(args.bordersize) : undefined;
+      const borderColor = args.bordercolor;
       const crop: CropSpec = {
         width: parseIntArg(args.width),
         height: parseIntArg(args.height),
@@ -480,6 +482,8 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
         srcZoomX,
         srcZoomY,
         bgStorage: bgstorage,
+        ...(borderSize !== undefined ? { borderSize } : {}),
+        ...(borderColor !== undefined ? { borderColor } : {}),
       };
       return {
         kind: "partbg",
