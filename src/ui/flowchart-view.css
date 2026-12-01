@@ -727,18 +727,46 @@
   stroke: var(--mh-flow-edge-taken);
 }
 
-/* Interlude partagé (26 arêtes dans un même couloir) : estompées, sauf parcourues ou survolées. */
-.mh-flow-edge[data-hub="true"]:not([data-taken="true"]) {
-  opacity: 0.25;
+/* Interlude partagé (26 arêtes inter-chapitres) : masquées par défaut pour éviter les rails verticaux, révélées au survol/focus. */
+.mh-flow-edge[data-hub="true"] {
+  opacity: 0;
 }
 
-.mh-flow-edge[data-hub="true"][data-taken="true"] {
-  opacity: 0.7;
+.mh-flow-stage.has-spotlight .mh-flow-edge:not(.is-lit) {
+  opacity: 0.14;
+}
+
+.mh-flow-stage.has-spotlight .mh-flow-edge[data-hub="true"]:not(.is-lit) {
+  opacity: 0;
+}
+
+.mh-flow-stage.has-spotlight .mh-flow-node:not(.is-spotlight):not(.is-neighbor) {
+  opacity: 0.36;
+}
+
+.mh-flow-node.is-neighbor {
+  z-index: 2;
+}
+
+.mh-flow-node.is-neighbor .mh-flow-shape {
+  box-shadow: 0 0 0 1px var(--mh-cyan-glint), 0 4px 12px rgba(0, 192, 192, 0.35);
 }
 
 .mh-flow-edge.is-lit {
   stroke: var(--mh-cyan-glint);
+  stroke-width: 3;
   opacity: 1;
+  filter: drop-shadow(0 0 4px rgba(95, 207, 197, 0.7));
+}
+
+.mh-flow-edge.is-lit.is-in {
+  stroke: var(--mh-cyan-glint);
+  filter: drop-shadow(0 0 4px rgba(95, 207, 197, 0.75));
+}
+
+.mh-flow-edge.is-lit.is-out {
+  stroke: var(--mh-select);
+  filter: drop-shadow(0 0 4px rgba(192, 247, 144, 0.7));
 }
 
 .mh-flow-arrow {
@@ -747,6 +775,14 @@
 
 .mh-flow-arrow-taken {
   fill: var(--mh-flow-edge-taken);
+}
+
+.mh-flow-arrow-in {
+  fill: var(--mh-cyan-glint);
+}
+
+.mh-flow-arrow-out {
+  fill: var(--mh-select);
 }
 
 .mh-flow-choice {

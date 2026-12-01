@@ -305,18 +305,19 @@ export function labelLines(label: string, maxWidth = 24): string[] {
     });
 }
 
-/** Dimensions cinématiques 16:9 des cartes dans l'écran Flowchart. */
+/** Dimensions cinématiques 16:9 des cartes dans l'écran Flowchart (colonnes côte à côte façon Tsukihime). */
 const FLOW_VIEW_LAYOUT = {
   nodeWidth: 148,
   nodeHeight: 84,
   gapX: 36,
   gapY: 44,
-  groupPadding: 24,
+  groupPadding: 22,
   groupHeaderHeight: 40,
-  groupGap: 48,
-  sectionGap: 76,
+  groupGap: 36,
+  sectionGap: 72,
   sectionHeaderHeight: 44,
-  hubGap: 76,
+  hubGap: 56,
+  groupDirection: "horizontal",
 } as const;
 
 const layoutCache = new WeakMap<StoryGraph, FlowLayout>();
@@ -496,40 +497,113 @@ function round(n: number): number {
   return Math.round(n * 10) / 10;
 }
 
+function edgePathData(
+  points: FlowEdgeLayout["points"],
+  external: boolean,
+  startDx = 0,
+  endDx = 0,
+): string {
+  if (points.length < 2) return "";
+  const shifted = points.map((p, idx) => {
+    if (idx === 0) return { x: p.x + startDx, y: p.y };
+    if (idx === points.length - 1) return { x: p.x + endDx, y: p.y };
+    return p;
+  });
+  const first = shifted[0]!;
+  const last = shifted[shifted.length - 1]!;
+  // Connexion locale entre deux niveaux adjacents (façon Tsukihime) : courbe de Bézier fluide en S.
+  if (!external && shifted.length <= 4 && last.y > first.y && last.y - first.y <= FLOW_VIEW_LAYOUT.gapY + 8) {
+    const midY = (first.y + last.y) / 2;
+    if (Math.abs(last.x - first.x) < 1) {
+      return `M${round(first.x)} ${round(first.y)} L${round(last.x)} ${round(last.y)}`;
+    }
+    return `M${round(first.x)} ${round(first.y)} C${round(first.x)} ${round(midY)}, ${round(last.x)} ${round(midY)}, ${round(last.x)} ${round(last.y)}`;
+  }
+  return pathData(shifted);
+}
+
+type EdgeGraphIndex = {
+  incoming: Map<number, SVGElement[]>;
+  outgoing: Map<number, SVGElement[]>;
+  neighbors: Map<number, Set<number>>;
+};
+
 function renderEdges(
   layout: FlowLayout,
   graph: StoryGraph,
   hubIds: ReadonlySet<string>,
   taken: ReadonlySet<number>,
   nodeIndex: ReadonlyMap<string, number>,
-  edgesOfNode: Map<number, SVGElement[]>,
+  edgeIndex: EdgeGraphIndex,
 ): SVGSVGElement {
   const svg = s("svg", { width: layout.width, height: layout.height, viewBox: `0 0 ${layout.width} ${layout.height}` }, "mh-flow-edges");
   svg.setAttribute("aria-hidden", "true");
   svg.setAttribute("focusable", "false");
   const defs = s("defs");
-  for (const [id, cls] of [["mh-flow-arrow", "mh-flow-arrow"], ["mh-flow-arrow-taken", "mh-flow-arrow mh-flow-arrow-taken"]] as const) {
+  for (const [id, cls] of [
+    ["mh-flow-arrow", "mh-flow-arrow"],
+    ["mh-flow-arrow-taken", "mh-flow-arrow mh-flow-arrow-taken"],
+    ["mh-flow-arrow-in", "mh-flow-arrow mh-flow-arrow-in"],
+    ["mh-flow-arrow-out", "mh-flow-arrow mh-flow-arrow-out"],
+  ] as const) {
     const marker = s("marker", { id, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 8, markerHeight: 8, markerUnits: "userSpaceOnUse", orient: "auto" });
     marker.appendChild(s("path", { d: "M0 0 L10 5 L0 10 z" }, cls));
     defs.appendChild(marker);
   }
   svg.appendChild(defs);
 
+  // Étalement des points d'attache sur les nœuds à plusieurs sorties/entrées locales (évite les flèches superposées).
+  const outGroups = new Map<string, FlowEdgeLayout[]>();
+  const inGroups = new Map<string, FlowEdgeLayout[]>();
+  for (const e of layout.edges) {
+    if (e.external || e.from === e.to) continue;
+    outGroups.set(e.from, [...(outGroups.get(e.from) ?? []), e]);
+    inGroups.set(e.to, [...(inGroups.get(e.to) ?? []), e]);
+  }
+  const startOffset = new Map<number, number>();
+  const endOffset = new Map<number, number>();
+  const spread = (group: FlowEdgeLayout[], otherX: (e: FlowEdgeLayout) => number, out: Map<number, number>): void => {
+    if (group.length <= 1) return;
+    const sorted = [...group].sort((a, b) => otherX(a) - otherX(b) || a.index - b.index);
+    const maxSpan = FLOW_VIEW_LAYOUT.nodeWidth * 0.44;
+    const step = Math.min(20, maxSpan / (sorted.length - 1));
+    const half = ((sorted.length - 1) * step) / 2;
+    sorted.forEach((e, idx) => out.set(e.index, idx * step - half));
+  };
+  for (const group of outGroups.values()) spread(group, (e) => e.points[e.points.length - 1]?.x ?? 0, startOffset);
+  for (const group of inGroups.values()) spread(group, (e) => e.points[0]?.x ?? 0, endOffset);
+
   // Les arêtes parcourues sont tracées en dernier, donc au-dessus des autres.
   const ordered = [...layout.edges].sort((a, b) => Number(taken.has(a.index)) - Number(taken.has(b.index)));
   for (const e of ordered) {
     const isTaken = taken.has(e.index);
     const hub = hubIds.has(e.from) || hubIds.has(e.to);
-    const path = s("path", { d: pathData(e.points) }, "mh-flow-edge");
-    path.setAttribute("marker-end", `url(#${isTaken ? "mh-flow-arrow-taken" : "mh-flow-arrow"})`);
+    const path = s("path", { d: edgePathData(e.points, e.external, startOffset.get(e.index) ?? 0, endOffset.get(e.index) ?? 0) }, "mh-flow-edge");
+    const defaultMarker = `url(#${isTaken ? "mh-flow-arrow-taken" : "mh-flow-arrow"})`;
+    path.setAttribute("marker-end", defaultMarker);
+    path.dataset.defaultMarker = defaultMarker;
     path.dataset.kind = graph.edges[e.index]?.kind ?? e.kind;
     if (isTaken) path.dataset.taken = "true";
     if (hub) path.dataset.hub = "true";
     if (e.reversed) path.dataset.reversed = "true";
     const a = nodeIndex.get(e.from);
     const b = nodeIndex.get(e.to);
-    if (a !== undefined) edgesOfNode.set(a, [...(edgesOfNode.get(a) ?? []), path]);
-    if (b !== undefined) edgesOfNode.set(b, [...(edgesOfNode.get(b) ?? []), path]);
+    if (a !== undefined) {
+      edgeIndex.outgoing.set(a, [...(edgeIndex.outgoing.get(a) ?? []), path]);
+      if (b !== undefined && b !== a) {
+        const set = edgeIndex.neighbors.get(a) ?? new Set<number>();
+        set.add(b);
+        edgeIndex.neighbors.set(a, set);
+      }
+    }
+    if (b !== undefined) {
+      edgeIndex.incoming.set(b, [...(edgeIndex.incoming.get(b) ?? []), path]);
+      if (a !== undefined && a !== b) {
+        const set = edgeIndex.neighbors.get(b) ?? new Set<number>();
+        set.add(a);
+        edgeIndex.neighbors.set(b, set);
+      }
+    }
     svg.appendChild(path);
   }
   return svg;
@@ -857,34 +931,68 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
 
   // 2. Arêtes.
   const hubIds = new Set(layout.nodes.filter((n) => n.hub).map((n) => n.id));
-  const edgesOfNode = new Map<number, SVGElement[]>();
-  stage.appendChild(renderEdges(layout, graph, hubIds, taken, nodeIndex, edgesOfNode));
+  const edgeIndex: EdgeGraphIndex = { incoming: new Map(), outgoing: new Map(), neighbors: new Map() };
+  stage.appendChild(renderEdges(layout, graph, hubIds, taken, nodeIndex, edgeIndex));
 
   // 3. Nœuds (focalisables : roving tabindex, un seul arrêt de tabulation).
+  const nodeElsByIndex = new Map<number, HTMLElement>();
   graph.nodes.forEach((n, i) => {
     const box = layoutOfNode.get(n.id);
     if (!box) return;
     const el = renderNode(i, n, box, states.get(n.id) ?? "hidden", ctx, i === activeIndex);
     nodeEls.set(n.id, el);
+    nodeElsByIndex.set(i, el);
     stage.appendChild(el);
   });
 
   // 4. Libellés des choix empruntés, au-dessus des nœuds.
   stage.appendChild(renderLabels(layout, labels));
 
-  // Survol : éclaire les arêtes du nœud (les 26 arêtes de l'interlude partagé restent estompées sinon).
+  // Survol / sélection : met en lumière les arêtes entrantes (cyan) et sortantes (vert-jaune)
+  // ainsi que les voisins directs (façon Tsukihime), tout en estompant le reste.
   let lit: number | null = null;
+  let selected: HTMLElement | null = null;
+  const clearLit = (idx: number): void => {
+    nodeElsByIndex.get(idx)?.classList.remove("is-spotlight");
+    for (const n of edgeIndex.neighbors.get(idx) ?? []) nodeElsByIndex.get(n)?.classList.remove("is-neighbor");
+    for (const p of edgeIndex.incoming.get(idx) ?? []) {
+      p.classList.remove("is-lit", "is-in");
+      if (p.dataset.defaultMarker) p.setAttribute("marker-end", p.dataset.defaultMarker);
+    }
+    for (const p of edgeIndex.outgoing.get(idx) ?? []) {
+      p.classList.remove("is-lit", "is-out");
+      if (p.dataset.defaultMarker) p.setAttribute("marker-end", p.dataset.defaultMarker);
+    }
+  };
   const setLit = (next: number | null): void => {
     if (next === lit) return;
-    for (const p of (lit !== null ? edgesOfNode.get(lit) : undefined) ?? []) p.classList.remove("is-lit");
-    for (const p of (next !== null ? edgesOfNode.get(next) : undefined) ?? []) p.classList.add("is-lit");
+    if (lit !== null) clearLit(lit);
     lit = next;
+    if (next !== null) {
+      stage.classList.add("has-spotlight");
+      nodeElsByIndex.get(next)?.classList.add("is-spotlight");
+      for (const n of edgeIndex.neighbors.get(next) ?? []) nodeElsByIndex.get(n)?.classList.add("is-neighbor");
+      for (const p of edgeIndex.incoming.get(next) ?? []) {
+        p.classList.add("is-lit", "is-in");
+        p.setAttribute("marker-end", "url(#mh-flow-arrow-in)");
+      }
+      for (const p of edgeIndex.outgoing.get(next) ?? []) {
+        p.classList.add("is-lit", "is-out");
+        p.setAttribute("marker-end", "url(#mh-flow-arrow-out)");
+      }
+    } else {
+      stage.classList.remove("has-spotlight");
+    }
   };
   stage.addEventListener("pointerover", (ev) => {
     const target = ev.target instanceof Element ? ev.target.closest<HTMLElement>(".mh-flow-node[data-n]") : null;
-    setLit(target ? Number(target.dataset.n) : null);
+    if (target) {
+      setLit(Number(target.dataset.n));
+    } else {
+      setLit(selected ? Number(selected.dataset.n) : null);
+    }
   });
-  stage.addEventListener("pointerleave", () => setLit(null));
+  stage.addEventListener("pointerleave", () => setLit(selected ? Number(selected.dataset.n) : null));
 
   sizer.appendChild(stage);
   scroller.appendChild(sizer);
@@ -925,13 +1033,13 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
 
   // Volet de détails d'un nœud ouvert (clic, `Entrée` ou bouton de la liste équivalente).
   let detail: HTMLElement | null = null;
-  let selected: HTMLElement | null = null;
   const closeDetail = (restoreFocus: boolean): void => {
     detail?.remove();
     detail = null;
     const previous = selected;
     previous?.removeAttribute("data-selected");
     selected = null;
+    setLit(null);
     // Échap = retour : le focus revient au nœud d'origine, pas en haut de la carte.
     if (restoreFocus) (previous ?? scroller).focus({ preventScroll: true });
   };
@@ -942,6 +1050,7 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
     closeDetail(false);
     selected = target;
     target.dataset.selected = "true";
+    setLit(Number(target.dataset.n));
     detail = renderDetailPanel(details, deps, () => closeDetail(true));
     detail.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;

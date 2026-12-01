@@ -329,4 +329,16 @@ describe("layoutFlowchart — performance", () => {
     expect(performance.now() - t0).toBeLessThan(100);
     expectSound(layout);
   });
+
+  it("groupDirection: horizontal dispose les chapitres en colonnes côte à côte sans chevauchement", () => {
+    const g = graph(["a1@C1", "a2@C1", "b1@C2", "b2@C2", "c1@C3"], ["a1>a2", "a2>b1", "b1>b2", "b2>c1"]);
+    const layout = layoutFlowchart(g, { groupDirection: "horizontal" });
+    expect(layout.groups).toHaveLength(3);
+    const [g1, g2, g3] = layout.groups;
+    expect(g1!.y).toBe(g2!.y);
+    expect(g2!.y).toBe(g3!.y);
+    expect(g1!.x + g1!.width).toBeLessThan(g2!.x);
+    expect(g2!.x + g2!.width).toBeLessThan(g3!.x);
+    expectSound(layout);
+  });
 });

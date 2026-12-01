@@ -103,6 +103,8 @@ export type FlowLayoutOptions = {
   sectionHeaderHeight?: number;
   /** Espace entre le contenu et la colonne des interludes partagés (défaut 64). */
   hubGap?: number;
+  /** Disposition des groupes dans une section : empilés (`vertical`, défaut) ou en colonnes côte à côte (`horizontal`, style Tsukihime). */
+  groupDirection?: "vertical" | "horizontal";
 };
 
 /**

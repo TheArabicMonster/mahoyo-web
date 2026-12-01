@@ -51,6 +51,7 @@ const DEFAULTS: Required<FlowLayoutOptions> = {
   sectionGap: 72,
   sectionHeaderHeight: 40,
   hubGap: 64,
+  groupDirection: "vertical",
 };
 
 /** Largeur d'un nœud factice (passage d'une arête qui saute des niveaux) et ses marges. */
@@ -529,7 +530,8 @@ export function layoutFlowchart(graph: StoryGraph, options: FlowLayoutOptions = 
     ordered.push(...orderGroups(groups.filter((g) => g.section === id), links.get(id)!));
   }
 
-  // Empilement des sections et des groupes.
+  // Empilement des sections et des groupes (vertical par défaut, ou colonnes côte à côte en mode horizontal).
+  const horizontal = o.groupDirection === "horizontal";
   const contentWidth = groups.reduce((m, g) => Math.max(m, g.width), 0);
   const hubs = nodes.map((_, i) => i).filter((i) => hub[i]);
   const sections: FlowSectionLayout[] = [];
@@ -537,6 +539,9 @@ export function layoutFlowchart(graph: StoryGraph, options: FlowLayoutOptions = 
   const levelOf = new Array<number>(N).fill(0);
   const step = o.nodeHeight + o.gapY;
   let cursor = 0;
+  let maxWidth = horizontal ? 0 : hubs.length > 0 ? contentWidth + o.hubGap + o.nodeWidth : contentWidth;
+  const sectionBottom = new Map<FlowSectionId, number>();
+
   for (const id of ["main", "bonus"] as const) {
     const sectionGroups = ordered.filter((g) => g.section === id);
     const sectionHubs = hubs.filter((h) => sectionOf(h) === id);
@@ -545,30 +550,59 @@ export function layoutFlowchart(graph: StoryGraph, options: FlowLayoutOptions = 
     const top = cursor;
     const headerHeight = id === "bonus" ? o.sectionHeaderHeight : 0;
     let y = top + headerHeight;
-    sectionGroups.forEach((g, i) => {
-      if (i > 0) y += o.groupGap;
-      g.x = (contentWidth - g.width) / 2;
-      g.y = y;
-      y += g.height;
-      for (const m of g.members) {
-        const p = g.local!.place.get(m)!;
-        nodeBox[m] = { x: g.x + o.groupPadding + p.x, y: g.y + o.groupPadding + header + o.gapY / 2 + p.level * step };
-        levelOf[m] = p.level;
+
+    if (horizontal) {
+      let x = 0;
+      let rowBottom = y;
+      sectionGroups.forEach((g, i) => {
+        if (i > 0) x += o.groupGap;
+        g.x = x;
+        g.y = y;
+        x += g.width;
+        rowBottom = Math.max(rowBottom, g.y + g.height);
+        for (const m of g.members) {
+          const p = g.local!.place.get(m)!;
+          nodeBox[m] = { x: g.x + o.groupPadding + p.x, y: g.y + o.groupPadding + header + o.gapY / 2 + p.level * step };
+          levelOf[m] = p.level;
+        }
+      });
+      const hubX = sectionGroups.length > 0 ? x + o.hubGap : 0;
+      let hubY = y;
+      for (const h of sectionHubs) {
+        nodeBox[h] = { x: hubX, y: hubY };
+        hubY += o.nodeHeight + o.gapY;
+        rowBottom = Math.max(rowBottom, hubY - o.gapY);
       }
-    });
-    // Interludes partagés : à la hauteur moyenne des voisins, sans chevauchement.
-    const hubX = contentWidth + o.hubGap;
-    const wanted = sectionHubs.map((h) => {
-      const around = [...new Set([...succ[h]!, ...pred[h]!])].filter((v) => !hub[v] && sectionOf(v) === id);
-      return { h, y: around.length > 0 ? mean(around.map((v) => nodeBox[v]!.y + o.nodeHeight / 2)) - o.nodeHeight / 2 : top + headerHeight };
-    });
-    wanted.sort((a, b) => a.y - b.y || a.h - b.h);
-    let floor = top + headerHeight;
-    for (const w of wanted) {
-      const hy = Math.max(w.y, floor);
-      nodeBox[w.h] = { x: hubX, y: hy };
-      floor = hy + o.nodeHeight + o.gapY;
-      y = Math.max(y, hy + o.nodeHeight);
+      const sectionW = sectionHubs.length > 0 ? hubX + o.nodeWidth : x;
+      maxWidth = Math.max(maxWidth, sectionW);
+      y = rowBottom;
+      sectionBottom.set(id, rowBottom);
+    } else {
+      sectionGroups.forEach((g, i) => {
+        if (i > 0) y += o.groupGap;
+        g.x = (contentWidth - g.width) / 2;
+        g.y = y;
+        y += g.height;
+        for (const m of g.members) {
+          const p = g.local!.place.get(m)!;
+          nodeBox[m] = { x: g.x + o.groupPadding + p.x, y: g.y + o.groupPadding + header + o.gapY / 2 + p.level * step };
+          levelOf[m] = p.level;
+        }
+      });
+      // Interludes partagés : à la hauteur moyenne des voisins, sans chevauchement.
+      const hubX = contentWidth + o.hubGap;
+      const wanted = sectionHubs.map((h) => {
+        const around = [...new Set([...succ[h]!, ...pred[h]!])].filter((v) => !hub[v] && sectionOf(v) === id);
+        return { h, y: around.length > 0 ? mean(around.map((v) => nodeBox[v]!.y + o.nodeHeight / 2)) - o.nodeHeight / 2 : top + headerHeight };
+      });
+      wanted.sort((a, b) => a.y - b.y || a.h - b.h);
+      let floor = top + headerHeight;
+      for (const w of wanted) {
+        const hy = Math.max(w.y, floor);
+        nodeBox[w.h] = { x: hubX, y: hy };
+        floor = hy + o.nodeHeight + o.gapY;
+        y = Math.max(y, hy + o.nodeHeight);
+      }
     }
     sections.push({
       id,
@@ -580,7 +614,7 @@ export function layoutFlowchart(graph: StoryGraph, options: FlowLayoutOptions = 
     });
     cursor = y;
   }
-  const width = hubs.length > 0 ? contentWidth + o.hubGap + o.nodeWidth : contentWidth;
+  const width = maxWidth;
   const height = cursor;
 
   // Tracés des arêtes.
@@ -615,9 +649,50 @@ export function layoutFlowchart(graph: StoryGraph, options: FlowLayoutOptions = 
         external: false,
       };
     }
-    // Entre deux groupes ou vers un interlude partagé : sortie et entrée par les couloirs.
-    const down = nodeBox[t]!.y >= nodeBox[f]!.y;
+    // Entre deux groupes ou vers un interlude partagé :
     const half = o.gapY / 2;
+    if (horizontal) {
+      const gf = groupOf[f];
+      const gt = groupOf[t];
+      // Lien direct entre deux colonnes de chapitres : passage court dans l'interstice entre colonnes.
+      if (gf && gt && !hub[f] && !hub[t]) {
+        const right = gt.x >= gf.x;
+        const gx = right ? gf.x + gf.width + o.groupGap / 2 : gf.x - o.groupGap / 2;
+        const points = simplify([
+          { x: cx(f), y: bottomY(f) },
+          { x: cx(f), y: bottomY(f) + half },
+          { x: gx, y: bottomY(f) + half },
+          { x: gx, y: topY(t) - half },
+          { x: cx(t), y: topY(t) - half },
+          { x: cx(t), y: topY(t) },
+        ]);
+        return { ...base, points: points.map((p) => ({ x: round(p.x), y: round(p.y) })), reversed: false, external: true };
+      }
+      // Lien vers/depuis un interlude partagé (hub) : rail horizontal propre sous la section (masqué hors survol).
+      const railBase = (sectionBottom.get(sectionOf(f)) ?? height) + 12;
+      const railY = railBase + (gutterCount++ % GUTTER_TRACKS) * GUTTER_STEP;
+      const start: FlowPoint[] = hub[f]
+        ? [
+            { x: cx(f), y: bottomY(f) },
+            { x: cx(f), y: railY },
+          ]
+        : [
+            { x: cx(f), y: bottomY(f) },
+            { x: cx(f), y: railY },
+          ];
+      const finish: FlowPoint[] = hub[t]
+        ? [
+            { x: cx(t), y: railY },
+            { x: cx(t), y: bottomY(t) },
+          ]
+        : [
+            { x: cx(t), y: railY },
+            { x: cx(t), y: bottomY(t) },
+          ];
+      const points = simplify([...start, ...finish]);
+      return { ...base, points: points.map((p) => ({ x: round(p.x), y: round(p.y) })), reversed: false, external: true };
+    }
+    const down = nodeBox[t]!.y >= nodeBox[f]!.y;
     const out = down ? bottomY(f) : topY(f);
     const outLane = down ? bottomY(f) + half : topY(f) - half;
     const inn = down ? topY(t) : bottomY(t);
