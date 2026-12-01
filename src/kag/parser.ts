@@ -126,7 +126,8 @@ function numArg(value: string | undefined): number | undefined {
 function parseTransformArgs(args: Record<string, string>): TransformArgs {
   const zoom = numArg(args.zoom);
   const zoomx = numArg(args.zoomx) ?? zoom;
-  const zoomy = numArg(args.zoomy) ?? zoom;
+  // KAG3 / Mahoyo : `zoom=-N` est un miroir horizontal (zoomx=-N, zoomy=+N), pas un retournement vertical.
+  const zoomy = numArg(args.zoomy) ?? (zoom !== undefined ? Math.abs(zoom) : undefined);
   const rotate = numArg(args.rotate);
   const out: TransformArgs = {};
   if (zoomx !== undefined) out.zoomx = zoomx;
@@ -469,9 +470,10 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
       const bgstorage = args.bgstorage ? normStorage(args.bgstorage) : undefined;
       const time = parseIntArg(args.time);
       const rule = args.rule;
-      // srczoom (uniforme) ou srczoomx/srczoomy (séparé). Défaut 100.
-      const srcZoomX = args.srczoomx !== undefined ? parseIntArg(args.srczoomx) : parseIntArg(args.srczoom, 100);
-      const srcZoomY = args.srczoomy !== undefined ? parseIntArg(args.srczoomy) : parseIntArg(args.srczoom, 100);
+      // srczoom (uniforme ; négatif = miroir horizontal seul) ou srczoomx/srczoomy (séparé). Défaut 100.
+      const srcZoomRaw = args.srczoom !== undefined ? parseIntArg(args.srczoom, 100) : 100;
+      const srcZoomX = args.srczoomx !== undefined ? parseIntArg(args.srczoomx) : srcZoomRaw;
+      const srcZoomY = args.srczoomy !== undefined ? parseIntArg(args.srczoomy) : Math.abs(srcZoomRaw);
       const borderSize = args.bordersize !== undefined ? parseIntArg(args.bordersize) : undefined;
       const borderColor = args.bordercolor;
       const crop: CropSpec = {

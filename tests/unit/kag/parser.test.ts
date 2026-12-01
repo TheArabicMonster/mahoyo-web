@@ -756,4 +756,22 @@ describe("sémantique [l]/[r]", () => {
       expect(fg.partbgId).toBe("im01");
     }
   });
+
+  it("zoom=-N applique un miroir horizontal (zoomx=-N, zoomy=+N) sans retourner verticalement", () => {
+    const page = parse(
+      lex("@bg storage=hall left=43 top=-442 zoom=-120\n@fg storage=sp zoomx=-80 zoomy=-80\n@pg\n"),
+    ).pages[0]!;
+    const bg = page.instructions.find((i) => i.kind === "bg");
+    expect(bg?.kind).toBe("bg");
+    if (bg?.kind === "bg") {
+      expect(bg.zoomx).toBe(-120);
+      expect(bg.zoomy).toBe(120);
+    }
+    const fg = page.instructions.find((i) => i.kind === "fg");
+    expect(fg?.kind).toBe("fg");
+    if (fg?.kind === "fg") {
+      expect(fg.zoomx).toBe(-80);
+      expect(fg.zoomy).toBe(-80);
+    }
+  });
 });
