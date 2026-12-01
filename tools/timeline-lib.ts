@@ -77,10 +77,13 @@ export function extractTla(ksText: string): { name: string; graph: TjsValue } | 
 type Track = { props: string[]; rows: TjsValue[][]; end: number };
 
 /** Valeur d'une propriété à une ligne de keyframe (null si absente ou « ~ », qui signifie « inchangé »). */
-function cell(row: TjsValue[], props: string[], prop: string): TjsValue | undefined {
+function rawCell(row: TjsValue[], props: string[], prop: string): TjsValue | undefined {
   const i = props.indexOf(prop);
-  if (i < 0) return undefined;
-  const v = row[VALUE_OFFSET + i];
+  return i < 0 ? undefined : row[VALUE_OFFSET + i];
+}
+
+function cell(row: TjsValue[], props: string[], prop: string): TjsValue | undefined {
+  const v = rawCell(row, props, prop);
   return v === undefined || v === null || v === "~" ? undefined : v;
 }
 
@@ -122,18 +125,25 @@ export type Curve = { t: number; v: number; /** accélération du segment qui pa
 export function numericCurve(track: Track, prop: string): Curve {
   const points: Curve = [];
   let current: number | undefined;
+  let passthrough = false;
   let interp = false;
   let accel = 0;
   for (const row of track.rows) {
     const t = row[0] as number;
-    const value = num(cell(row, track.props, prop));
+    const raw = rawCell(row, track.props, prop);
+    const value = num(raw);
     const before = points.length;
     if (value !== undefined) {
       // Sans interpolation sur le segment qui arrive ici, la valeur tient jusqu'à t puis saute.
       if (!interp && current !== undefined) points.push({ t, v: current });
       points.push({ t, v: value });
       current = value;
-    } else if (current !== undefined) {
+      passthrough = false;
+    } else if (raw === "~") {
+      // En TLA, `"~"` active le passage libre (et les `null` suivants héritent de `"~"` jusqu'à la
+      // prochaine clé explicite), sans affecter les courbes comme `PageObject` où `null` maintient.
+      passthrough = true;
+    } else if (!passthrough && current !== undefined) {
       points.push({ t, v: current });
     }
     const flag = num(row[INTERP_COLUMN]);

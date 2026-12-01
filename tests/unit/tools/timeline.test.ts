@@ -305,6 +305,25 @@ describe("buildTimelineScenes", () => {
       expect(s.bg[0]).toEqual({ at: 0, storage: "img", left: -48, top: -48, fade: 0 });
       expect(s.moves).toEqual([{ at: 0, left: -99, top: -48, time: 2000 }]);
     });
+
+    it("interpole vcenter à travers les lignes null/'~' en mode interp=1 (opening.ks pluie/parapluies)", () => {
+      const PROPS = ["storage", "center", "vcenter", "absolute", "opacity"];
+      const layer = obj(
+        "LayerObject",
+        "rain",
+        PROPS,
+        [
+          rowF(0, 0, 1, 0, "im08b", 512, 456, 1200, 0),
+          rowF(10, null, null, null, null, "~", "~", null, 255),
+          rowF(20, null, null, null, null, null, null, null, 0),
+          rowF(40, null, 0, null, null, 512, 128, 1200, 255),
+        ],
+        40,
+      );
+      const s = scenesOf(bgOf(layer));
+      const mid = s.layers!.find((k) => k.at === 500 && k.time > 0);
+      expect(mid?.y).toBe(292); // mi-parcours exact entre 456 et 128 à t=20 (1000 ms)
+    });
   });
 
   it("ignore les lignes sans image, 'void' et le marqueur ~", () => {

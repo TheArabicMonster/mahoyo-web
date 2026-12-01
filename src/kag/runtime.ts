@@ -2317,17 +2317,11 @@ export class Runtime {
       entries.push({ at: bg.at, order: order++, events });
     }
 
-    // Panoramiques : chacun déplace le fond affiché à son instant. L'état final reçoit
-    // la position atteinte par le dernier panoramique du dernier fond.
+    // Panoramiques : chacun déplace le fond affiché à son instant depuis sa position courante
+    // (1 keyframe cible : le renderer repart de `bgPositionNow` au moment `m.at`, sans utiliser la
+    // position finale du dernier fond de la timeline).
     const lastBgAt = previous?.at ?? 0;
     for (const m of scene.moves ?? []) {
-      // Piste unifiée (#317) : un panoramique de timeline est une piste `bg` multi-keyframes,
-      // exactement comme `@bgact` — plus de `bgMove` ad hoc côté renderer.
-      const fromLeft = this.state.fore.bgLeft ?? m.left;
-      const fromTop = this.state.fore.bgTop ?? m.top;
-      const fromZoomX = this.state.fore.bgZoomX ?? 100;
-      const fromZoomY = this.state.fore.bgZoomY ?? 100;
-      const fromRotate = this.state.fore.bgRotate ?? 0;
       const move: RenderEvent = {
         kind: "track",
         track: {
@@ -2336,14 +2330,13 @@ export class Runtime {
           duration: m.time,
           ...(m.accel ? { accel: m.accel } : {}),
           keyframes: [
-            { time: 0, left: fromLeft, top: fromTop, zoomx: fromZoomX, zoomy: fromZoomY, rotate: fromRotate },
             {
               time: m.time,
               left: m.left,
               top: m.top,
-              zoomx: m.zoomx ?? fromZoomX,
-              zoomy: m.zoomy ?? fromZoomY,
-              rotate: m.rotate ?? fromRotate,
+              ...(m.zoomx === undefined ? {} : { zoomx: m.zoomx }),
+              ...(m.zoomy === undefined ? {} : { zoomy: m.zoomy }),
+              ...(m.rotate === undefined ? {} : { rotate: m.rotate }),
             },
           ],
         },

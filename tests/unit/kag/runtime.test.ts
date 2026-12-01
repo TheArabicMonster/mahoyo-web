@@ -1609,4 +1609,36 @@ describe("@chgfg — sélection moteur et position (#315)", () => {
     // L'état sauvegardé (fore) conserve bien l'état final (#317).
     expect(runtime.getSaveData().state.fore?.bgTop).toBe(-230);
   });
+
+  it("@playtimeline émet des pistes bg à 1 keyframe cible sans polluer la position de départ avec le dernier fond", () => {
+    const timelines = {
+      version: 1 as const,
+      scripts: {
+        "opening.ks": {
+          "4": {
+            name: "test",
+            duration: 190000,
+            bg: [
+              { at: 159400, storage: "town", fade: 2000, left: -48, top: -750 },
+              { at: 187000, storage: "school", fade: 5000, left: -48, top: -48 },
+            ],
+            moves: [{ at: 162400, left: -48, top: -149, time: 14500, accel: 20 }],
+            audio: [],
+            layers: [],
+          },
+        },
+      },
+    };
+    const runtime = new Runtime(parse(lex("*page0|\n@playtimeline scene=4\n@pg\n")), "opening.ks");
+    runtime.timelines = timelines;
+    const result = runtime.step();
+    expect(result.stop.kind).toBe("timeline");
+    if (result.stop.kind === "timeline") {
+      const moveEntry = result.stop.schedule.find((e) => e.at === 162400);
+      const trackEv = moveEntry?.events.find((e) => e.kind === "track");
+      expect(trackEv && trackEv.kind === "track" ? trackEv.track.keyframes : null).toEqual([
+        { time: 14500, left: -48, top: -149 },
+      ]);
+    }
+  });
 });
