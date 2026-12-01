@@ -101,7 +101,14 @@ divergence de réglage par défaut avec l'original, à confirmer sur l'enregistr
 - `@wt`/backlay : sémantique déjà corrigée (#253) ; pas de cut supplémentaire observé dans les
   journaux par événement.
 
-## Correctifs proposés (pour #316/#317, non implémentés ici)
+## Correctif C1/C2 appliqué (2026-12-01)
+
+`stage-renderer.ts` (`applyEvent`, cas `scene`) : une scène `method:"none"` qui ne change ni `bg`, ni
+`bgLeft`/`bgTop` pendant un fondu actif est traitée comme une mise à jour de calques
+(`renderScene(true)`) sans appeler `finishTransition`. Test : `tests/unit/renderer/transition-layer-update.test.ts`.
+C4 (`stopAnimations`) est déjà à `false` par défaut. Limite : un `@bg` explicite coupe toujours le fondu.
+
+## Correctifs proposés initialement (pour #316/#317)
 
 1. **Ne plus émettre de scène** pour une animation de calque sur `fore` (`@fgact`, `@movefg`,
    `@partbgact`, `@bgact page=fore`) : émettre seulement l'événement d'animation/calque, le renderer

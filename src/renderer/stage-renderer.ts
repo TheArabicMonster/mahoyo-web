@@ -1450,6 +1450,21 @@ export class DomStageRenderer implements StageRenderer {
           this.renderScene(true);
           break;
         }
+        // #316 (C1) : une scène immédiate qui ne change pas le fond (`@movefg`, `@fgact`,
+        // `@bgact page=fore`…) est une simple mise à jour de calques : elle ne doit pas couper
+        // le fondu en cours (sinon cut visible et `@trans nowait=1` raccourci).
+        if (
+          event.transition.method === "none" &&
+          this.transitionPromise !== null &&
+          oldScene.bg === event.scene.bg &&
+          oldScene.bgLeft === event.scene.bgLeft &&
+          oldScene.bgTop === event.scene.bgTop
+        ) {
+          if (event.transitionId !== undefined) this.lastTransitionId = event.transitionId;
+          this.currentScene = event.scene;
+          this.renderScene(true);
+          break;
+        }
         this.currentScene = event.scene;
         if (event.transitionId !== undefined) this.lastTransitionId = event.transitionId;
         const transitionTime = event.transition.method === "none" ? 0 : event.transition.time;
