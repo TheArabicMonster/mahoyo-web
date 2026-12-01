@@ -109,28 +109,37 @@ texte inventé
 describe("Runtime — @bgact", () => {
   const BGACT = "@bgact page=back props=-storage,left,top,zoomx,zoomy keys=(0,0,l,fond,111,-566,120,120)(40000,,,,-63,,,) storage=fond";
 
-  it("garde le fond, ses calques, sa position et son zoom", () => {
-    const scene = lastScene(`
+  it("garde le fond, ses calques, sa position initiale sur @trans et son zoom", () => {
+    const runtime = new Runtime(parse(lex(`
 @bg storage=fond left=111 top=-566 zoom=120
 @fg storage=sprite center=429 vcenter=86 zoom=200
 ${BGACT}
 @trans time=0 nowait=1
 texte inventé
-`);
-    // #317 : l'état runtime est l'état **final** de la piste (save/load mi-panoramique).
-    expect(scene).toMatchObject({ bg: "fond", bgLeft: -63, bgTop: -566, bgZoomX: 120, bgZoomY: 120 });
+`)));
+    const events = runtime.step().events;
+    const scenes = events.filter((e): e is Extract<RenderEvent, { kind: "scene" }> => e.kind === "scene");
+    const scene = scenes[scenes.length - 1]!.scene;
+    // La scène révélée par @trans démarre sur la keyframe initiale (111) pour ne pas téléporter
+    // le panoramique à la fin pendant le fondu ; l'état runtime (fore) passe à l'état final (#317).
+    expect(scene).toMatchObject({ bg: "fond", bgLeft: 111, bgTop: -566, bgZoomX: 120, bgZoomY: 120 });
     expect(scene.sprites.map((s) => s.id)).toEqual(["sprite"]);
     expect(scene.sprites[0]).toMatchObject({ zoomx: 200, zoomy: 200 });
+    expect(runtime.getSaveData().state.fore).toMatchObject({ bgLeft: -63, bgTop: -566, bgZoomX: 120, bgZoomY: 120 });
   });
 
-  it("pose l'état final quand le @bg ne précisait rien (#317)", () => {
-    const scene = lastScene(`
+  it("pose l'état initial sur @trans et final dans fore quand le @bg ne précisait rien (#317)", () => {
+    const runtime = new Runtime(parse(lex(`
 @bg storage=fond
 ${BGACT}
 @trans time=0 nowait=1
 texte inventé
-`);
-    expect(scene).toMatchObject({ bg: "fond", bgLeft: -63, bgTop: -566, bgZoomX: 120, bgZoomY: 120 });
+`)));
+    const events = runtime.step().events;
+    const scenes = events.filter((e): e is Extract<RenderEvent, { kind: "scene" }> => e.kind === "scene");
+    const scene = scenes[scenes.length - 1]!.scene;
+    expect(scene).toMatchObject({ bg: "fond", bgLeft: 111, bgTop: -566, bgZoomX: 120, bgZoomY: 120 });
+    expect(runtime.getSaveData().state.fore).toMatchObject({ bgLeft: -63, bgTop: -566, bgZoomX: 120, bgZoomY: 120 });
   });
 
   it("save/load en plein panoramique : la sauvegarde contient la position finale (#317)", async () => {
