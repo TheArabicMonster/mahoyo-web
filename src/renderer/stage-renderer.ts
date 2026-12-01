@@ -1603,16 +1603,73 @@ export class DomStageRenderer implements StageRenderer {
   }
 
   /**
-   * Rectangle de clip d'un sprite `partbgid` : celui de son partbg parent (#315). Les sprites
-   * partbgid étaient positionnés sans clip (605 hors fenêtre) ; on intersecte avec le stage.
+   * Rectangle de clip et bordure d'un sprite `partbgid`/`partbg=` : ceux de son partbg parent (#315).
    */
-  private partbgClipFor(sprite: { partbgId?: string }): Rect | null {
+  private partbgParentFor(sprite: { partbgId?: string }): { rect: Rect; borderSize?: number } | null {
     if (!sprite.partbgId) return null;
     const parent = this.currentScene.sprites.find(
       (candidate) => candidate.crop && (candidate.id === sprite.partbgId || candidate.storage === sprite.partbgId),
     );
     if (!parent?.crop) return null;
-    return partbgClipRect({ center: parent.x, vcenter: parent.y, crop: parent.crop });
+    return {
+      rect: partbgClipRect({ center: parent.x, vcenter: parent.y, crop: parent.crop }),
+      borderSize: parent.crop.borderSize,
+    };
+  }
+
+  /** Applique le fondu de bordure du partbg parent dans le repère de l'élément (stage ou boîte sprite). */
+  private applyClipFeather(
+    el: HTMLElement,
+    clip: Rect | null,
+    borderSize: number | undefined,
+    originX: number,
+    originY: number,
+  ): void {
+    const raw = borderSize ?? 32;
+    const feather = clip ? Math.max(0, Math.min(raw, Math.floor(Math.min(clip.width, clip.height) / 2))) : 0;
+    if (!clip || feather <= 0) {
+      el.style.removeProperty("mask-image");
+      el.style.removeProperty("-webkit-mask-image");
+      el.style.removeProperty("mask-composite");
+      el.style.removeProperty("-webkit-mask-composite");
+      return;
+    }
+    const leftIn = clip.x > 0;
+    const rightIn = clip.x + clip.width < STAGE_WIDTH;
+    const topIn = clip.y > 0;
+    const bottomIn = clip.y + clip.height < STAGE_HEIGHT;
+    const masks: string[] = [];
+    if (leftIn || rightIn) {
+      const l = clip.x - originX;
+      const r = clip.x + clip.width - originX;
+      const lStop = leftIn ? `transparent ${l}px, black ${l + feather}px` : `black ${l}px`;
+      const rStop = rightIn ? `black ${r - feather}px, transparent ${r}px` : `black ${r}px`;
+      masks.push(`linear-gradient(to right, ${lStop}, ${rStop})`);
+    }
+    if (topIn || bottomIn) {
+      const t = clip.y - originY;
+      const b = clip.y + clip.height - originY;
+      const tStop = topIn ? `transparent ${t}px, black ${t + feather}px` : `black ${t}px`;
+      const bStop = bottomIn ? `black ${b - feather}px, transparent ${b}px` : `black ${b}px`;
+      masks.push(`linear-gradient(to bottom, ${tStop}, ${bStop})`);
+    }
+    if (masks.length === 0) {
+      el.style.removeProperty("mask-image");
+      el.style.removeProperty("-webkit-mask-image");
+      el.style.removeProperty("mask-composite");
+      el.style.removeProperty("-webkit-mask-composite");
+      return;
+    }
+    const value = masks.join(", ");
+    el.style.maskImage = value;
+    el.style.setProperty("-webkit-mask-image", value);
+    if (masks.length > 1) {
+      el.style.maskComposite = "intersect";
+      el.style.setProperty("-webkit-mask-composite", "source-in");
+    } else {
+      el.style.removeProperty("mask-composite");
+      el.style.removeProperty("-webkit-mask-composite");
+    }
   }
 
   /** Applique le clip calculé au sprite (inset relatif à sa boîte, en px du stage). */
@@ -1929,7 +1986,8 @@ export class DomStageRenderer implements StageRenderer {
         // décodage (plus de boîte 0×0 ni de translate(-50%) sur un point) ; le placement absolu et le
         // clip partbgid sont calculés par `resolvePlacement`.
         const size = this.imageSizeOf(s.storage) ?? (img.complete && img.naturalWidth > 0 ? { width: img.naturalWidth, height: img.naturalHeight } : null);
-        const clipRect = this.partbgClipFor(s);
+        const parentPartbg = this.partbgParentFor(s);
+        const clipRect = parentPartbg?.rect ?? null;
         const hasTransform =
           (s.rotate !== undefined && s.rotate !== 0) ||
           (s.zoomx !== undefined && s.zoomx !== 100) ||
@@ -1953,13 +2011,19 @@ export class DomStageRenderer implements StageRenderer {
           );
           img.style.width = `${size.width}px`;
           img.style.height = `${size.height}px`;
-          if (useClipWrapper) img.style.removeProperty("clip-path");
-          else this.applySpriteClip(img, placement);
+          if (useClipWrapper) {
+            img.style.removeProperty("clip-path");
+            this.applyClipFeather(img, null, undefined, 0, 0);
+          } else {
+            this.applySpriteClip(img, placement);
+            this.applyClipFeather(img, placement.clip, parentPartbg?.borderSize, placement.x, placement.y);
+          }
         } else {
           // Taille inconnue : ne pas figer une boîte 0×0, re-rendre après décodage.
           img.style.removeProperty("width");
           img.style.removeProperty("height");
           img.style.removeProperty("clip-path");
+          this.applyClipFeather(img, null, undefined, 0, 0);
           if (!img.complete) {
             img.addEventListener("load", () => this.renderScene(true), { once: true });
           }
@@ -2005,6 +2069,7 @@ export class DomStageRenderer implements StageRenderer {
           const cRight = Math.max(0, STAGE_WIDTH - (clipRect.x + clipRect.width));
           const cBottom = Math.max(0, STAGE_HEIGHT - (clipRect.y + clipRect.height));
           clipWrap.style.clipPath = `inset(${cTop}px ${cRight}px ${cBottom}px ${cLeft}px)`;
+          this.applyClipFeather(clipWrap, clipRect, parentPartbg?.borderSize, 0, 0);
           clipWrap.style.zIndex = String(s.z);
           // Remonter mix-blend-mode sur le wrapper (clip-path isole sinon le stacking context).
           const blend = img.style.mixBlendMode;

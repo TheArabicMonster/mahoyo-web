@@ -1910,4 +1910,21 @@ describe("Sprites — dimensions réservées et clip partbgid (#315)", () => {
     expect(soft.style.getPropertyValue("-webkit-mask-image")).toContain("40px");
     expect(sharp.style.getPropertyValue("-webkit-mask-image")).toBe("");
   });
+
+  it("propage le fondu de bordure du @partbg parent aux sprites partbgid", async () => {
+    await applyScene([
+      {
+        id: "pb1",
+        storage: "bgwin",
+        x: 687,
+        y: 288,
+        z: 1000,
+        opacity: 1,
+        crop: { width: 744, height: 576, srcLeft: 0, srcTop: 0, srcZoomX: 100, srcZoomY: 100, borderSize: 32 },
+      },
+      { id: "flash", storage: "grand", x: 512, y: 288, z: 2000, opacity: 1, partbgId: "pb1" },
+    ]);
+    const flash = root.querySelector<HTMLImageElement>('[data-sprite-id="flash"]')!;
+    expect(flash.style.getPropertyValue("-webkit-mask-image")).toContain("linear-gradient(to right");
+  });
 });
