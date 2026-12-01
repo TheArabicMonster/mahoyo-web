@@ -727,9 +727,13 @@
   stroke: var(--mh-flow-edge-taken);
 }
 
-/* Interlude partagé (26 arêtes inter-chapitres) : masquées par défaut pour éviter les rails verticaux, révélées au survol/focus. */
-.mh-flow-edge[data-hub="true"] {
-  opacity: 0;
+/* Interlude partagé (26 arêtes dans un couloir aéré) : estompées par défaut, révélées au survol/focus. */
+.mh-flow-edge[data-hub="true"]:not([data-taken="true"]) {
+  opacity: 0.22;
+}
+
+.mh-flow-edge[data-hub="true"][data-taken="true"] {
+  opacity: 0.58;
 }
 
 .mh-flow-stage.has-spotlight .mh-flow-edge:not(.is-lit) {
@@ -737,7 +741,7 @@
 }
 
 .mh-flow-stage.has-spotlight .mh-flow-edge[data-hub="true"]:not(.is-lit) {
-  opacity: 0;
+  opacity: 0.06;
 }
 
 .mh-flow-stage.has-spotlight .mh-flow-node:not(.is-spotlight):not(.is-neighbor) {

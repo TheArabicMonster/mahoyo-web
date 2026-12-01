@@ -697,10 +697,14 @@ export function layoutFlowchart(graph: StoryGraph, options: FlowLayoutOptions = 
     const outLane = down ? bottomY(f) + half : topY(f) - half;
     const inn = down ? topY(t) : bottomY(t);
     const inLane = down ? topY(t) - half : bottomY(t) + half;
-    // Couloir vertical entre le contenu et la colonne des interludes. Les interludes ont chacun
-    // leur ligne (hauteurs disjointes) : on les rejoint par la gauche, à mi-hauteur, sans passer
-    // devant un autre.
-    const gx = contentWidth + GUTTER_OFFSET + (gutterCount++ % GUTTER_TRACKS) * GUTTER_STEP;
+    // Couloir vertical entre le contenu et la colonne des interludes. L'espacement s'adapte à `hubGap`
+    // pour garder les pistes bien aérées sans jamais traverser la colonne des interludes.
+    const gutterOffset = Math.min(24, Math.max(GUTTER_OFFSET, Math.floor(o.hubGap * 0.16)));
+    const gutterStep = Math.max(
+      GUTTER_STEP,
+      Math.floor(Math.max(0, o.hubGap - 2 * gutterOffset) / Math.max(1, GUTTER_TRACKS - 1)),
+    );
+    const gx = contentWidth + gutterOffset + (gutterCount++ % GUTTER_TRACKS) * gutterStep;
     const start: FlowPoint[] = hub[f]
       ? [{ x: nodeBox[f]!.x, y: nodeBox[f]!.y + o.nodeHeight / 2 }]
       : [

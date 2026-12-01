@@ -305,19 +305,19 @@ export function labelLines(label: string, maxWidth = 24): string[] {
     });
 }
 
-/** Dimensions cinématiques 16:9 des cartes dans l'écran Flowchart (colonnes côte à côte façon Tsukihime). */
+/** Dimensions cinématiques 16:9 des cartes dans l'écran Flowchart (colonne verticale, flèches aérées). */
 const FLOW_VIEW_LAYOUT = {
   nodeWidth: 148,
   nodeHeight: 84,
-  gapX: 36,
-  gapY: 44,
-  groupPadding: 22,
+  gapX: 48,
+  gapY: 64,
+  groupPadding: 24,
   groupHeaderHeight: 40,
-  groupGap: 36,
-  sectionGap: 72,
+  groupGap: 56,
+  sectionGap: 84,
   sectionHeaderHeight: 44,
-  hubGap: 56,
-  groupDirection: "horizontal",
+  hubGap: 156,
+  groupDirection: "vertical",
 } as const;
 
 const layoutCache = new WeakMap<StoryGraph, FlowLayout>();
@@ -565,8 +565,8 @@ function renderEdges(
   const spread = (group: FlowEdgeLayout[], otherX: (e: FlowEdgeLayout) => number, out: Map<number, number>): void => {
     if (group.length <= 1) return;
     const sorted = [...group].sort((a, b) => otherX(a) - otherX(b) || a.index - b.index);
-    const maxSpan = FLOW_VIEW_LAYOUT.nodeWidth * 0.44;
-    const step = Math.min(20, maxSpan / (sorted.length - 1));
+    const maxSpan = FLOW_VIEW_LAYOUT.nodeWidth * 0.62;
+    const step = Math.min(28, maxSpan / (sorted.length - 1));
     const half = ((sorted.length - 1) * step) / 2;
     sorted.forEach((e, idx) => out.set(e.index, idx * step - half));
   };
