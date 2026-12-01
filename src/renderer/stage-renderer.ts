@@ -1988,6 +1988,11 @@ export class DomStageRenderer implements StageRenderer {
         const size = this.imageSizeOf(s.storage) ?? (img.complete && img.naturalWidth > 0 ? { width: img.naturalWidth, height: img.naturalHeight } : null);
         const parentPartbg = this.partbgParentFor(s);
         const clipRect = parentPartbg?.rect ?? null;
+        // En KAG3/Mahoyo, un sprite rattaché à un @partbg (`partbgid=` / `partbg=`) est un calque
+        // enfant du partbg : ses coordonnées (center, vcenter) sont dans le repère local du partbg
+        // (origine en `clipRect.x, clipRect.y`).
+        const stageX = clipRect ? clipRect.x + s.x : s.x;
+        const stageY = clipRect ? clipRect.y + s.y : s.y;
         const hasTransform =
           (s.rotate !== undefined && s.rotate !== 0) ||
           (s.zoomx !== undefined && s.zoomx !== 100) ||
@@ -1997,8 +2002,8 @@ export class DomStageRenderer implements StageRenderer {
         if (size) {
           const placement = resolvePlacement(
             {
-              center: s.x,
-              vcenter: s.y,
+              center: stageX,
+              vcenter: stageY,
               zoomx: s.zoomx,
               zoomy: s.zoomy,
               rotate: s.rotate,
@@ -2030,8 +2035,8 @@ export class DomStageRenderer implements StageRenderer {
         }
         // Ancrage moteur (center2left/center2top) : le CSS centre déjà par translate(-50%, -50%)
         // sur la taille native de l'image, donc left/top = center/vcenter directement.
-        img.style.left = `${s.x}px`;
-        img.style.top = `${s.y}px`;
+        img.style.left = `${stageX}px`;
+        img.style.top = `${stageY}px`;
         img.style.opacity = String(s.opacity);
         img.style.zIndex = String(s.z);
         img.style.visibility = s.visible === false ? "hidden" : "";
@@ -2736,11 +2741,22 @@ export class DomStageRenderer implements StageRenderer {
       : {};
   }
 
+  /** Décalage (pb.left, pb.top) pour un `@fgact` ciblant un sprite `partbgid`/`partbg=`. */
+  private partbgOffsetForAnimation(target: string, def: AnimationDef): { x: number; y: number } | undefined {
+    if (def.isPartbg) return undefined;
+    const sprite = this.currentScene.sprites.find((s) => s.id === target);
+    const partbgId = sprite?.partbgId ?? def.partbgid;
+    if (!partbgId) return undefined;
+    const parent = this.partbgParentFor({ partbgId });
+    if (!parent) return undefined;
+    return { x: parent.rect.x, y: parent.rect.y };
+  }
+
   private startAnimation(target: string, def: AnimationDef, opts: RunOptions): void {
     this.stopAnimation(target);
     if (opts.instant) {
       // Mode instant : applique l'état final de l'animation sans la jouer.
-      this.applyAnimationFinal(def);
+      this.applyAnimationFinal(def, target);
       return;
     }
     // Récupère l'élément sprite persistant (réconciliation PR 5).
@@ -2752,6 +2768,7 @@ export class DomStageRenderer implements StageRenderer {
       return;
     }
     const innerEl = def.isPartbg ? el.querySelector<HTMLElement>(".mh-stage-partbg-img") : null;
+    const offset = this.partbgOffsetForAnimation(target, def);
     const ctrl = new AnimationController(
       def,
       target,
@@ -2761,16 +2778,18 @@ export class DomStageRenderer implements StageRenderer {
       innerEl,
       this.currentAnimationAppearance(target),
       (element, appearance) => applyAppearance(element, appearance, this.filterRegistry, this.envEffects),
+      offset,
     );
     this.animations.set(target, ctrl);
   }
 
   /** Applique l'état final d'une animation sur le sprite cible (mode instant). */
-  private applyAnimationFinal(def: AnimationDef): void {
+  private applyAnimationFinal(def: AnimationDef, target?: string): void {
     if (def.keyframes.length === 0) return;
     const resolved = resolveKeyframes(def.keyframes);
     const last = resolved[resolved.length - 1];
-    const el = this.spriteEls.get(def.id ?? def.storage) ?? this.findPartbgEl(def);
+    const resolvedTarget = target ?? def.id ?? def.storage;
+    const el = this.spriteEls.get(resolvedTarget) ?? this.findPartbgEl(def);
     if (!el) return;
     const appearance: Appearance = {
       type: last.type !== undefined ? Number(last.type) : def.keyframes[0]?.type !== undefined ? Number(def.keyframes[0]!.type) : undefined,
@@ -2788,14 +2807,22 @@ export class DomStageRenderer implements StageRenderer {
       const inner = el.querySelector<HTMLElement>(".mh-stage-partbg-img");
       if (inner) this.applyKeyframeToElement(last, inner, true);
     } else {
-      this.applyKeyframeToElement(last, el, false);
+      const offset = this.partbgOffsetForAnimation(resolvedTarget, def);
+      this.applyKeyframeToElement(last, el, false, offset);
     }
   }
 
-  private applyKeyframeToElement(last: AnimKeyframe, el: HTMLElement, isInner: boolean): void {
+  private applyKeyframeToElement(
+    last: AnimKeyframe,
+    el: HTMLElement,
+    isInner: boolean,
+    offset?: { x: number; y: number },
+  ): void {
     if (!isInner) {
-      if (last.center !== undefined) el.style.left = `${last.center}px`;
-      if (last.vcenter !== undefined) el.style.top = `${last.vcenter}px`;
+      const ox = offset?.x ?? 0;
+      const oy = offset?.y ?? 0;
+      if (last.center !== undefined) el.style.left = `${last.center + ox}px`;
+      if (last.vcenter !== undefined) el.style.top = `${last.vcenter + oy}px`;
       if (last.width !== undefined) el.style.width = `${last.width}px`;
       if (last.height !== undefined) el.style.height = `${last.height}px`;
       if (last.opacity !== undefined) el.style.opacity = String(last.opacity);
@@ -3718,6 +3745,7 @@ class AnimationController {
     /** Apparence courante du calque, mise à jour par les props discrètes (`-effect`, `-type`…). */
     private appearance: Appearance = {},
     private applyAppearanceSink?: (el: HTMLElement, appearance: Appearance) => void,
+    private offset?: { x: number; y: number },
   ) {
     this.isLoop = !!def.loop;
     this.promise = new Promise((resolve) => {
@@ -3727,7 +3755,7 @@ class AnimationController {
   }
 
   private run(def: AnimationDef): void {
-    const compiled = compileAction(def);
+    const compiled = compileAction(def, this.offset);
     if (!compiled) {
       // Duration <= 0 : applique l'état final puis termine.
       this.applyDiscrete(def, 0);

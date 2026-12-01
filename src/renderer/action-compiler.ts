@@ -93,7 +93,10 @@ export function resolveKeyframes(kfs: readonly AnimKeyframe[]): AnimKeyframe[] {
  *
  * Retourne `null` si l'animation est vide ou ne dure pas (duration <= 0).
  */
-export function compileAction(def: AnimationDef): CompiledAction | null {
+export function compileAction(
+  def: AnimationDef,
+  offset?: { x: number; y: number },
+): CompiledAction | null {
   const kfs = def.keyframes;
   if (kfs.length === 0) return null;
   const total = kfs[kfs.length - 1].time;
@@ -102,6 +105,8 @@ export function compileAction(def: AnimationDef): CompiledAction | null {
     return null;
   }
 
+  const ox = offset?.x ?? 0;
+  const oy = offset?.y ?? 0;
   const wrapperKeyframes: Keyframe[] = [];
   const innerKeyframes: Keyframe[] = [];
   const discrete: DiscreteChange[] = [];
@@ -112,9 +117,9 @@ export function compileAction(def: AnimationDef): CompiledAction | null {
     const wrapperFrame: Keyframe = { offset, easing };
     const innerFrame: Keyframe = { offset, easing };
 
-    // Props continues → keyframe WAAPI wrapper.
-    if (kf.center !== undefined) wrapperFrame.left = `${kf.center}px`;
-    if (kf.vcenter !== undefined) wrapperFrame.top = `${kf.vcenter}px`;
+    // Props continues → keyframe WAAPI wrapper (décalées dans le repère du @partbg parent si présent).
+    if (kf.center !== undefined) wrapperFrame.left = `${kf.center + ox}px`;
+    if (kf.vcenter !== undefined) wrapperFrame.top = `${kf.vcenter + oy}px`;
     if (kf.width !== undefined) wrapperFrame.width = `${kf.width}px`;
     if (kf.height !== undefined) wrapperFrame.height = `${kf.height}px`;
     if (kf.opacity !== undefined) wrapperFrame.opacity = kf.opacity;

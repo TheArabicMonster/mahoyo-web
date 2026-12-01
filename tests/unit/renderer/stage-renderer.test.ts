@@ -1840,11 +1840,14 @@ describe("Sprites — dimensions réservées et clip partbgid (#315)", () => {
         opacity: 1,
         crop: { width: 300, height: 200, srcLeft: 0, srcTop: 0, srcZoomX: 100, srcZoomY: 100 },
       },
-      { id: "char", storage: "grand", x: 512, y: 288, z: 2, opacity: 1, partbgId: "win" },
+      // Repère local du @partbg `win` (300×200 en 362,188) : (150, 100) → centre stage (512, 288).
+      { id: "char", storage: "grand", x: 150, y: 100, z: 2, opacity: 1, partbgId: "win" },
     ]);
     const img = root.querySelector<HTMLImageElement>('[data-sprite-id="char"]')!;
     // Image 800×600 centrée : boîte x=112,y=-12 ; clip partbg (362,188,300,200) → inset 200/250/200/250.
     expect(img.style.clipPath).toBe("inset(200px 250px 200px 250px)");
+    expect(img.style.left).toBe("512px");
+    expect(img.style.top).toBe("288px");
     expect(img.style.width).toBe("800px");
     expect(img.style.height).toBe("600px");
   });
@@ -1926,5 +1929,47 @@ describe("Sprites — dimensions réservées et clip partbgid (#315)", () => {
     ]);
     const flash = root.querySelector<HTMLImageElement>('[data-sprite-id="flash"]')!;
     expect(flash.style.getPropertyValue("-webkit-mask-image")).toContain("linear-gradient(to right");
+  });
+
+  it("positionne un sprite partbgid et son @fgact dans le repère local du @partbg (1-1.ks:115, 1-2.ks:1710)", async () => {
+    await applyScene([
+      {
+        id: "pb1",
+        storage: "bgwin",
+        x: 687,
+        y: 288,
+        z: 1000,
+        opacity: 1,
+        crop: { width: 744, height: 576, srcLeft: 836, srcTop: 437, srcZoomX: 100, srcZoomY: 100 },
+      },
+      // pb1.left = 687 - 372 = 315 ; center local 40 → stage x = 355.
+      { id: "dark", storage: "grand", x: 40, y: 89, z: 1000, opacity: 0, partbgId: "pb1" },
+    ]);
+    const dark = root.querySelector<HTMLImageElement>('[data-sprite-id="dark"]')!;
+    expect(dark.style.left).toBe("355px");
+    expect(dark.style.top).toBe("89px");
+
+    // En mode instant, @fgact sur ce sprite partbgid applique aussi le décalage (pb1.left, pb1.top).
+    await renderer.apply(
+      [
+        {
+          kind: "animate",
+          target: "dark",
+          def: {
+            storage: "grand",
+            id: "dark",
+            partbgid: "pb1",
+            keyframes: [
+              { time: 0, center: 40, vcenter: 89, opacity: 0 },
+              { time: 5000, center: 40, vcenter: 89, opacity: 1 },
+            ],
+          },
+        },
+      ],
+      { instant: true, signal: new AbortController().signal },
+    );
+    expect(dark.style.left).toBe("355px");
+    expect(dark.style.top).toBe("89px");
+    expect(dark.style.opacity).toBe("1");
   });
 });
