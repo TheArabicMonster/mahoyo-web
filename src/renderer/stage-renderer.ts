@@ -2796,6 +2796,8 @@ export class DomStageRenderer implements StageRenderer {
     if (!isInner) {
       if (last.center !== undefined) el.style.left = `${last.center}px`;
       if (last.vcenter !== undefined) el.style.top = `${last.vcenter}px`;
+      if (last.width !== undefined) el.style.width = `${last.width}px`;
+      if (last.height !== undefined) el.style.height = `${last.height}px`;
       if (last.opacity !== undefined) el.style.opacity = String(last.opacity);
       if (last.zoomx !== undefined || last.zoomy !== undefined || last.rotate !== undefined) {
         el.style.transform = spriteTransform({

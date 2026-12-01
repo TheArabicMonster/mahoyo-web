@@ -158,6 +158,8 @@ function coerceProp(
     }
     case "left":
     case "top":
+    case "width":
+    case "height":
     case "bordersize":
     case "srcleft":
     case "srctop": {

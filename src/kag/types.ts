@@ -134,6 +134,8 @@ export type AnimKeyframe = {
   brightness?: number;
   blurx?: number;
   blury?: number;
+  width?: number;
+  height?: number;
   // Props discrètes (appliquées instantanément, pas interpolées) :
   storage?: string;
   visible?: boolean;

@@ -1122,6 +1122,8 @@ export class Runtime {
         srcZoomX: layer.crop.srcZoomX,
         srcZoomY: layer.crop.srcZoomY,
         bgStorage: layer.crop.bgStorage,
+        ...(layer.crop.borderSize !== undefined ? { borderSize: layer.crop.borderSize } : {}),
+        ...(layer.crop.borderColor !== undefined ? { borderColor: layer.crop.borderColor } : {}),
       };
     }
     if (layer.visible !== undefined) sprite.visible = layer.visible;
@@ -2066,14 +2068,26 @@ export class Runtime {
     if (lastFrame?.rotate !== undefined) endTransform.rotate = lastFrame.rotate;
     patchTransform(merged, endTransform);
 
-    // Reporter les src* de la dernière keyframe dans le crop (partbg).
-    if (merged.crop && (lastFrame?.srcleft !== undefined || lastFrame?.srctop !== undefined || lastFrame?.srczoomx !== undefined)) {
+    // Reporter les src*/width/height/bordersize de la dernière keyframe dans le crop (partbg).
+    if (
+      merged.crop &&
+      (lastFrame?.srcleft !== undefined ||
+        lastFrame?.srctop !== undefined ||
+        lastFrame?.srczoomx !== undefined ||
+        lastFrame?.srczoomy !== undefined ||
+        lastFrame?.width !== undefined ||
+        lastFrame?.height !== undefined ||
+        lastFrame?.bordersize !== undefined)
+    ) {
       merged.crop = {
         ...merged.crop,
+        width: lastFrame?.width ?? merged.crop.width,
+        height: lastFrame?.height ?? merged.crop.height,
         srcLeft: lastFrame?.srcleft ?? merged.crop.srcLeft,
         srcTop: lastFrame?.srctop ?? merged.crop.srcTop,
         srcZoomX: lastFrame?.srczoomx ?? merged.crop.srcZoomX,
         srcZoomY: lastFrame?.srczoomy ?? merged.crop.srcZoomY,
+        ...(lastFrame?.bordersize !== undefined ? { borderSize: lastFrame.bordersize } : {}),
       };
     }
 

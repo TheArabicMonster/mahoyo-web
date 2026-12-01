@@ -75,6 +75,8 @@ export function resolveKeyframes(kfs: readonly AnimKeyframe[]): AnimKeyframe[] {
     if (kf.zoomx === undefined && prev?.zoomx !== undefined) kf.zoomx = prev.zoomx;
     if (kf.zoomy === undefined && prev?.zoomy !== undefined) kf.zoomy = prev.zoomy;
     if (kf.rotate === undefined && prev?.rotate !== undefined) kf.rotate = prev.rotate;
+    if (kf.width === undefined && prev?.width !== undefined) kf.width = prev.width;
+    if (kf.height === undefined && prev?.height !== undefined) kf.height = prev.height;
     if (kf.bordersize === undefined && prev?.bordersize !== undefined) kf.bordersize = prev.bordersize;
     if (kf.srcleft === undefined && prev?.srcleft !== undefined) kf.srcleft = prev.srcleft;
     if (kf.srctop === undefined && prev?.srctop !== undefined) kf.srctop = prev.srctop;
@@ -113,6 +115,8 @@ export function compileAction(def: AnimationDef): CompiledAction | null {
     // Props continues → keyframe WAAPI wrapper.
     if (kf.center !== undefined) wrapperFrame.left = `${kf.center}px`;
     if (kf.vcenter !== undefined) wrapperFrame.top = `${kf.vcenter}px`;
+    if (kf.width !== undefined) wrapperFrame.width = `${kf.width}px`;
+    if (kf.height !== undefined) wrapperFrame.height = `${kf.height}px`;
     if (kf.opacity !== undefined) wrapperFrame.opacity = kf.opacity;
     // `bordersize` animé : variable CSS enregistrée (`--mh-feather`) lue par le masque de fondu.
     if (kf.bordersize !== undefined) wrapperFrame[FEATHER_VAR] = `${Math.max(0, kf.bordersize)}px`;
@@ -147,7 +151,15 @@ export function compileAction(def: AnimationDef): CompiledAction | null {
     }
 
     // N'ajoute la keyframe WAAPI que si elle a au moins une prop continue.
-    if (wrapperFrame.left !== undefined || wrapperFrame.top !== undefined || wrapperFrame.opacity !== undefined || wrapperFrame[FEATHER_VAR] !== undefined || wrapperFrame.transform !== undefined) {
+    if (
+      wrapperFrame.left !== undefined ||
+      wrapperFrame.top !== undefined ||
+      wrapperFrame.width !== undefined ||
+      wrapperFrame.height !== undefined ||
+      wrapperFrame.opacity !== undefined ||
+      wrapperFrame[FEATHER_VAR] !== undefined ||
+      wrapperFrame.transform !== undefined
+    ) {
       wrapperKeyframes.push(wrapperFrame);
     }
     if (innerFrame.transform !== undefined) {
