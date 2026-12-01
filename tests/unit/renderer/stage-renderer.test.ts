@@ -1960,8 +1960,8 @@ describe("Sprites — dimensions réservées et clip partbgid (#315)", () => {
             id: "dark",
             partbgid: "pb1",
             keyframes: [
-              { time: 0, center: 40, vcenter: 89, opacity: 0 },
-              { time: 5000, center: 40, vcenter: 89, opacity: 1 },
+              { time: 0, duration: 0, interp: "l", easing: "linear", accel: 0, center: 40, vcenter: 89, opacity: 0 },
+              { time: 5000, duration: 5000, interp: "l", easing: "linear", accel: 0, center: 40, vcenter: 89, opacity: 1 },
             ],
           },
         },
