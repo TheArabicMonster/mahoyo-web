@@ -65,6 +65,16 @@ Sorties : `rapport.json` + images de capture dans `--out`. Le rapport contient `
 intermédiaires, logo décalé de ~20 px). Ces chiffres servent de base d'analyse et de comparaison
 avant/après correctif.
 
+## Correctif de synchro (#158) — horloge monotone unique
+
+`playTimeline` (`src/ui/player.ts`) n'arme plus un `setTimeout` par entrée : `runTimelineClock`
+(`src/core/timeline-clock.ts`) ré-arme **un seul** minuteur sur le temps réellement écoulé depuis un
+départ unique (`performance.now()`). Les entrées en retard sont rattrapées dans l'ordre, et celles
+placées après `duration` sont appliquées avant la fin. Couvert par `tests/unit/core/timeline-clock.test.ts`.
+Les chiffres du tableau ci-dessus sont **antérieurs** à ce correctif ; ils doivent être re-mesurés avec
+`npm run diag:opening` sur les assets réels (non disponibles sur le VPS). Le décalage du panoramique
+(+28/+30 px) et du logo (~20 px) n'est pas encore instruit : il dépend de la mesure sur assets réels.
+
 ## Limites
 
 - Précision temporelle ≈ 1 échantillon (~100 ms) ; les grosses variations sont fiables, les offsets

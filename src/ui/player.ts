@@ -41,6 +41,7 @@ import type {
   Step,
   StopReason,
 } from "@/kag/events.js";
+import { runTimelineClock, type TimelineClockHandle } from "@/core/timeline-clock.js";
 import type { ParsedScript } from "@/kag/types.js";
 import type {
   AudioPlayer,
@@ -1183,7 +1184,7 @@ export class Player implements PlayerCommands {
    */
   private playTimeline(step: Step, stop: Extract<StopReason, { kind: "timeline" }>, signal: AbortSignal): Promise<void> {
     return new Promise<void>((resolve) => {
-      const timers = new Set<ReturnType<typeof setTimeout>>();
+      let clock: TimelineClockHandle | null = null;
       let applied = 0;
       let ending = false;
       let finished = false;
@@ -1194,8 +1195,7 @@ export class Player implements PlayerCommands {
       const finish = () => {
         if (finished) return;
         finished = true;
-        for (const t of timers) clearTimeout(t);
-        timers.clear();
+        clock?.cancel();
         this.onAdvance = null;
         this.rearm = null;
         this.pendingAdvance = false;
@@ -1207,8 +1207,7 @@ export class Player implements PlayerCommands {
       const skip = () => {
         if (ending || finished) return;
         ending = true;
-        for (const t of timers) clearTimeout(t);
-        timers.clear();
+        clock?.cancel();
         void (async () => {
           for (let i = applied; i < stop.schedule.length && !signal.aborted; i++) {
             applied = i + 1;
@@ -1237,20 +1236,16 @@ export class Player implements PlayerCommands {
       }
       if (images.size > 0) void this.stage.preload([...images], signal).catch(() => {});
 
-      stop.schedule.forEach((entry, index) => {
-        const timer = setTimeout(() => {
-          timers.delete(timer);
+      // Horloge monotone unique (#158) : un seul minuteur ré-armé sur le temps réellement écoulé,
+      // sans dérive cumulée ; les entrées en retard sont rattrapées dans l'ordre.
+      clock = runTimelineClock(stop.schedule, stop.duration, {
+        onEntry: (index) => {
           if (ending || finished) return;
           applied = index + 1;
           void apply(index, false);
-        }, entry.at);
-        timers.add(timer);
+        },
+        onEnd: () => skip(),
       });
-      const end = setTimeout(() => {
-        timers.delete(end);
-        skip();
-      }, stop.duration);
-      timers.add(end);
     });
   }
 
