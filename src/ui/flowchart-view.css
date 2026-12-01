@@ -13,7 +13,7 @@
  */
 
 .mh-ui-flowchart > .mh-flow-screen {
-  --mh-flow-node-radius: 6px;
+  --mh-flow-node-radius: 8px;
   --mh-flow-edge: var(--mh-panel-border-light);
   --mh-flow-edge-taken: var(--mh-cyan-rail);
 
@@ -21,9 +21,9 @@
   inset: 0;
   z-index: 1;
   display: grid;
-  grid-template-columns: 236px minmax(0, 1fr);
-  grid-template-rows: 78px minmax(0, 1fr) 70px;
-  column-gap: 20px;
+  grid-template-columns: 268px minmax(0, 1fr);
+  grid-template-rows: 74px minmax(0, 1fr) 64px;
+  column-gap: 18px;
   padding: 0 var(--mh-margin-screen) 0 21px;
   color: var(--mh-text-ui);
   font-family: var(--mh-font-ui);
@@ -97,25 +97,27 @@
   color: var(--mh-text-menu);
 }
 
-/* ── Colonne latérale : compteurs et légende ── */
+/* ── Colonne latérale : compteurs, sommaire des chapitres et légende compacte ── */
 .mh-flow-aside {
   grid-column: 1;
   grid-row: 2;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
   min-height: 0;
-  overflow-y: auto;
-  padding-right: 4px;
+  overflow: hidden;
 }
 
 .mh-flow-counters {
+  flex: none;
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding: 10px 12px;
-  background: var(--mh-panel-fill);
-  border: 2px solid var(--mh-panel-border);
+  background: rgba(21, 31, 43, 0.84);
+  border: 1px solid var(--mh-panel-border);
+  border-radius: 6px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
 .mh-flow-counters:empty {
@@ -124,28 +126,148 @@
 
 .mh-flow-counter {
   margin: 0;
-  font-size: var(--mh-control-size);
+  font-size: 0.98rem;
   color: var(--mh-panel-label);
+}
+
+.mh-flow-progress {
+  height: 5px;
+  overflow: hidden;
+  background: var(--mh-field-fill);
+  border-radius: 999px;
+}
+
+.mh-flow-progress-fill {
+  height: 100%;
+  background: linear-gradient(to right, var(--mh-teal-on-top), var(--mh-cyan-glint));
+  border-radius: 999px;
+  transition: width 240ms var(--mh-ease);
+}
+
+.mh-flow-chapters {
+  flex: 1 1 0;
+  min-height: 96px;
+  display: flex;
+  flex-direction: column;
+  padding: 9px 10px 8px;
+  background: rgba(21, 31, 43, 0.84);
+  border: 1px solid var(--mh-panel-border);
+  border-radius: 6px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  overflow: hidden;
+}
+
+.mh-flow-chapters-title {
+  flex: none;
+  margin: 0 0 6px;
+  padding: 0 2px;
+  font-family: var(--mh-font-title);
+  font-size: 1.08rem;
+  font-weight: 400;
+  color: var(--mh-panel-label);
+  text-shadow: 0 0 10px rgba(0, 192, 192, 0.4);
+}
+
+.mh-flow-chapters-list {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0 2px 0 0;
+  list-style: none;
+  scrollbar-color: var(--mh-cyan-rail) transparent;
+  scrollbar-width: thin;
+}
+
+.mh-flow-chapter-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  font-family: var(--mh-font-ui);
+  font-size: 0.84rem;
+  text-align: left;
+  color: var(--mh-text-ui);
+  background: rgba(12, 25, 36, 0.55);
+  border: 1px solid transparent;
+  border-left: 2px solid var(--mh-cyan-rail);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background-color 140ms var(--mh-ease), border-color 140ms var(--mh-ease);
+}
+
+.mh-flow-chapter-btn:hover:not(:disabled) {
+  background: rgba(61, 116, 111, 0.28);
+  border-color: var(--mh-teal-on-border);
+  border-left-color: var(--mh-cyan-glint);
+}
+
+.mh-flow-chapter-btn:focus-visible {
+  outline: var(--mh-focus-width, 2px) solid var(--mh-focus);
+  outline-offset: -2px;
+}
+
+.mh-flow-chapter-btn[data-current="true"] {
+  background: rgba(55, 140, 155, 0.28);
+  border-color: var(--mh-cyan-rail);
+  border-left-color: var(--mh-cyan-glint);
+}
+
+.mh-flow-chapter-btn[data-locked="true"] {
+  color: var(--mh-text-menu);
+  opacity: 0.5;
+  background: transparent;
+  border-left-color: var(--mh-panel-border);
+  cursor: default;
+}
+
+.mh-flow-chapter-label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mh-flow-chapter-count {
+  flex: none;
+  padding: 1px 6px;
+  font-size: 0.72rem;
+  color: var(--mh-text-menu);
+  background: rgba(7, 17, 27, 0.7);
+  border-radius: 999px;
+}
+
+.mh-flow-chapter-btn[data-complete="true"] .mh-flow-chapter-count {
+  color: var(--mh-text-title);
+  background: var(--mh-teal-on-bottom);
 }
 
 .mh-flow-legend {
-  padding: 10px 12px 12px;
-  background: var(--mh-panel-fill);
-  border: 2px solid var(--mh-panel-border);
+  flex: none;
+  padding: 8px 10px 10px;
+  background: rgba(21, 31, 43, 0.84);
+  border: 1px solid var(--mh-panel-border);
+  border-radius: 6px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
 .mh-flow-legend-title {
-  margin: 0 0 8px;
+  margin: 0 0 6px;
   font-family: var(--mh-font-title);
-  font-size: 1.2rem;
+  font-size: 1.05rem;
   font-weight: 400;
   color: var(--mh-panel-label);
-  text-shadow: 0 0 12px rgba(0, 192, 192, 0.45);
+  text-shadow: 0 0 10px rgba(0, 192, 192, 0.4);
 }
 
 .mh-flow-legend-list {
   display: grid;
-  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 8px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -154,23 +276,28 @@
 .mh-flow-legend-item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
+  min-width: 0;
 }
 
 .mh-flow-legend-text {
-  font-size: 0.95rem;
+  font-size: 0.76rem;
+  line-height: 1.15;
   color: var(--mh-text-menu);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .mh-flow-legend-item > .mh-flow-legend-sample {
   position: relative;
   flex: none;
-  width: 36px;
-  height: 22px;
+  width: 26px;
+  height: 16px;
 }
 
 .mh-flow-legend-edge {
   flex: none;
+  width: 26px;
   overflow: visible;
 }
 
@@ -187,8 +314,12 @@
   position: absolute;
   inset: 0;
   overflow: auto;
-  background: rgba(7, 17, 27, 0.4);
-  border: 2px solid var(--mh-panel-border);
+  background-color: rgba(7, 17, 27, 0.56);
+  background-image: radial-gradient(circle, rgba(95, 207, 197, 0.14) 1px, transparent 1px);
+  background-size: 24px 24px;
+  border: 1px solid var(--mh-panel-border);
+  border-radius: 6px;
+  box-shadow: inset 0 0 36px rgba(4, 10, 18, 0.6);
   scrollbar-color: var(--mh-cyan-rail) var(--mh-field-fill);
   scrollbar-width: thin;
   overscroll-behavior: contain;
@@ -223,14 +354,20 @@
 /* Boutons ronds de zoom (+, −) et « centrer », en bas à droite de la carte (à gauche de la barre de défilement). */
 .mh-flow-tools {
   position: absolute;
-  right: 22px;
+  right: 18px;
   bottom: 16px;
   z-index: 3;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  pointer-events: none;
+  padding: 6px;
+  background: rgba(12, 25, 36, 0.84);
+  border: 1px solid var(--mh-panel-border);
+  border-radius: 26px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
 }
 
 .mh-flow-tools > * {
@@ -243,13 +380,14 @@
   height: 34px;
   padding: 0;
   font-family: var(--mh-font-ui);
-  font-size: 1.3rem;
+  font-size: 1.25rem;
   line-height: 30px;
   color: var(--mh-text-ui);
-  background: var(--mh-panel-fill);
-  border: 2px solid var(--mh-panel-border-light);
+  background: rgba(21, 31, 43, 0.9);
+  border: 1px solid var(--mh-panel-border-light);
   border-radius: 50%;
   cursor: pointer;
+  transition: border-color 140ms var(--mh-ease), box-shadow 140ms var(--mh-ease), color 140ms var(--mh-ease);
 }
 
 .mh-flow-tool:hover:not(:disabled) {
@@ -293,32 +431,97 @@
 
 .mh-flow-zoom-value {
   box-sizing: border-box;
-  min-width: 46px;
-  padding: 1px 4px;
-  font-size: 0.8rem;
+  min-width: 44px;
+  padding: 2px 4px;
+  font-size: 0.76rem;
   line-height: 1.2;
   text-align: center;
   color: var(--mh-text-menu);
-  background: var(--mh-panel-fill);
+  background: transparent;
   border-radius: 8px;
+  cursor: pointer;
+  transition: color 140ms var(--mh-ease);
+}
+
+.mh-flow-zoom-value:hover {
+  color: var(--mh-cyan-glint);
 }
 
 /* Volet de détails : un nœud ouvert, en haut à droite de la carte. */
 .mh-flow-detail {
   position: absolute;
-  top: 12px;
-  right: 22px;
+  top: 14px;
+  right: 18px;
   z-index: 4;
   box-sizing: border-box;
-  width: 280px;
-  max-height: calc(100% - 24px);
+  width: 304px;
+  max-height: calc(100% - 28px);
   overflow-y: auto;
-  padding: 10px 14px 14px;
+  padding: 12px 14px 14px;
   color: var(--mh-text-ui);
-  background: var(--mh-panel-fill);
-  border: 2px solid var(--mh-panel-border);
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+  background: rgba(17, 29, 43, 0.92);
+  border: 1px solid var(--mh-cyan-rail);
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(12px);
   cursor: default;
+  animation: mh-flow-detail-in 160ms var(--mh-ease);
+}
+
+@keyframes mh-flow-detail-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.mh-flow-detail-preview {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  margin-bottom: 12px;
+  overflow: hidden;
+  background: var(--mh-field-fill);
+  border: 1px solid var(--mh-panel-border);
+  border-radius: 6px;
+}
+
+.mh-flow-detail-thumb {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.mh-flow-detail-preview::after {
+  content: "";
+  position: absolute;
+  inset: 45% 0 0;
+  background: linear-gradient(to bottom, transparent, rgba(7, 17, 27, 0.85));
+  pointer-events: none;
+}
+
+.mh-flow-detail-badge {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 1;
+  padding: 2px 8px;
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: var(--mh-text-title);
+  background: rgba(19, 60, 57, 0.92);
+  border: 1px solid var(--mh-teal-on-border);
+  border-radius: 999px;
+}
+
+.mh-flow-detail-badge[data-state="current"] {
+  color: var(--mh-bg-night-bottom);
+  background: var(--mh-cyan-glint);
+  border-color: var(--mh-cyan-glint);
 }
 
 .mh-flow-detail:focus-visible {
@@ -415,6 +618,13 @@
 /* Nœud ouvert : cliquable ; sélectionné : contour clair. Silhouettes et nœuds révélés : inertes. */
 .mh-flow-node[data-interactive="true"] {
   cursor: pointer;
+  transition: transform 150ms var(--mh-ease), filter 150ms var(--mh-ease);
+}
+
+.mh-flow-node[data-interactive="true"]:hover {
+  transform: translateY(-2px);
+  filter: drop-shadow(0 6px 14px rgba(0, 192, 192, 0.35));
+  z-index: 2;
 }
 
 .mh-flow-node[data-selected="true"] .mh-flow-shape {
@@ -426,32 +636,58 @@
 .mh-flow-group {
   position: absolute;
   box-sizing: border-box;
-  background: rgba(21, 31, 43, 0.55);
-  border: 2px solid var(--mh-panel-border);
-  border-radius: 4px;
+  background: rgba(16, 28, 42, 0.72);
+  border: 1px solid var(--mh-panel-border);
+  border-top: 2px solid var(--mh-cyan-rail);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(4, 10, 18, 0.42);
 }
 
 .mh-flow-group[data-locked="true"] {
+  background: rgba(16, 28, 42, 0.4);
   border-style: dashed;
+  border-top-width: 1px;
+  border-top-color: var(--mh-panel-border);
+  box-shadow: none;
+}
+
+.mh-flow-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--mh-panel-border-dark);
 }
 
 .mh-flow-group-title {
   box-sizing: border-box;
-  padding: 0 8px;
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
   font-family: var(--mh-font-title);
-  font-size: 1.1rem;
+  font-size: 1.18rem;
   color: var(--mh-panel-label);
   text-shadow: 0 0 12px rgba(0, 192, 192, 0.45);
-  border-bottom: 1px solid var(--mh-panel-border-dark);
+}
+
+.mh-flow-group-count {
+  flex: none;
+  padding: 2px 8px;
+  font-size: 0.76rem;
+  line-height: 1.2;
+  color: var(--mh-text-menu);
+  background: rgba(7, 17, 27, 0.72);
+  border: 1px solid var(--mh-panel-border-dark);
+  border-radius: 999px;
 }
 
 .mh-flow-group[data-locked="true"] .mh-flow-group-title {
   color: var(--mh-text-menu);
   text-shadow: none;
-  font-size: 0.9rem;
+  font-size: 0.92rem;
 }
 
 .mh-flow-section-title {
@@ -477,8 +713,10 @@
 .mh-flow-edge {
   fill: none;
   stroke: var(--mh-flow-edge);
-  stroke-width: 2;
+  stroke-width: 2.2;
+  stroke-linecap: round;
   stroke-linejoin: round;
+  transition: stroke 140ms var(--mh-ease), opacity 140ms var(--mh-ease);
 }
 
 .mh-flow-edge[data-kind="conditional"] {
@@ -588,8 +826,8 @@
 .mh-flow-fill:has(.mh-flow-thumb)::after {
   content: "";
   position: absolute;
-  inset: 55% 0 0;
-  background: linear-gradient(to bottom, transparent, rgba(7, 17, 27, 0.85));
+  inset: 42% 0 0;
+  background: linear-gradient(to bottom, transparent, rgba(7, 17, 27, 0.9));
 }
 
 /*
@@ -609,39 +847,42 @@
   z-index: 1;
   box-sizing: border-box;
   max-width: 100%;
-  padding: 0 3px 2px;
+  padding: 0 8px 6px;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 12px;
-  line-height: 14px;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 16px;
+  letter-spacing: 0.02em;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
 }
 
 /* Pastille d'état (coin supérieur droit) et drapeau de fin (coin supérieur gauche). */
 .mh-flow-glyph,
 .mh-flow-flag {
   position: absolute;
-  top: -6px;
+  top: -7px;
   box-sizing: border-box;
-  min-width: 15px;
-  height: 15px;
-  padding: 0 2px;
-  font-size: 10px;
-  line-height: 13px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  font-size: 11px;
+  line-height: 18px;
   text-align: center;
   color: var(--mh-text-ui);
   background: var(--mh-bg-night-top);
   border: 1px solid var(--mh-cyan-rail);
-  border-radius: 8px;
+  border-radius: 999px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
 }
 
 .mh-flow-glyph {
-  right: -6px;
+  right: -7px;
 }
 
 .mh-flow-flag {
-  left: -6px;
+  left: -7px;
   border-color: var(--mh-dialog-border);
 }
 
@@ -788,8 +1029,13 @@
 
 /* Un nœud de la légende est un petit échantillon sans texte. */
 .mh-flow-legend-sample .mh-flow-glyph {
-  top: -5px;
-  right: -5px;
+  top: -4px;
+  right: -4px;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 1px;
+  font-size: 8px;
+  line-height: 11px;
 }
 
 /* ── État vide et pied d'écran ── */
@@ -930,5 +1176,16 @@
 @media (prefers-reduced-motion: reduce) {
   .mh-ui-flowchart > .mh-flow-screen {
     animation: none;
+  }
+
+  .mh-flow-detail {
+    animation: none;
+  }
+
+  .mh-flow-node[data-interactive="true"],
+  .mh-flow-chapter-btn,
+  .mh-flow-edge,
+  .mh-flow-progress-fill {
+    transition: none;
   }
 }

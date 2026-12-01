@@ -17,6 +17,8 @@ export type NodeDetails = {
   chapter?: string;
   state: Extract<FlowNodeState, "visited" | "finished" | "current">;
   kind: GraphNode["kind"];
+  /** URL de vignette résolue (manifeste utilisateur) ; absente sinon. */
+  thumbUrl?: string | null;
   /** Fins (atteignables depuis le début) accessibles depuis ce nœud : `reached` déjà vues sur `total`. */
   endings: { reached: number; total: number };
 };
@@ -50,6 +52,7 @@ export function describeNode(
   story: Pick<StoryProgress, "endings">,
   endingIds: readonly string[],
   chapters: readonly { id: string; label: string }[],
+  thumbnail?: (key: string) => string | null,
 ): NodeDetails | null {
   if (state !== "visited" && state !== "finished" && state !== "current") return null;
   const node = graph.nodes.find((n) => n.id === id);
@@ -64,6 +67,7 @@ export function describeNode(
     chapter: node.chapter === undefined ? undefined : (chapters.find((c) => c.id === node.chapter)?.label ?? node.chapter),
     state,
     kind: node.kind,
+    thumbUrl: node.thumb ? (thumbnail?.(node.thumb) ?? null) : null,
     endings: { reached: inReach.filter((e) => seen.has(e)).length, total: inReach.length },
   };
 }
@@ -131,7 +135,25 @@ export function renderDetailPanel(details: NodeDetails, deps: ReplayDeps, onClos
     row("endings", t("flowchart.detail.endings"), t("flowchart.detail.endingsValue", details.endings));
   }
 
-  panel.append(head, list);
+  panel.append(head);
+
+  if (details.thumbUrl) {
+    const preview = h("div", "mh-flow-detail-preview");
+    const img = h("img", "mh-flow-detail-thumb");
+    img.alt = "";
+    img.loading = "lazy";
+    img.decoding = "async";
+    img.draggable = false;
+    img.addEventListener("error", () => preview.remove());
+    img.src = details.thumbUrl;
+    const badge = h("span", "mh-flow-detail-badge", t(STATE_KEY[details.state]));
+    badge.dataset.state = details.state;
+    badge.setAttribute("aria-hidden", "true");
+    preview.append(img, badge);
+    panel.append(preview);
+  }
+
+  panel.append(list);
 
   if (deps.replay) {
     const replay = h("button", "mh-flow-replay", t("flowchart.replay"));

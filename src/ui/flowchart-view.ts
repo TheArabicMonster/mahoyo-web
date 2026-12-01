@@ -305,13 +305,27 @@ export function labelLines(label: string, maxWidth = 24): string[] {
     });
 }
 
+/** Dimensions cinématiques 16:9 des cartes dans l'écran Flowchart. */
+const FLOW_VIEW_LAYOUT = {
+  nodeWidth: 148,
+  nodeHeight: 84,
+  gapX: 36,
+  gapY: 44,
+  groupPadding: 24,
+  groupHeaderHeight: 40,
+  groupGap: 48,
+  sectionGap: 76,
+  sectionHeaderHeight: 44,
+  hubGap: 76,
+} as const;
+
 const layoutCache = new WeakMap<StoryGraph, FlowLayout>();
 
 /** Mise en page d'un graphe, calculée une seule fois par objet graphe. */
 export function layoutOf(graph: StoryGraph): FlowLayout {
   let layout = layoutCache.get(graph);
   if (!layout) {
-    layout = layoutFlowchart(graph);
+    layout = layoutFlowchart(graph, FLOW_VIEW_LAYOUT);
     layoutCache.set(graph, layout);
   }
   return layout;
@@ -448,7 +462,34 @@ function renderNode(index: number, graphNode: GraphNode, box: FlowNodeLayout, st
 }
 
 function pathData(points: FlowEdgeLayout["points"]): string {
-  return points.map((p, i) => `${i === 0 ? "M" : "L"}${round(p.x)} ${round(p.y)}`).join(" ");
+  if (points.length <= 2) {
+    return points.map((p, i) => `${i === 0 ? "M" : "L"}${round(p.x)} ${round(p.y)}`).join(" ");
+  }
+  const cmds: string[] = [`M${round(points[0]!.x)} ${round(points[0]!.y)}`];
+  for (let i = 1; i < points.length - 1; i++) {
+    const prev = points[i - 1]!;
+    const curr = points[i]!;
+    const next = points[i + 1]!;
+    const dx1 = curr.x - prev.x;
+    const dy1 = curr.y - prev.y;
+    const dx2 = next.x - curr.x;
+    const dy2 = next.y - curr.y;
+    const len1 = Math.hypot(dx1, dy1);
+    const len2 = Math.hypot(dx2, dy2);
+    const r = Math.min(10, len1 / 2, len2 / 2);
+    if (r < 1) {
+      cmds.push(`L${round(curr.x)} ${round(curr.y)}`);
+      continue;
+    }
+    const sx = curr.x - (dx1 / len1) * r;
+    const sy = curr.y - (dy1 / len1) * r;
+    const ex = curr.x + (dx2 / len2) * r;
+    const ey = curr.y + (dy2 / len2) * r;
+    cmds.push(`L${round(sx)} ${round(sy)} Q${round(curr.x)} ${round(curr.y)} ${round(ex)} ${round(ey)}`);
+  }
+  const last = points[points.length - 1]!;
+  cmds.push(`L${round(last.x)} ${round(last.y)}`);
+  return cmds.join(" ");
 }
 
 function round(n: number): number {
@@ -519,19 +560,34 @@ function renderLabels(layout: FlowLayout, labels: ReadonlyMap<number, { label: s
   return svg;
 }
 
-function renderGroup(group: FlowGroupLayout, discovered: boolean, revealAll: boolean, data: FlowchartData, index: number): HTMLElement {
+function renderGroup(
+  group: FlowGroupLayout,
+  discoveredCount: number,
+  revealAll: boolean,
+  data: FlowchartData,
+  index: number,
+): HTMLElement {
   const el = h("div", "mh-flow-group");
   place(el, group.x, group.y, group.width, group.height);
   el.dataset.section = group.section;
   el.dataset.g = String(index);
-  const shown = discovered || revealAll;
+  const shown = discoveredCount > 0 || revealAll;
   const title = shown ? groupTitle(group, data.chapters) : t("flowchart.group.hidden");
-  const head = h("div", "mh-flow-group-title", title);
-  head.style.height = `${group.headerHeight}px`;
-  head.style.lineHeight = `${group.headerHeight}px`;
-  if (shown) head.title = title;
-  else el.dataset.locked = "true";
-  el.appendChild(head);
+  const header = h("div", "mh-flow-group-head");
+  header.style.height = `${group.headerHeight}px`;
+  const titleEl = h("div", "mh-flow-group-title", title);
+  titleEl.style.lineHeight = `${group.headerHeight}px`;
+  if (shown) {
+    titleEl.title = title;
+    header.appendChild(titleEl);
+    const count = h("span", "mh-flow-group-count", `${discoveredCount}/${group.nodeIds.length}`);
+    count.setAttribute("aria-hidden", "true");
+    header.appendChild(count);
+  } else {
+    el.dataset.locked = "true";
+    header.appendChild(titleEl);
+  }
+  el.appendChild(header);
   return el;
 }
 
@@ -588,9 +644,19 @@ function renderCounters(graph: StoryGraph | null | undefined, layout: FlowLayout
   if (graph && layout) {
     const ids = new Set(graph.nodes.map((n) => n.id));
     const read = new Set(story.visited.filter((id) => ids.has(id))).size;
-    const scenes = h("p", "mh-flow-counter", t("flowchart.counter.scenes", { read, total: graph.nodes.length }));
+    const total = graph.nodes.length;
+    const scenes = h("p", "mh-flow-counter", t("flowchart.counter.scenes", { read, total }));
     scenes.dataset.counter = "scenes";
     box.appendChild(scenes);
+    if (total > 0) {
+      const pct = Math.min(100, Math.round((read / total) * 100));
+      const bar = h("div", "mh-flow-progress");
+      bar.setAttribute("aria-hidden", "true");
+      const fill = h("div", "mh-flow-progress-fill");
+      fill.style.width = `${pct}%`;
+      bar.appendChild(fill);
+      box.appendChild(bar);
+    }
     const endings = endingProgress(layout, story.endings);
     if (endings.total > 0) {
       const el = h("p", "mh-flow-counter", t("flowchart.counter.endings", { reached: endings.reached, total: endings.total }));
@@ -598,6 +664,47 @@ function renderCounters(graph: StoryGraph | null | undefined, layout: FlowLayout
       box.appendChild(el);
     }
   }
+  return box;
+}
+
+/**
+ * Sommaire rapide des chapitres dans la barre latérale : un clic centre la carte sur le chapitre.
+ * Anti-spoiler strict : un chapitre non découvert n'affiche que « ??? » sans identifiant et reste inerte.
+ */
+function renderChapterNav(
+  layout: FlowLayout,
+  states: ReadonlyMap<string, FlowNodeState>,
+  data: FlowchartData,
+  onSelect: (group: FlowGroupLayout) => void,
+): HTMLElement {
+  const box = h("nav", "mh-flow-chapters");
+  box.setAttribute("aria-label", t("flowchart.chapters.title"));
+  box.appendChild(h("h3", "mh-flow-chapters-title", t("flowchart.chapters.title")));
+  const list = h("ul", "mh-flow-chapters-list");
+  layout.groups.forEach((group, index) => {
+    const discovered = group.nodeIds.filter((id) => isDiscovered(states.get(id))).length;
+    const shown = discovered > 0 || data.revealAll;
+    const li = h("li", "mh-flow-chapters-item");
+    const btn = h("button", "mh-flow-chapter-btn");
+    btn.type = "button";
+    btn.dataset.g = String(index);
+    const label = h("span", "mh-flow-chapter-label", shown ? groupTitle(group, data.chapters) : t("flowchart.group.hidden"));
+    btn.appendChild(label);
+    if (shown) {
+      const count = h("span", "mh-flow-chapter-count", `${discovered}/${group.nodeIds.length}`);
+      count.setAttribute("aria-hidden", "true");
+      btn.appendChild(count);
+      if (discovered === group.nodeIds.length && group.nodeIds.length > 0) btn.dataset.complete = "true";
+      if (data.currentScript && group.nodeIds.includes(data.currentScript)) btn.dataset.current = "true";
+      btn.addEventListener("click", () => onSelect(group));
+    } else {
+      btn.disabled = true;
+      btn.dataset.locked = "true";
+    }
+    li.appendChild(btn);
+    list.appendChild(li);
+  });
+  box.appendChild(list);
   return box;
 }
 
@@ -705,7 +812,8 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
   const ctx: NodeContext = { data, endings: new Set(layout.endings), choiceCounts };
 
   const aside = h("aside", "mh-flow-aside");
-  aside.append(renderCounters(graph, layout, data.story), renderLegend());
+  const countersEl = renderCounters(graph, layout, data.story);
+  const legendEl = renderLegend();
 
   const map = h("div", "mh-flow-map");
   const scroller = h("div", "mh-flow-scroll");
@@ -735,8 +843,8 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
 
   // 1. Groupes et titre de la section Bonus (sous les arêtes).
   layout.groups.forEach((g, i) => {
-    const discovered = g.nodeIds.some((id) => isDiscovered(states.get(id)));
-    stage.appendChild(renderGroup(g, discovered, data.revealAll, data, i));
+    const discoveredCount = g.nodeIds.filter((id) => isDiscovered(states.get(id))).length;
+    stage.appendChild(renderGroup(g, discoveredCount, data.revealAll, data, i));
   });
   for (const section of layout.sections) {
     if (section.headerHeight <= 0) continue;
@@ -783,6 +891,7 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
 
   // Pan, zoom, centrage. `initialScale` : le zoom est conservé d'une ouverture à l'autre (mémoire du module).
   const zoomValue = h("output", "mh-flow-zoom-value");
+  zoomValue.title = t("flowchart.zoom.reset");
   const showZoom = (scale: number): void => {
     zoomValue.textContent = t("flowchart.zoom.value", { percent: Math.round(scale * 100) });
   };
@@ -798,6 +907,16 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
     },
   });
   showZoom(viewport.getScale());
+  zoomValue.addEventListener("click", () => viewport.setScale(1));
+
+  const chapterNavEl =
+    layout.groups.length > 0
+      ? renderChapterNav(layout, states, data, (group) => {
+          viewport.centerOn({ x: group.x, y: group.y, width: group.width, height: Math.min(group.height, 260) }, true);
+        })
+      : null;
+  if (chapterNavEl) aside.append(countersEl, chapterNavEl, legendEl);
+  else aside.append(countersEl, legendEl);
 
   const currentBox = data.currentScript ? layoutOfNode.get(data.currentScript) : undefined;
   const tools = renderTools(viewport, currentBox ? () => viewport.centerOn(currentBox, true) : null, zoomValue);
@@ -818,7 +937,7 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
   };
   const deps: ReplayDeps = { confirm: data.confirm, replay: data.replay };
   const openDetail = (target: HTMLElement, nodeId: string): void => {
-    const details = describeNode(graph, nodeId, states.get(nodeId), data.story, layout.endings, data.chapters);
+    const details = describeNode(graph, nodeId, states.get(nodeId), data.story, layout.endings, data.chapters, data.thumbnail);
     if (!details) return;
     closeDetail(false);
     selected = target;
@@ -927,7 +1046,12 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
       // L'ajustement portrait ne doit pas écraser le zoom paysage mémorisé pour les ouvertures suivantes.
       setRememberedScale(remembered);
     }
-    if (currentBox) viewport.centerOn(currentBox);
+    if (currentBox) {
+      viewport.centerOn(currentBox);
+    } else if (layout.groups[0]) {
+      const firstGroup = layout.groups[0];
+      viewport.centerOn({ x: firstGroup.x, y: 0, width: firstGroup.width, height: 1 });
+    }
     scroller.focus({ preventScroll: true });
   });
   return screen;
