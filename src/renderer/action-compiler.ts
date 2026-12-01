@@ -17,7 +17,7 @@
  * - `absolute` = z-index : appliqué discrètement (pas interpolé).
  */
 import type { AnimKeyframe, AnimationDef } from "@/kag/types.js";
-import { cssEasing } from "@/core/easing.js";
+import { tlaEasingCss } from "@/core/easing.js";
 import { partbgInnerTransform, spriteTransform } from "./transform-helpers.js";
 
 /** Un changement discret à appliquer à un instant t (ms). */
@@ -196,8 +196,8 @@ function interpToEasing(interp: AnimKeyframe["interp"], accel = 0): string {
     case "~":
     case "l":
     default:
-      // `~` = warning → linéaire ; `accel` non nul → courbe moteur échantillonnée.
-      return cssEasing(accel);
+      // `~` = warning → linéaire ; mode TLA non nul → courbe Penner correspondante.
+      return tlaEasingCss(accel);
   }
 }
 

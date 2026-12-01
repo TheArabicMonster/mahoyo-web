@@ -2335,6 +2335,15 @@ export class DomStageRenderer implements StageRenderer {
     // Overlay avec l'ancien fond, par-dessus, qui fade out.
     const oldBg = from.bg;
     if (oldBg) {
+      // Un conteneur parent unique porte l'opacité et le z-index de la sortie : ainsi `overlayLayers`
+      // (sans z-index ni opacity propre) ne crée pas de contexte d'empilement isolé et les sprites en
+      // `mix-blend-mode` (nuages, lumières…) continuent de se mélanger sur l'ancien fond pendant tout
+      // le fondu, sans jamais subir le filtre CSS du fond (#410).
+      const group = document.createElement("div");
+      group.className = "mh-stage-bg-overlay-group";
+      group.style.cssText =
+        "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;transition:none;opacity:1;z-index:999998;";
+
       const overlay = document.createElement("div");
       overlay.className = "mh-stage-bg mh-stage-bg-overlay";
       overlay.style.cssText = fromBgCssText;
@@ -2350,40 +2359,36 @@ export class DomStageRenderer implements StageRenderer {
       overlay.style.backgroundPosition = fromPos
         ? `${fromPos.left}px ${fromPos.top}px`
         : fromLayer.position ?? "50% 50%";
-      overlay.style.transform = fromTransform?.transform ?? "";
-      overlay.style.transformOrigin = fromTransform?.origin ?? "";
-      overlay.style.zIndex = "999998"; // au-dessus des calques/effets, sous la boîte de texte
+      // Si `fromImg` est déplacé dans l'overlay, il porte déjà son propre transform/origin :
+      // le réappliquer sur `overlay` provoquerait un double-scale (flash sur @bg zoom=132).
+      overlay.style.transform = fromImg ? "" : (fromTransform?.transform ?? "");
+      overlay.style.transformOrigin = fromImg ? "" : (fromTransform?.origin ?? "");
+      overlay.style.zIndex = "";
       overlay.style.opacity = "1";
-      this.bgEl.parentElement?.appendChild(overlay);
-      this.bgOverlays.push(overlay);
+      group.appendChild(overlay);
 
-      // #410 : les calques de l'ancienne scène gardent **leur propre** filtre. Les mettre dans
-      // l'overlay de fond (qui porte le filtre `effect`/`blur` du fond) les filtrait une seconde
-      // fois : mélange flou/net et couleurs fausses pendant le fondu. Ils sont donc dans une
-      // couche sœur non filtrée, au-dessus du fond, qui s'efface avec la même temporisation.
-      let overlayLayers: HTMLElement | null = null;
+      // #410 : les calques de l'ancienne scène gardent **leur propre** filtre (couche sœur non filtrée).
       if (fromSpriteNodes.length > 0 || fromTimelineNodes.length > 0) {
-        overlayLayers = document.createElement("div");
+        const overlayLayers = document.createElement("div");
         overlayLayers.className = "mh-stage-bg-overlay-layers";
         overlayLayers.style.cssText =
-          "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;transition:none;opacity:1;z-index:999999;";
+          "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";
         for (const node of fromSpriteNodes) overlayLayers.appendChild(node);
         for (const node of fromTimelineNodes) overlayLayers.appendChild(node);
-        this.bgEl.parentElement?.appendChild(overlayLayers);
-        this.bgOverlays.push(overlayLayers);
+        group.appendChild(overlayLayers);
       }
 
+      this.bgEl.parentElement?.appendChild(group);
+      this.bgOverlays.push(group);
+
       requestAnimationFrame(() => {
-        // L'ancien fond poursuit son panoramique pendant qu'il s'efface.
+        // L'ancien fond poursuit son panoramique pendant que le groupe s'efface.
         const moving = fromPos && fromPos.remaining > 0;
-        overlay.style.transition = moving
-          ? `opacity ${time}ms ease, background-position ${fromPos.remaining}ms ${cssEasing(fromPos.accel, fromPos.progress)}`
-          : `opacity ${time}ms ease`;
-        overlay.style.opacity = "0";
-        if (moving) overlay.style.backgroundPosition = `${fromPos.toLeft}px ${fromPos.toTop}px`;
-        if (overlayLayers) {
-          overlayLayers.style.transition = `opacity ${time}ms ease`;
-          overlayLayers.style.opacity = "0";
+        group.style.transition = `opacity ${time}ms ease`;
+        group.style.opacity = "0";
+        if (moving) {
+          overlay.style.transition = `background-position ${fromPos.remaining}ms ${cssEasing(fromPos.accel, fromPos.progress)}`;
+          overlay.style.backgroundPosition = `${fromPos.toLeft}px ${fromPos.toTop}px`;
         }
       });
     } else {

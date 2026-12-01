@@ -64,3 +64,35 @@ export function cssEasing(accel: number, from = 0): string {
   }
   return `linear(${points.join(", ")})`;
 }
+
+/**
+ * Courbes CSS des modes d'easing TLA utilisés dans `keys=(time, mode, interp, ...)`
+ * des commandes `@fgact` / `@bgact` / `@partbgact` de Mahoyo (corpus 224 scripts : uniquement
+ * des entiers positifs par groupes de 4 = In / Out / InOut) :
+ * - 0 : linéaire
+ * - 2 / 3 / 4 : Quad In / Out / InOut (3 = 2 068 occurrences, courbe dominante)
+ * - 6 / 7 / 8 : Cubic In / Out / InOut (8 = tirage de rideau `1-1.ks:104`)
+ * - 10 / 11 / 12 : Quart In / Out / InOut
+ * - 14 / 15 / 16 : Quint In / Out / InOut
+ */
+const TLA_EASING_BEZIER: Record<number, string> = {
+  2: "cubic-bezier(0.55, 0.085, 0.68, 0.53)", // Quad In
+  3: "cubic-bezier(0.25, 0.46, 0.45, 0.94)", // Quad Out
+  4: "cubic-bezier(0.455, 0.03, 0.515, 0.955)", // Quad InOut
+  6: "cubic-bezier(0.55, 0.055, 0.675, 0.19)", // Cubic In
+  7: "cubic-bezier(0.215, 0.61, 0.355, 1)", // Cubic Out
+  8: "cubic-bezier(0.645, 0.045, 0.355, 1)", // Cubic InOut
+  10: "cubic-bezier(0.895, 0.03, 0.685, 0.22)", // Quart In
+  11: "cubic-bezier(0.165, 0.84, 0.44, 1)", // Quart Out
+  12: "cubic-bezier(0.77, 0, 0.175, 1)", // Quart InOut
+  14: "cubic-bezier(0.755, 0.05, 0.855, 0.06)", // Quint In
+  15: "cubic-bezier(0.23, 1, 0.32, 1)", // Quint Out
+  16: "cubic-bezier(0.86, 0, 0.07, 1)", // Quint InOut
+};
+
+/** Convertit un identifiant d'easing TLA (`keys=` colonne 1) en fonction d'easing CSS/WAAPI. */
+export function tlaEasingCss(mode: number): string {
+  if (!mode || !Number.isFinite(mode)) return "linear";
+  if (mode < 0) return cssEasing(mode);
+  return TLA_EASING_BEZIER[mode] ?? "ease-out";
+}

@@ -213,15 +213,16 @@ describe("compileAction — accel par segment", () => {
     expect(c?.keyframes.wrapper[0]?.easing).toBe("linear");
   });
 
-  it("accel non nul → courbe linear(...) sur le segment de la keyframe, pas sur les autres", () => {
+  it("mode TLA non nul → courbe Penner sur le segment de la keyframe, pas sur les autres", () => {
     const c = compileAction({
       storage: "t",
-      keyframes: [frame(0, 3, "l", 0), frame(500, 0, "l", 100), frame(1000, 0, "l", 200)],
+      keyframes: [frame(0, 3, "l", 0), frame(500, 8, "l", 100), frame(1000, 0, "l", 200)],
     });
     const w = c!.keyframes.wrapper;
-    // Selon le support CSS.supports (jsdom : absent) → ease-in ; sinon linear(...).
-    expect(String(w[0]?.easing)).toMatch(/^(linear\(|ease-in)/);
-    expect(w[1]?.easing).toBe("linear");
+    // Mode 3 = Quad Out ; mode 8 = Cubic InOut (tirage de rideau 1-1.ks:104).
+    expect(w[0]?.easing).toBe("cubic-bezier(0.25, 0.46, 0.45, 0.94)");
+    expect(w[1]?.easing).toBe("cubic-bezier(0.645, 0.045, 0.355, 1)");
+    expect(w[2]?.easing).toBe("linear");
   });
 
   it("accel négatif → décélération", () => {
