@@ -2004,4 +2004,49 @@ describe("Sprites — dimensions réservées et clip partbgid (#315)", () => {
     expect(bgImg.style.transition).toContain("top 90000ms");
     expect(bgImg.style.transform).toBe("rotate(0deg) scale(1.6, 1.6)");
   });
+
+  it("ancre les sprites buste (近)/(大) de 672 px sur leur anchorY dédié sans jour en bas (1-2.ks:1364/1557)", async () => {
+    // Recrée un renderer avec un manifeste contenant les dimensions 672 px d'un sprite (近) et (大).
+    renderer.dispose();
+    renderer = createDomStageRenderer({
+      resolver: createAssetResolver(),
+      imageDimensions: {
+        "草十郎制服02a(近)": { width: 652, height: 672 },
+        "草十郎制服02a(大)": { width: 253, height: 672 },
+        "草十郎制服02a(全)": { width: 823, height: 3177 },
+      },
+    });
+    renderer.mount(root);
+    renderer.setSettings(DEFAULT_DISPLAY_SETTINGS);
+    await renderer.apply(
+      [
+        {
+          kind: "scene",
+          scene: {
+            bg: null,
+            effect: null,
+            sprites: [
+              { id: "close", storage: "草十郎制服02a(近)", x: 824, y: 271, z: 3300, opacity: 1, zoomx: 70, zoomy: 70 },
+              { id: "large", storage: "草十郎制服02a(大)", x: 829, y: 566, z: 3200, opacity: 1 },
+              { id: "full", storage: "草十郎制服02a(全)", x: 292, y: 1172, z: 3700, opacity: 1 },
+            ],
+          },
+          transition: { method: "none" },
+        },
+      ],
+      { instant: true, signal: new AbortController().signal },
+    );
+    const closeEl = root.querySelector<HTMLImageElement>('[data-sprite-id="close"]')!;
+    const largeEl = root.querySelector<HTMLImageElement>('[data-sprite-id="large"]')!;
+    const fullEl = root.querySelector<HTMLImageElement>('[data-sprite-id="full"]')!;
+    // (近) : anchorY=224 → deltaY=+112, transformOrigin="50% 224px".
+    expect(closeEl.style.top).toBe("383px");
+    expect(closeEl.style.transformOrigin).toBe("50% 224px");
+    // (大) : anchorY=298 → deltaY=+38, transformOrigin="50% 298px".
+    expect(largeEl.style.top).toBe("604px");
+    expect(largeEl.style.transformOrigin).toBe("50% 298px");
+    // (全) : inchangé (centre natif).
+    expect(fullEl.style.top).toBe("1172px");
+    expect(fullEl.style.transformOrigin).toBe("");
+  });
 });

@@ -36,7 +36,7 @@ function decodeStorageName(url: string): string {
   }
 }
 import { PARTBG_INNER_ORIGIN, partbgInnerTransform, partbgWrapperTransform, spriteTransform } from "./transform-helpers.js";
-import { partbgClipRect, resolvePlacement, type ImageSize, type Rect } from "./sprite-placement.js";
+import { croppedBustAnchorY, partbgClipRect, resolvePlacement, type ImageSize, type Rect } from "./sprite-placement.js";
 import { storageKey } from "@/core/storage-key.js";
 import { DecodableImage, decodeImage, ensureDecoded, type InflightDecodes } from "./image-decode.js";
 import { DecodedImageCache, decodedCacheLimitBytes } from "./image-cache.js";
@@ -1988,11 +1988,19 @@ export class DomStageRenderer implements StageRenderer {
         const size = this.imageSizeOf(s.storage) ?? (img.complete && img.naturalWidth > 0 ? { width: img.naturalWidth, height: img.naturalHeight } : null);
         const parentPartbg = this.partbgParentFor(s);
         const clipRect = parentPartbg?.rect ?? null;
+        // Ancre verticale des plans rapprochés recadrés à 672 px (`(近)` → 224 px, `(大)` → 298 px) :
+        // compense le `translate(-50%, -50%)` et fixe `transformOrigin` sur `anchorY` afin que le
+        // point `y_img = anchorY` reste ancré sur `vcenter` quel que soit le zoom.
+        const bustAnchorY =
+          s.afx === undefined && s.afy === undefined && size
+            ? croppedBustAnchorY(s.storage, size.height)
+            : null;
+        const bustDeltaY = bustAnchorY !== null && size ? size.height / 2 - bustAnchorY : 0;
         // En KAG3/Mahoyo, un sprite rattaché à un @partbg (`partbgid=` / `partbg=`) est un calque
         // enfant du partbg : ses coordonnées (center, vcenter) sont dans le repère local du partbg
         // (origine en `clipRect.x, clipRect.y`).
         const stageX = clipRect ? clipRect.x + s.x : s.x;
-        const stageY = clipRect ? clipRect.y + s.y : s.y;
+        const stageY = (clipRect ? clipRect.y + s.y : s.y) + bustDeltaY;
         const hasTransform =
           (s.rotate !== undefined && s.rotate !== 0) ||
           (s.zoomx !== undefined && s.zoomx !== 100) ||
@@ -2051,8 +2059,9 @@ export class DomStageRenderer implements StageRenderer {
         } else {
           img.style.removeProperty("transform");
         }
-        // Point d'ancrage du zoom/rotation (aiguilles d'horloge : afx/afy du moteur).
+        // Point d'ancrage du zoom/rotation (aiguilles d'horloge : afx/afy du moteur, ou ancre buste).
         if (s.afx !== undefined && s.afy !== undefined) img.style.transformOrigin = `${s.afx}px ${s.afy}px`;
+        else if (bustAnchorY !== null) img.style.transformOrigin = `50% ${bustAnchorY}px`;
         else img.style.removeProperty("transform-origin");
 
         if (useClipWrapper && clipRect) {
@@ -2792,15 +2801,22 @@ export class DomStageRenderer implements StageRenderer {
       : {};
   }
 
-  /** Décalage (pb.left, pb.top) pour un `@fgact` ciblant un sprite `partbgid`/`partbg=`. */
+  /** Décalage (pb.left, pb.top + bustDeltaY) pour un `@fgact` ciblant un sprite. */
   private partbgOffsetForAnimation(target: string, def: AnimationDef): { x: number; y: number } | undefined {
     if (def.isPartbg) return undefined;
     const sprite = this.currentScene.sprites.find((s) => s.id === target);
     const partbgId = sprite?.partbgId ?? def.partbgid;
-    if (!partbgId) return undefined;
-    const parent = this.partbgParentFor({ partbgId });
-    if (!parent) return undefined;
-    return { x: parent.rect.x, y: parent.rect.y };
+    const parent = partbgId ? this.partbgParentFor({ partbgId }) : null;
+    const ox = parent?.rect.x ?? 0;
+    let oy = parent?.rect.y ?? 0;
+    const storage = sprite?.storage ?? def.storage;
+    if (storage && sprite?.afx === undefined && sprite?.afy === undefined) {
+      const size = this.imageSizeOf(storage);
+      const bustAnchorY = size ? croppedBustAnchorY(storage, size.height) : null;
+      if (bustAnchorY !== null && size) oy += size.height / 2 - bustAnchorY;
+    }
+    if (ox === 0 && oy === 0) return undefined;
+    return { x: ox, y: oy };
   }
 
   private startAnimation(target: string, def: AnimationDef, opts: RunOptions): void {

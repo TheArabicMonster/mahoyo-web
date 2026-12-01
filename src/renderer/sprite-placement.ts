@@ -32,6 +32,23 @@ export function spriteAnchorSize(imageSize: ImageSize): { width: number; height:
     height: imageSize.height,
   };
 }
+
+/**
+ * Ancre verticale (`anchorY`, en px depuis le haut de l'image) pour les plans rapprochés de
+ * personnages recadrés à 672 px dans Mahoyo PC 2012 :
+ * - `(近)` (gros plan buste, 672 px) : ancre à `224 px` (= 672/3, décalage +112 px par rapport
+ *   au centre 336 px, vérifié sur `1-2.ks:84/1321/1329/1364/1556/1557/1655/1684` à zoom 70/100/200 %) ;
+ * - `(大)` (plan américain, 672 px) : ancre à `298 px` (décalage +38 px, vérifié sur
+ *   `1-2.ks:173/1365/1526`).
+ * Les plans pleine hauteur `(全)` (~3100 px), `(中)` (~840 px) et `(遠)` (~620 px) utilisent
+ * leur centre natif (`height / 2`).
+ */
+export function croppedBustAnchorY(storage: string, height: number): number | null {
+  if (height !== 672) return null;
+  if (storage.includes("(近)")) return 224;
+  if (storage.includes("(大)")) return 298;
+  return null;
+}
 export type Rect = { x: number; y: number; width: number; height: number };
 
 /** Paramètres de placement issus du script (ou d'une sauvegarde). */
