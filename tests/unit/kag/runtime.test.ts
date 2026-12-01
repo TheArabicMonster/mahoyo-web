@@ -1641,4 +1641,31 @@ describe("@chgfg — sélection moteur et position (#315)", () => {
       ]);
     }
   });
+
+  it("@playtimeline regroupe scene et move au même instant dans une seule entrée séquentielle", () => {
+    const timelines = {
+      version: 1 as const,
+      scripts: {
+        "opening.ks": {
+          "4": {
+            name: "test",
+            duration: 100000,
+            bg: [{ at: 74000, storage: "umbrella_bg", fade: 2000, left: -48, top: -40 }],
+            moves: [{ at: 74000, left: -48, top: -355, time: 20500, accel: 0 }],
+            audio: [],
+            layers: [],
+          },
+        },
+      },
+    };
+    const runtime = new Runtime(parse(lex("*page0|\n@playtimeline scene=4\n@pg\n")), "opening.ks");
+    runtime.timelines = timelines;
+    const result = runtime.step();
+    expect(result.stop.kind).toBe("timeline");
+    if (result.stop.kind === "timeline") {
+      const at74 = result.stop.schedule.filter((e) => e.at === 74000);
+      expect(at74).toHaveLength(1);
+      expect(at74[0].events.map((e) => e.kind)).toEqual(["scene", "track"]);
+    }
+  });
 });

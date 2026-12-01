@@ -2407,9 +2407,22 @@ export class Runtime {
       const lastAt = entries[entries.length - 1]?.at ?? 0;
       entries.push({ at: Math.max(duration, lastAt), order: order++, events: [{ kind: "timelineLayerClear" }] });
     }
+    // Regroupe les entrées au même instant `at` : `Player.playTimeline` exécute chaque entrée du
+    // schedule en parallèle (`void apply(i)`), donc un `scene` (qui attend le décodage de l'image)
+    // suivi d'un `move` au même `at` provoquerait une course où `move` s'exécuterait sur l'ancien
+    // fond avant que le nouveau fond ne soit posé.
+    const schedule: { at: number; events: RenderEvent[] }[] = [];
+    for (const entry of entries) {
+      const prev = schedule[schedule.length - 1];
+      if (prev && prev.at === entry.at) {
+        prev.events.push(...entry.events);
+      } else {
+        schedule.push({ at: entry.at, events: [...entry.events] });
+      }
+    }
     return {
       events: [],
-      stop: { kind: "timeline", schedule: entries.map(({ at, events }) => ({ at, events })), duration },
+      stop: { kind: "timeline", schedule, duration },
     };
   }
 
