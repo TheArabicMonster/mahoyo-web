@@ -718,6 +718,23 @@ Deuxième ligne.
     expect(backLayers[0]?.crop).toBeDefined();
   });
 
+  it("@partbg bgstorage=black noclear=0 remplace les partbg précédents (1-1.ks:164-173, 1-2.ks:421-427)", () => {
+    const SRC = `
+*page0|
+@partbg rule=crossfade time=200 storage=piece1 id=pb1 center=220 vcenter=288 index=1000 width=420 height=576 bgstorage=black noclear=0
+@partbg rule=crossfade time=200 storage=piece2 id=pb2 center=813 vcenter=288 index=2000 width=420 height=576 bgstorage=black noclear=0
+@pg
+`;
+    const runtime = new Runtime(parse(lex(SRC)));
+    const s1 = runtime.step();
+    expect(s1.stop?.kind).toBe("waitFor");
+    const s2 = runtime.step();
+    expect(s2.stop?.kind).toBe("waitFor");
+    const fore = runtime.getSaveData().state.fore;
+    expect(fore.layers.map((l) => l.id)).toEqual(["pb2"]);
+    expect(fore.background).toBe("black");
+  });
+
   it("les @partbg se cumulent (montage) ; seul @bg sans noclear / @clpartbg / @clall les retire (#249)", () => {
     // Moteur (`PartBgPlugin`) : @partbg n'efface jamais les autres partbg ; noclear ne contrôle
     // que le backlay avant transition. 1-1.ks page 11 accumule ainsi 5 fenêtres id=pb1..pb5.

@@ -1406,12 +1406,14 @@ export class Runtime {
     const page = this.resolvePage("partbg", instruction.page);
     const target = this.getPageState(page);
     const id = instruction.id ?? instruction.storage;
-    // Le moteur n'efface jamais les autres partbg : chaque `@partbg` ajoute (ou remplace, même id)
-    // SON calque ; la suppression passe explicitement par `@clpartbg` ou `@clall`. L'ancien
-    // effacement des calques « crop » quand `noclear` était absent faisait disparaître les fenêtres
-    // d'un montage (ex. `1-1.ks` page 11 : 5 fenêtres de pièces posées en `id=pb1..pb5` avec
-    // `noclear=0`, qui doivent se cumuler) — issue #249.
+    // Sans bgstorage (ou avec noclear=1), les @partbg se cumulent. En revanche, `@partbg
+    // bgstorage=<fond> noclear=0` (ex. 1-1.ks:164-173, 1-2.ks:421-427) remplace le fond ET efface
+    // les calques précédents avant de poser le nouveau panneau (vérifié sur le jeu original).
     const crop = instruction.crop;
+    if (crop?.bgStorage) {
+      if (!instruction.noclear) target.layers = [];
+      target.background = crop.bgStorage;
+    }
     const layer: Layer = {
       id,
       storage: instruction.storage,
@@ -1425,10 +1427,6 @@ export class Runtime {
     patchAppearance(layer, instruction);
     target.layers = target.layers.filter((l) => l.id !== id);
     target.layers.push(layer);
-    // bgstorage : remplace le fond de la page cible (doc §4).
-    if (crop?.bgStorage) {
-      target.background = crop.bgStorage;
-    }
     // Trans implicite : @partbg sans page + time>0 → trans back→fore.
     if (!instruction.page && instruction.time && instruction.time > 0) {
       return this.runImplicitTrans(instruction.time, instruction.rule, instruction.nowait, instruction.canskip);
