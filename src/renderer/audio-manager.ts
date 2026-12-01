@@ -292,6 +292,10 @@ export class WebAudioPlayer implements AudioPlayer {
             // les arrête aussi.
             if (channel.startsWith("se:") || channel === "voice") this.stop(channel, instant ? 0 : (event.fadeOut ?? 0));
           }
+          // Un SE différé (`delay=`) pas encore démarré n'a pas de voix : on annule aussi son timer.
+          for (const channel of Array.from(this.delayTimers.keys())) {
+            if (channel.startsWith("se:") || channel === "voice") this.clearDelayTimer(channel);
+          }
         } else {
           this.stop(event.channel, instant ? 0 : (event.fadeOut ?? 0));
         }

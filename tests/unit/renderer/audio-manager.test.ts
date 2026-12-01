@@ -229,6 +229,21 @@ describe("WebAudioPlayer", () => {
     expect(created[0]!.src).toBe("/assets/se/b.ogg");
   });
 
+  it("@sestop sans storage (allSe) annule les SE différés pas encore démarrés", () => {
+    player.apply({ kind: "play", channel: "se:0", storage: "a", loop: false, volume: 1, delay: 500 }, { instant: false });
+    player.apply({ kind: "play", channel: "se:1", storage: "b", loop: true, volume: 1, delay: 800 }, { instant: false });
+    player.apply({ kind: "stop", channel: "allSe" }, { instant: false });
+    vi.advanceTimersByTime(2000);
+    expect(created).toHaveLength(0);
+  });
+
+  it("@sestop allSe ne touche pas au délai d'un BGM", () => {
+    player.apply({ kind: "play", channel: "bgm", storage: "m01", loop: true, volume: 1, delay: 300 }, { instant: false });
+    player.apply({ kind: "stop", channel: "allSe" }, { instant: false });
+    vi.advanceTimersByTime(400);
+    expect(created).toHaveLength(1);
+  });
+
   it("joue les événements audio des fixtures sans erreur", () => {
     for (const step of fixtures) {
       for (const ev of step.events) {

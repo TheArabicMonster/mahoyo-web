@@ -13,7 +13,7 @@ Le propriétaire signale « pas de musique de fond, pas de voix, pas de sons d'a
 |---|---|---|
 | **BGM** | ✅ **OK** | 60 pistes 2012 lues ; les 3 réfs casse/extension se résolvent par normalisation (`storageKey`) ; `bgm101` (générique) et `typemoon_ci` réellement absents |
 | **Voix** | ❌ **Silencieuses** | les **assets PC 2012 ne contiennent aucune voix** ; le doublage est propre au **remaster 2022/2023** (Switch/PS4/Steam) |
-| **Sons d'ambiance** | ⚠️ **Partiels** | les 810 SE 2012 jouent ; les réfs ajoutées par la traduction FR (Steam) sont muettes ; **canal SE unique `se:0`** (un SE coupe le précédent) |
+| **Sons d'ambiance** | ⚠️ **Partiels** | les 810 SE 2012 jouent ; les réfs ajoutées par la traduction FR (Steam) sont muettes ; **pool multi-canaux `se:0`…`se:7`** (#358, une ambiance n'est plus coupée par un one-shot) |
 
 Aucun correctif de code n'est inclus ici : c'est un état documenté (issue **docs #355**). Le correctif de
 résolution BGM est suivi par **#354**.
@@ -88,17 +88,16 @@ jq -r '.audio | keys[]' public/assets/asset-manifest.json | grep -E '^(bgm101|ty
 > ⚠️ **Légal** : les fichiers de voix restent la propriété de l'utilisateur, issus du remaster qu'il possède.
 > Ils ne doivent **jamais** être commités ; `npm run check:assets` protège le dépôt.
 
-## Sons d'ambiance — natifs OK, réfs Steam muettes, canal unique
+## Sons d'ambiance — natifs OK, réfs Steam muettes, pool de canaux SE
 
 - Les **810 SE natifs 2012** sont présents et jouent (fichiers `.wav`/`.ogg` selon conversion).
 - Les réfs **ajoutées par la traduction FR** (sons/ambiances de la version Steam, même famille que les voix)
   sont **absentes** : même cause que les voix, muettes avec avertissement unique.
-- **Canal SE unique** : le runtime route **tous** les SE sur `se:0` (`src/kag/runtime.ts` : `@se`, `@sestop`,
-  `seact`… utilisent `se:0`, seul `allSe` arrête tous les canaux `se:*`). Conséquence : **un nouveau SE coupe le
-  précédent** — une ambiance en boucle est interrompue par le moindre effet. Le `AudioManager` sait gérer
-  plusieurs canaux `se:*`, mais le runtime n'en crée qu'un.
-- **Limite assumée dans ce lot** : pas de correctif ici (pas de canal d'ambiance dédié ni de pistes SE
-  parallèles) ; à traiter dans un lot audio dédié. Documenté dans [`ARCHITECTURE.md`](ARCHITECTURE.md).
+- **Pool de canaux SE** (#358) : `se:0`…`se:7` (`SE_CHANNEL_COUNT`, `src/kag/events.ts`) ; une boucle reçoit un
+  canal dédié par storage, un one-shot prend le premier canal libre sinon le plus ancien one-shot (jamais une
+  ambiance), `se:8+` en dernier recours. Les voix Steam passent par le canal `voice`. Détails de sémantique
+  (`@sestop`, `@fadese`, `@seact`) : [`KAG_MAHOYO_SEMANTICS.md`](KAG_MAHOYO_SEMANTICS.md) §9.
+- `@sestop` sans `storage` (`allSe`) annule aussi les SE différés (`delay=`) pas encore démarrés.
 
 ## Avertissements du player
 
@@ -117,7 +116,7 @@ jq -r '.audio | keys[]' public/assets/asset-manifest.json | grep -E '^(bgm101|ty
 | Réfs `@se` Steam ajoutées par la traduction FR | muettes, avertissement unique | #355 |
 | `bgm101.ogg` (générique) absent | générique sans musique | B9 / #110 |
 | `typemoon_ci` (timeline ouverture) absent | pas de piste | B9 |
-| Canal SE unique `se:0` (ambiance coupée) | limite de conception | lot audio à ouvrir |
+| Canal SE unique `se:0` | **résolu** par le pool de canaux (#358) | — |
 | Pipeline n'ingère pas `.opus` | conversion manuelle à prévoir | lot audio à ouvrir |
 | 3 réfs BGM casse/extension (`M19`, `M39`, `m50.ogg`) | résolues par normalisation | #354 |
 
@@ -126,6 +125,6 @@ jq -r '.audio | keys[]' public/assets/asset-manifest.json | grep -E '^(bgm101|ty
 - [`BUGS_PROLOGUE.md`](BUGS_PROLOGUE.md) — B9 (voix/sons Steam) et le son `bgm101`.
 - [`TRADUCTION.md`](TRADUCTION.md) — patch Moon-Trad, scripts Steam et réfs supplémentaires.
 - [`PIPELINE.md`](PIPELINE.md) — conversion audio du pipeline (`--audio-cmd`, `.wav`/`.ogg`).
-- [`ARCHITECTURE.md`](ARCHITECTURE.md) — `audio-manager.ts`, canaux audio et routage `se:0`.
+- [`ARCHITECTURE.md`](ARCHITECTURE.md) — `audio-manager.ts`, canaux audio et pool SE.
 - [`DESIGN.md`](DESIGN.md) §9.16 — Sound mode (galerie BGM).
 - `src/core/asset-resolver.ts`, `src/renderer/audio-manager.ts`, `src/kag/runtime.ts` — code concerné.
