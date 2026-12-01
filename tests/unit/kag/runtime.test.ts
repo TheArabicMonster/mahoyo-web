@@ -1590,4 +1590,23 @@ describe("@chgfg — sélection moteur et position (#315)", () => {
       vcenter: 150,
     });
   });
+
+  it("@bgact page=back révèle la keyframe initiale sur @trans puis met à jour fore vers la keyframe finale (1-1.ks:270/292)", () => {
+    const runtime = run(`
+*page0|
+@bg storage=bg01 left=462 top=51 zoom=160
+@bgact page=back props=-storage,left,top,zoomx,zoomy keys=(0,3,l,bg01,462,51,160,160)(90000,,,,,-230,,) storage=bg01
+@trans rule=crossfade time=1200 nowait=0 noback=1
+@pg
+`);
+    const result = runtime.step();
+    const sceneEv = result.events.find((e) => e.kind === "scene");
+    const trackEv = result.events.find((e) => e.kind === "track");
+    expect(sceneEv && sceneEv.kind === "scene" ? sceneEv.scene.bgTop : null).toBe(51);
+    expect(trackEv && trackEv.kind === "track" ? trackEv.track.accel : null).toBe(3);
+    expect(trackEv && trackEv.kind === "track" ? trackEv.track.keyframes[0]?.top : null).toBe(51);
+    expect(trackEv && trackEv.kind === "track" ? trackEv.track.keyframes[1]?.top : null).toBe(-230);
+    // L'état sauvegardé (fore) conserve bien l'état final (#317).
+    expect(runtime.getSaveData().state.fore?.bgTop).toBe(-230);
+  });
 });

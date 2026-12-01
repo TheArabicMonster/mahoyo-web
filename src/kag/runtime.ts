@@ -1372,6 +1372,34 @@ export class Runtime {
     const page = this.resolvePage("bgact", instruction.page);
     const target = this.getPageState(page);
     if (!target.background) return null;
+    // Piste unifiée (#317) : une seule propriété `transform` pour la cible `bg`.
+    const track: Extract<RenderEvent, { kind: "track" }>["track"] = {
+      target: "bg",
+      prop: "transform",
+      duration: last.time,
+      ...(first.accel ? { accel: first.accel } : {}),
+      keyframes: instruction.keyframes.map((frame) => ({
+        time: frame.time,
+        ...(frame.left === undefined ? {} : { left: frame.left }),
+        ...(frame.top === undefined ? {} : { top: frame.top }),
+        ...(frame.zoomx === undefined ? {} : { zoomx: frame.zoomx * 100 }),
+        ...(frame.zoomy === undefined ? {} : { zoomy: frame.zoomy * 100 }),
+        ...(frame.rotate === undefined ? {} : { rotate: frame.rotate }),
+      })),
+    };
+    // #408 : la page back prépare l'état initial (affiché pendant @trans) ; la piste est rejouée
+    // après le @trans qui la révèle, et l'état final est alors appliqué à fore pour save/load.
+    if (page === "back") {
+      if (first.left !== undefined) target.bgLeft = first.left;
+      if (first.top !== undefined) target.bgTop = first.top;
+      this.patchBgTransform(target, {
+        zoomx: first.zoomx !== undefined ? first.zoomx * 100 : undefined,
+        zoomy: first.zoomy !== undefined ? first.zoomy * 100 : undefined,
+        rotate: first.rotate,
+      });
+      this.pendingBackBgTracks.push(track);
+      return null;
+    }
     // État runtime = **état final** de la piste (save/load en plein panoramique = état final, #317).
     if (last.left !== undefined && last.top !== undefined) {
       target.bgLeft = last.left;
@@ -1382,25 +1410,6 @@ export class Runtime {
       zoomy: last.zoomy !== undefined ? last.zoomy * 100 : undefined,
       rotate: last.rotate,
     });
-    // Piste unifiée (#317) : une seule propriété `transform` pour la cible `bg`.
-    const track: Extract<RenderEvent, { kind: "track" }>["track"] = {
-      target: "bg",
-      prop: "transform",
-      duration: last.time,
-      keyframes: instruction.keyframes.map((frame) => ({
-        time: frame.time,
-        ...(frame.left === undefined ? {} : { left: frame.left }),
-        ...(frame.top === undefined ? {} : { top: frame.top }),
-        ...(frame.zoomx === undefined ? {} : { zoomx: frame.zoomx * 100 }),
-        ...(frame.zoomy === undefined ? {} : { zoomy: frame.zoomy * 100 }),
-        ...(frame.rotate === undefined ? {} : { rotate: frame.rotate }),
-      })),
-    };
-    // #408 : la page back prépare l'état ; la piste est rejouée après le @trans qui la révèle.
-    if (page === "back") {
-      this.pendingBackBgTracks.push(track);
-      return null;
-    }
     return { kind: "track", track };
   }
 
@@ -2186,7 +2195,19 @@ export class Runtime {
     for (const def of this.pendingBackAnimations) {
       events.push({ kind: "animate", target: def.id ?? def.storage, def });
     }
-    for (const track of this.pendingBackBgTracks) events.push({ kind: "track", track });
+    for (const track of this.pendingBackBgTracks) {
+      const last = track.keyframes[track.keyframes.length - 1];
+      if (last) {
+        if (last.left !== undefined) this.state.fore.bgLeft = last.left;
+        if (last.top !== undefined) this.state.fore.bgTop = last.top;
+        this.patchBgTransform(this.state.fore, {
+          zoomx: last.zoomx,
+          zoomy: last.zoomy,
+          rotate: last.rotate,
+        });
+      }
+      events.push({ kind: "track", track });
+    }
     this.pendingBackAnimations = [];
     this.pendingBackBgTracks = [];
     return events;

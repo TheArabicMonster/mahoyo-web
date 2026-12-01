@@ -1972,4 +1972,36 @@ describe("Sprites — dimensions réservées et clip partbgid (#315)", () => {
     expect(dark.style.top).toBe("89px");
     expect(dark.style.opacity).toBe("1");
   });
+
+  it("anime un fond zoomé (@bg zoom=160 + @bgact) sur bgImgEl sans double-scale du conteneur (1-1.ks:266-270)", async () => {
+    await renderer.apply(
+      [
+        {
+          kind: "scene",
+          scene: { bg: "bgwin", bgLeft: 462, bgTop: 51, bgZoomX: 160, bgZoomY: 160, sprites: [], effect: null },
+          transition: { method: "none" },
+        },
+        {
+          kind: "track",
+          track: {
+            target: "bg",
+            prop: "transform",
+            duration: 90000,
+            keyframes: [
+              { time: 0, left: 462, top: 51, zoomx: 160, zoomy: 160 },
+              { time: 90000, left: 462, top: -230, zoomx: 160, zoomy: 160 },
+            ],
+          },
+        },
+      ],
+      { instant: false, signal: new AbortController().signal },
+    );
+    const bgEl = root.querySelector<HTMLElement>(".mh-stage-bg")!;
+    const bgImg = root.querySelector<HTMLImageElement>(".mh-stage-bg-img")!;
+    expect(bgEl.style.transform).toBe("");
+    expect(bgImg.style.left).toBe("462px");
+    expect(bgImg.style.top).toBe("-230px");
+    expect(bgImg.style.transition).toContain("top 90000ms");
+    expect(bgImg.style.transform).toBe("rotate(0deg) scale(1.6, 1.6)");
+  });
 });

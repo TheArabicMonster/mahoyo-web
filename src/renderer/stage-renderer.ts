@@ -2163,12 +2163,19 @@ export class DomStageRenderer implements StageRenderer {
     // Un panoramique simple (2 keyframes) reste rendu par la transition CSS historique, qui gère
     // aussi `@bindbg` et les fondus interrompus ; les pistes multi-keyframes passent par WAAPI.
     if (track.target === "bg" && track.keyframes.length <= 2) {
-      this.moveBackground(lastValues?.left ?? 0, lastValues?.top ?? 0, instant ? 0 : track.duration, {
-        accel: track.accel,
-        zoomx: lastValues?.zoomx,
-        zoomy: lastValues?.zoomy,
-        rotate: lastValues?.rotate,
-      });
+      const firstValues = track.keyframes.length === 2 ? track.keyframes[0] : undefined;
+      this.moveBackground(
+        lastValues?.left ?? firstValues?.left ?? 0,
+        lastValues?.top ?? firstValues?.top ?? 0,
+        instant ? 0 : track.duration,
+        {
+          accel: track.accel,
+          zoomx: lastValues?.zoomx,
+          zoomy: lastValues?.zoomy,
+          rotate: lastValues?.rotate,
+          from: firstValues,
+        },
+      );
       return;
     }
     if (track.target === "bg") {
@@ -2181,10 +2188,10 @@ export class DomStageRenderer implements StageRenderer {
         ...(lastValues?.zoomy === undefined ? {} : { bgZoomY: lastValues.zoomy }),
         ...(lastValues?.rotate === undefined ? {} : { bgRotate: lastValues.rotate }),
       };
-      // #373 : un fond normal est un calque <img> (object-position) ; un fond transformé garde
-      // l'ancien chemin `background-position` sur le conteneur.
-      const normalLayer = this.bgImgEl === null;
-      const el = normalLayer ? this.activeBgLayer() : this.bgEl;
+      // #373 : un fond normal est un calque <img> (object-position) ; un fond transformé est
+      // porté par `this.bgImgEl` (left/top/transform, sans double-scale sur le conteneur).
+      const transformedImg = this.bgImgEl;
+      const el = transformedImg ?? this.activeBgLayer();
       if (!el || instant || track.duration <= 0 || typeof el.animate !== "function") {
         this.renderScene(true);
         return;
@@ -2197,10 +2204,15 @@ export class DomStageRenderer implements StageRenderer {
         const transform =
           sample.values.zoomx === undefined && sample.values.zoomy === undefined && sample.values.rotate === undefined
             ? undefined
-            : `scale(${(sample.values.zoomx ?? 100) / 100}, ${(sample.values.zoomy ?? 100) / 100}) rotate(${sample.values.rotate ?? 0}deg)`;
-        return normalLayer
-          ? { offset: sample.offset, objectPosition: position, transform }
-          : { offset: sample.offset, backgroundPosition: position, transform };
+            : `rotate(${sample.values.rotate ?? 0}deg) scale(${(sample.values.zoomx ?? 100) / 100}, ${(sample.values.zoomy ?? 100) / 100})`;
+        return transformedImg
+          ? {
+              offset: sample.offset,
+              ...(sample.values.left === undefined ? {} : { left: `${sample.values.left}px` }),
+              ...(sample.values.top === undefined ? {} : { top: `${sample.values.top}px` }),
+              ...(transform === undefined ? {} : { transform }),
+            }
+          : { offset: sample.offset, objectPosition: position, transform };
       });
       const animation = el.animate(frames, { duration: track.duration, easing: "linear", fill: "forwards" });
       this.trackAnimations.set(key, animation);
@@ -2521,9 +2533,19 @@ export class DomStageRenderer implements StageRenderer {
     left: number,
     top: number,
     time: Ms,
-    opts: { accel?: number; zoomx?: number; zoomy?: number; rotate?: number } = {},
+    opts: {
+      accel?: number;
+      zoomx?: number;
+      zoomy?: number;
+      rotate?: number;
+      from?: { left?: number; top?: number; zoomx?: number; zoomy?: number; rotate?: number };
+    } = {},
   ): void {
-    const from = this.bgPositionNow(this.currentScene);
+    const currentFrom = this.bgPositionNow(this.currentScene);
+    const from =
+      opts.from && (opts.from.left !== undefined || opts.from.top !== undefined)
+        ? { left: opts.from.left ?? currentFrom?.left ?? left, top: opts.from.top ?? currentFrom?.top ?? top }
+        : currentFrom;
     const accel = opts.accel ?? 0;
     const transformed = opts.zoomx !== undefined || opts.zoomy !== undefined || opts.rotate !== undefined;
     this.currentScene = { ...this.currentScene, bgLeft: left, bgTop: top };
@@ -2532,18 +2554,47 @@ export class DomStageRenderer implements StageRenderer {
       this.followBackground(left - from.left, top - from.top, time, accel);
     }
     this.bgMotion = null;
-    // #373 : fond normal = calque <img> (object-position) ; fond transformé = conteneur.
-    // Un fond rendu par calque <img> (cas normal, y compris zoomé par piste) porte ses
-    // transformations ; seul le fond transformé posé par renderTransformedBg (`bgImgEl`) reste
-    // piloté par le conteneur.
-    const normalLayer = this.bgImgEl === null;
-    const el = normalLayer ? this.activeBgLayer() : this.bgEl;
+    // Un fond zoomé/tourné posé par renderTransformedBg (`this.bgImgEl`) est animé directement
+    // via `left`/`top`/`transform` (sans jamais re-scaler `this.bgEl` par-dessus !).
+    const transformedImg = this.bgImgEl;
+    if (transformedImg && this.currentScene.bg) {
+      const targetScale = transformed
+        ? `rotate(${opts.rotate ?? 0}deg) scale(${(opts.zoomx ?? 100) / 100}, ${(opts.zoomy ?? 100) / 100})`
+        : null;
+      transformedImg.style.transition = "none";
+      this.bgTransformEnd = 0;
+      if (time <= 0 || !from) {
+        transformedImg.style.left = `${left}px`;
+        transformedImg.style.top = `${top}px`;
+        if (targetScale) transformedImg.style.transform = targetScale;
+        return;
+      }
+      transformedImg.style.left = `${from.left}px`;
+      transformedImg.style.top = `${from.top}px`;
+      if (opts.from && (opts.from.zoomx !== undefined || opts.from.zoomy !== undefined || opts.from.rotate !== undefined)) {
+        transformedImg.style.transform = `rotate(${opts.from.rotate ?? 0}deg) scale(${(opts.from.zoomx ?? 100) / 100}, ${(opts.from.zoomy ?? 100) / 100})`;
+      }
+      void transformedImg.offsetHeight;
+      const easing = cssEasing(accel);
+      const parts = [`left ${time}ms ${easing}`, `top ${time}ms ${easing}`];
+      if (targetScale) parts.push(`transform ${time}ms ${easing}`);
+      transformedImg.style.transition = parts.join(", ");
+      transformedImg.style.left = `${left}px`;
+      transformedImg.style.top = `${top}px`;
+      if (targetScale) {
+        transformedImg.style.transform = targetScale;
+        this.bgTransformEnd = performance.now() + time;
+      }
+      this.bgMotion = { fromLeft: from.left, fromTop: from.top, toLeft: left, toTop: top, start: performance.now(), time, accel };
+      return;
+    }
+    // #373 : fond normal = calque <img> (object-position).
+    const el = this.activeBgLayer();
     if (!el || !this.currentScene.bg) return;
     const setPosition = (value: string): void => {
-      if (normalLayer) el.style.objectPosition = value;
-      else el.style.backgroundPosition = value;
+      el.style.objectPosition = value;
     };
-    const positionProperty = normalLayer ? "object-position" : "background-position";
+    const positionProperty = "object-position";
     const target = transformed ? this.bgTransformCss(left, top, opts.zoomx ?? 100, opts.zoomy ?? 100, opts.rotate ?? 0) : null;
     // Une transition de zoom/rotation encore en cours repart de la valeur affichée.
     const live = performance.now() < this.bgTransformEnd ? getComputedStyle(el) : null;
