@@ -305,7 +305,7 @@ export function labelLines(label: string, maxWidth = 24): string[] {
     });
 }
 
-/** Dimensions cinématiques 16:9 des cartes dans l'écran Flowchart (colonne verticale, flèches aérées). */
+/** Dimensions cinématiques 16:9 des cartes dans l'écran Flowchart (colonne verticale, ponts d'interlude directs). */
 const FLOW_VIEW_LAYOUT = {
   nodeWidth: 148,
   nodeHeight: 84,
@@ -313,10 +313,10 @@ const FLOW_VIEW_LAYOUT = {
   gapY: 64,
   groupPadding: 24,
   groupHeaderHeight: 40,
-  groupGap: 56,
+  groupGap: 96,
   sectionGap: 84,
   sectionHeaderHeight: 44,
-  hubGap: 156,
+  hubGap: 64,
   groupDirection: "vertical",
 } as const;
 
@@ -528,6 +528,74 @@ type EdgeGraphIndex = {
   neighbors: Map<number, Set<number>>;
 };
 
+type HubBridge = {
+  hubId: string;
+  fromId: string;
+  toId: string;
+  fromBox: FlowNodeLayout;
+  toBox: FlowNodeLayout;
+  pillX: number;
+  pillY: number;
+  taken: boolean;
+};
+
+/**
+ * Apparie chaque sortie d'un interlude partagé (`hub`) avec son entrée précédente (même logique que
+ * `flow-layout.ts`) afin de tracer une liaison verticale directe entre chapitres + une pastille
+ * « Interlude » locale au lieu de 26 longs câbles verticaux sur le côté.
+ */
+function computeHubBridges(
+  graph: StoryGraph,
+  layout: FlowLayout,
+  nodeIndex: ReadonlyMap<string, number>,
+  layoutOfNode: ReadonlyMap<string, FlowNodeLayout>,
+  taken: ReadonlySet<number>,
+): HubBridge[] {
+  const groupById = new Map(layout.groups.map((g) => [g.id, g]));
+  const bridges: HubBridge[] = [];
+  for (const h of layout.nodes) {
+    if (!h.hub) continue;
+    const ins: { nodeIdx: number; edgeIdx: number; id: string }[] = [];
+    const outs: { nodeIdx: number; edgeIdx: number; id: string }[] = [];
+    graph.edges.forEach((e, edgeIdx) => {
+      if (e.to === h.id) {
+        const idx = nodeIndex.get(e.from);
+        if (idx !== undefined && layoutOfNode.get(e.from)?.groupId) ins.push({ nodeIdx: idx, edgeIdx, id: e.from });
+      } else if (e.from === h.id) {
+        const idx = nodeIndex.get(e.to);
+        if (idx !== undefined && layoutOfNode.get(e.to)?.groupId) outs.push({ nodeIdx: idx, edgeIdx, id: e.to });
+      }
+    });
+    ins.sort((a, b) => a.nodeIdx - b.nodeIdx);
+    outs.sort((a, b) => a.nodeIdx - b.nodeIdx);
+    for (const out of outs) {
+      const pred = [...ins].reverse().find((c) => c.nodeIdx < out.nodeIdx);
+      if (!pred) continue;
+      const fromBox = layoutOfNode.get(pred.id);
+      const toBox = layoutOfNode.get(out.id);
+      if (!fromBox || !toBox || !fromBox.groupId || !toBox.groupId || fromBox.groupId === toBox.groupId) continue;
+      if (fromBox.section !== toBox.section) continue;
+      const fromGroup = groupById.get(fromBox.groupId);
+      const toGroup = groupById.get(toBox.groupId);
+      const x1 = fromBox.x + fromBox.width / 2;
+      const x2 = toBox.x + toBox.width / 2;
+      const gapTop = fromGroup ? fromGroup.y + fromGroup.height : fromBox.y + fromBox.height;
+      const gapBottom = toGroup ? toGroup.y : toBox.y;
+      bridges.push({
+        hubId: h.id,
+        fromId: pred.id,
+        toId: out.id,
+        fromBox,
+        toBox,
+        pillX: (x1 + x2) / 2,
+        pillY: (gapTop + gapBottom) / 2,
+        taken: taken.has(pred.edgeIdx) && taken.has(out.edgeIdx),
+      });
+    }
+  }
+  return bridges;
+}
+
 function renderEdges(
   layout: FlowLayout,
   graph: StoryGraph,
@@ -535,6 +603,7 @@ function renderEdges(
   taken: ReadonlySet<number>,
   nodeIndex: ReadonlyMap<string, number>,
   edgeIndex: EdgeGraphIndex,
+  bridges: readonly HubBridge[],
 ): SVGSVGElement {
   const svg = s("svg", { width: layout.width, height: layout.height, viewBox: `0 0 ${layout.width} ${layout.height}` }, "mh-flow-edges");
   svg.setAttribute("aria-hidden", "true");
@@ -588,6 +657,42 @@ function renderEdges(
     if (e.reversed) path.dataset.reversed = "true";
     const a = nodeIndex.get(e.from);
     const b = nodeIndex.get(e.to);
+    if (a !== undefined) {
+      edgeIndex.outgoing.set(a, [...(edgeIndex.outgoing.get(a) ?? []), path]);
+      if (b !== undefined && b !== a) {
+        const set = edgeIndex.neighbors.get(a) ?? new Set<number>();
+        set.add(b);
+        edgeIndex.neighbors.set(a, set);
+      }
+    }
+    if (b !== undefined) {
+      edgeIndex.incoming.set(b, [...(edgeIndex.incoming.get(b) ?? []), path]);
+      if (a !== undefined && a !== b) {
+        const set = edgeIndex.neighbors.get(b) ?? new Set<number>();
+        set.add(a);
+        edgeIndex.neighbors.set(b, set);
+      }
+    }
+    svg.appendChild(path);
+  }
+
+  // Ponts verticaux directs entre chapitres (remplacent visuellement les 26 câbles vers l'interlude partagé).
+  for (const bridge of bridges) {
+    const x1 = bridge.fromBox.x + bridge.fromBox.width / 2;
+    const y1 = bridge.fromBox.y + bridge.fromBox.height;
+    const x2 = bridge.toBox.x + bridge.toBox.width / 2;
+    const y2 = bridge.toBox.y;
+    const d =
+      Math.abs(x2 - x1) < 1
+        ? `M${round(x1)} ${round(y1)} L${round(x2)} ${round(y2)}`
+        : `M${round(x1)} ${round(y1)} C${round(x1)} ${round((y1 + y2) / 2)}, ${round(x2)} ${round((y1 + y2) / 2)}, ${round(x2)} ${round(y2)}`;
+    const path = s("path", { d }, "mh-flow-hub-bridge");
+    const defaultMarker = `url(#${bridge.taken ? "mh-flow-arrow-taken" : "mh-flow-arrow"})`;
+    path.setAttribute("marker-end", defaultMarker);
+    path.dataset.defaultMarker = defaultMarker;
+    if (bridge.taken) path.dataset.taken = "true";
+    const a = nodeIndex.get(bridge.fromId);
+    const b = nodeIndex.get(bridge.toId);
     if (a !== undefined) {
       edgeIndex.outgoing.set(a, [...(edgeIndex.outgoing.get(a) ?? []), path]);
       if (b !== undefined && b !== a) {
@@ -929,10 +1034,11 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
     stage.appendChild(sectionTitle);
   }
 
-  // 2. Arêtes.
+  // 2. Arêtes et ponts directs entre chapitres (avec pastille « Interlude » locale).
   const hubIds = new Set(layout.nodes.filter((n) => n.hub).map((n) => n.id));
+  const bridges = computeHubBridges(graph, layout, nodeIndex, layoutOfNode, taken);
   const edgeIndex: EdgeGraphIndex = { incoming: new Map(), outgoing: new Map(), neighbors: new Map() };
-  stage.appendChild(renderEdges(layout, graph, hubIds, taken, nodeIndex, edgeIndex));
+  stage.appendChild(renderEdges(layout, graph, hubIds, taken, nodeIndex, edgeIndex, bridges));
 
   // 3. Nœuds (focalisables : roving tabindex, un seul arrêt de tabulation).
   const nodeElsByIndex = new Map<number, HTMLElement>();
@@ -944,6 +1050,31 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
     nodeElsByIndex.set(i, el);
     stage.appendChild(el);
   });
+
+  // 3b. Pastilles hexagonales « Interlude » posées sur les liaisons directes entre chapitres.
+  for (const bridge of bridges) {
+    const hubState = states.get(bridge.hubId) ?? "hidden";
+    const discovered = isDiscovered(hubState);
+    const pill = h(discovered ? "button" : "span", "mh-flow-hub-pill");
+    if (pill instanceof HTMLButtonElement) {
+      pill.type = "button";
+      pill.dataset.hubTarget = bridge.hubId;
+      pill.setAttribute("aria-label", nodeEls.get(bridge.hubId)?.getAttribute("aria-label") ?? t("flowchart.legend.interlude"));
+    } else {
+      pill.setAttribute("aria-hidden", "true");
+    }
+    pill.dataset.state = hubState;
+    pill.style.left = `${round(bridge.pillX)}px`;
+    pill.style.top = `${round(bridge.pillY)}px`;
+    const label = hubState === "hidden" ? t("flowchart.group.hidden") : t("flowchart.legend.interlude");
+    pill.appendChild(h("span", "mh-flow-hub-pill-label", label));
+    if (hubState === "visited" || hubState === "finished") {
+      const glyph = h("span", "mh-flow-hub-pill-glyph", STATE_GLYPH[hubState]);
+      glyph.setAttribute("aria-hidden", "true");
+      pill.appendChild(glyph);
+    }
+    stage.appendChild(pill);
+  }
 
   // 4. Libellés des choix empruntés, au-dessus des nœuds.
   stage.appendChild(renderLabels(layout, labels));
@@ -1062,6 +1193,12 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
     detail.focus({ preventScroll: true });
   };
   scroller.addEventListener("click", (ev) => {
+    const pill = ev.target instanceof Element ? ev.target.closest<HTMLElement>(".mh-flow-hub-pill[data-hub-target]") : null;
+    if (pill?.dataset.hubTarget) {
+      const hubEl = nodeEls.get(pill.dataset.hubTarget);
+      if (hubEl) openDetail(hubEl, pill.dataset.hubTarget);
+      return;
+    }
     const target = ev.target instanceof Element ? ev.target.closest<HTMLElement>(".mh-flow-node[data-n]") : null;
     if (!target) return;
     const node = graph.nodes[Number(target.dataset.n)];
