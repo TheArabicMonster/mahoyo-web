@@ -537,6 +537,9 @@ type HubBridge = {
   pillX: number;
   pillY: number;
   taken: boolean;
+  /** Éléments DOM associés (remplis au rendu pour le survol / spotlight). */
+  pathEl?: SVGElement;
+  pillEl?: HTMLElement;
 };
 
 /**
@@ -687,6 +690,7 @@ function renderEdges(
         ? `M${round(x1)} ${round(y1)} L${round(x2)} ${round(y2)}`
         : `M${round(x1)} ${round(y1)} C${round(x1)} ${round((y1 + y2) / 2)}, ${round(x2)} ${round((y1 + y2) / 2)}, ${round(x2)} ${round(y2)}`;
     const path = s("path", { d }, "mh-flow-hub-bridge");
+    bridge.pathEl = path;
     const defaultMarker = `url(#${bridge.taken ? "mh-flow-arrow-taken" : "mh-flow-arrow"})`;
     path.setAttribute("marker-end", defaultMarker);
     path.dataset.defaultMarker = defaultMarker;
@@ -1041,18 +1045,22 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
   stage.appendChild(renderEdges(layout, graph, hubIds, taken, nodeIndex, edgeIndex, bridges));
 
   // 3. Nœuds (focalisables : roving tabindex, un seul arrêt de tabulation).
+  const bridgedHubIds = new Set(bridges.map((b) => b.hubId));
   const nodeElsByIndex = new Map<number, HTMLElement>();
   graph.nodes.forEach((n, i) => {
     const box = layoutOfNode.get(n.id);
     if (!box) return;
     const el = renderNode(i, n, box, states.get(n.id) ?? "hidden", ctx, i === activeIndex);
+    // Un interlude partagé remplacé par des ponts directs est masqué visuellement (y compris en silhouette).
+    if (bridgedHubIds.has(n.id)) el.classList.add("mh-flow-node-bridged");
     nodeEls.set(n.id, el);
     nodeElsByIndex.set(i, el);
     stage.appendChild(el);
   });
 
   // 3b. Pastilles hexagonales « Interlude » posées sur les liaisons directes entre chapitres.
-  for (const bridge of bridges) {
+  const pillsOfNode = new Map<number, HTMLElement[]>();
+  bridges.forEach((bridge, bridgeIdx) => {
     const hubState = states.get(bridge.hubId) ?? "hidden";
     const discovered = isDiscovered(hubState);
     const pill = h(discovered ? "button" : "span", "mh-flow-hub-pill");
@@ -1063,6 +1071,7 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
     } else {
       pill.setAttribute("aria-hidden", "true");
     }
+    pill.dataset.bridge = String(bridgeIdx);
     pill.dataset.state = hubState;
     pill.style.left = `${round(bridge.pillX)}px`;
     pill.style.top = `${round(bridge.pillY)}px`;
@@ -1073,19 +1082,26 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
       glyph.setAttribute("aria-hidden", "true");
       pill.appendChild(glyph);
     }
+    bridge.pillEl = pill;
+    const a = nodeIndex.get(bridge.fromId);
+    const b = nodeIndex.get(bridge.toId);
+    if (a !== undefined) pillsOfNode.set(a, [...(pillsOfNode.get(a) ?? []), pill]);
+    if (b !== undefined) pillsOfNode.set(b, [...(pillsOfNode.get(b) ?? []), pill]);
     stage.appendChild(pill);
-  }
+  });
 
   // 4. Libellés des choix empruntés, au-dessus des nœuds.
   stage.appendChild(renderLabels(layout, labels));
 
-  // Survol / sélection : met en lumière les arêtes entrantes (cyan) et sortantes (vert-jaune)
-  // ainsi que les voisins directs (façon Tsukihime), tout en estompant le reste.
+  // Survol / sélection : met en lumière le nœud (ou la pastille d'interlude), ses arêtes entrantes
+  // (cyan) et sortantes (vert-jaune) ainsi que ses voisins directs, tout en estompant le reste.
   let lit: number | null = null;
+  let litBridge: number | null = null;
   let selected: HTMLElement | null = null;
-  const clearLit = (idx: number): void => {
+  const clearLitNode = (idx: number): void => {
     nodeElsByIndex.get(idx)?.classList.remove("is-spotlight");
     for (const n of edgeIndex.neighbors.get(idx) ?? []) nodeElsByIndex.get(n)?.classList.remove("is-neighbor");
+    for (const pill of pillsOfNode.get(idx) ?? []) pill.classList.remove("is-lit");
     for (const p of edgeIndex.incoming.get(idx) ?? []) {
       p.classList.remove("is-lit", "is-in");
       if (p.dataset.defaultMarker) p.setAttribute("marker-end", p.dataset.defaultMarker);
@@ -1095,14 +1111,57 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
       if (p.dataset.defaultMarker) p.setAttribute("marker-end", p.dataset.defaultMarker);
     }
   };
+  const clearLitBridge = (bIdx: number): void => {
+    const b = bridges[bIdx];
+    if (!b) return;
+    b.pillEl?.classList.remove("is-lit");
+    if (b.pathEl) {
+      b.pathEl.classList.remove("is-lit", "is-in", "is-out");
+      if (b.pathEl.dataset.defaultMarker) b.pathEl.setAttribute("marker-end", b.pathEl.dataset.defaultMarker);
+    }
+    const a = nodeIndex.get(b.fromId);
+    const c = nodeIndex.get(b.toId);
+    if (a !== undefined) nodeElsByIndex.get(a)?.classList.remove("is-neighbor");
+    if (c !== undefined) nodeElsByIndex.get(c)?.classList.remove("is-neighbor");
+  };
+  const setLitBridge = (next: number | null): void => {
+    if (next === litBridge && lit === null) return;
+    if (lit !== null) {
+      clearLitNode(lit);
+      lit = null;
+    }
+    if (litBridge !== null) clearLitBridge(litBridge);
+    litBridge = next;
+    if (next !== null) {
+      const b = bridges[next];
+      if (!b) return;
+      stage.classList.add("has-spotlight");
+      b.pillEl?.classList.add("is-lit");
+      if (b.pathEl) {
+        b.pathEl.classList.add("is-lit", "is-in");
+        b.pathEl.setAttribute("marker-end", "url(#mh-flow-arrow-in)");
+      }
+      const a = nodeIndex.get(b.fromId);
+      const c = nodeIndex.get(b.toId);
+      if (a !== undefined) nodeElsByIndex.get(a)?.classList.add("is-neighbor");
+      if (c !== undefined) nodeElsByIndex.get(c)?.classList.add("is-neighbor");
+    } else {
+      stage.classList.remove("has-spotlight");
+    }
+  };
   const setLit = (next: number | null): void => {
-    if (next === lit) return;
-    if (lit !== null) clearLit(lit);
+    if (next === lit && litBridge === null) return;
+    if (litBridge !== null) {
+      clearLitBridge(litBridge);
+      litBridge = null;
+    }
+    if (lit !== null) clearLitNode(lit);
     lit = next;
     if (next !== null) {
       stage.classList.add("has-spotlight");
       nodeElsByIndex.get(next)?.classList.add("is-spotlight");
       for (const n of edgeIndex.neighbors.get(next) ?? []) nodeElsByIndex.get(n)?.classList.add("is-neighbor");
+      for (const pill of pillsOfNode.get(next) ?? []) pill.classList.add("is-lit");
       for (const p of edgeIndex.incoming.get(next) ?? []) {
         p.classList.add("is-lit", "is-in");
         p.setAttribute("marker-end", "url(#mh-flow-arrow-in)");
@@ -1116,6 +1175,11 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
     }
   };
   stage.addEventListener("pointerover", (ev) => {
+    const pill = ev.target instanceof Element ? ev.target.closest<HTMLElement>(".mh-flow-hub-pill[data-bridge]") : null;
+    if (pill) {
+      setLitBridge(Number(pill.dataset.bridge));
+      return;
+    }
     const target = ev.target instanceof Element ? ev.target.closest<HTMLElement>(".mh-flow-node[data-n]") : null;
     if (target) {
       setLit(Number(target.dataset.n));

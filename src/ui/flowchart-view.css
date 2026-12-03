@@ -737,7 +737,8 @@
   pointer-events: none;
 }
 
-.mh-flow-node[data-hub="true"]:not(:focus-visible):not([data-state="current"]) {
+.mh-flow-node[data-hub="true"]:not(:focus-visible):not([data-state="current"]),
+.mh-flow-node-bridged:not(:focus-visible):not([data-state="current"]) {
   opacity: 0;
   pointer-events: none;
 }
@@ -762,6 +763,7 @@
   box-shadow: 0 3px 10px rgba(4, 10, 18, 0.7);
   transform: translate(-50%, -50%);
   white-space: nowrap;
+  transition: border-color 140ms var(--mh-ease), box-shadow 140ms var(--mh-ease), transform 140ms var(--mh-ease), color 140ms var(--mh-ease), opacity 140ms var(--mh-ease);
 }
 
 .mh-flow-hub-pill::before {
@@ -772,13 +774,6 @@
 
 button.mh-flow-hub-pill {
   cursor: pointer;
-  transition: border-color 140ms var(--mh-ease), box-shadow 140ms var(--mh-ease), transform 140ms var(--mh-ease);
-}
-
-button.mh-flow-hub-pill:hover {
-  border-color: var(--mh-cyan-glint);
-  box-shadow: 0 0 12px rgba(95, 207, 197, 0.55);
-  transform: translate(-50%, calc(-50% - 1px));
 }
 
 button.mh-flow-hub-pill:focus-visible {
@@ -804,6 +799,21 @@ button.mh-flow-hub-pill:focus-visible {
   box-shadow: 0 0 10px rgba(95, 207, 197, 0.65);
 }
 
+.mh-flow-hub-pill:hover,
+.mh-flow-hub-pill.is-lit {
+  color: var(--mh-text-title);
+  border-style: solid;
+  border-color: var(--mh-cyan-glint);
+  box-shadow: 0 0 14px rgba(95, 207, 197, 0.65);
+  transform: translate(-50%, calc(-50% - 1px));
+  z-index: 3;
+}
+
+.mh-flow-hub-pill:hover::before,
+.mh-flow-hub-pill.is-lit::before {
+  color: var(--mh-cyan-glint);
+}
+
 .mh-flow-hub-pill-glyph {
   font-size: 0.72rem;
   color: var(--mh-cyan-glint);
@@ -814,8 +824,22 @@ button.mh-flow-hub-pill:focus-visible {
   opacity: 0.14;
 }
 
-.mh-flow-stage.has-spotlight .mh-flow-node:not(.is-spotlight):not(.is-neighbor) {
+.mh-flow-stage.has-spotlight .mh-flow-node:not(.is-spotlight):not(.is-neighbor):not(.mh-flow-node-bridged),
+.mh-flow-stage.has-spotlight .mh-flow-hub-pill:not(.is-lit) {
   opacity: 0.36;
+}
+
+.mh-flow-stage.has-spotlight .mh-flow-node-bridged:not(:focus-visible):not([data-state="current"]) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.mh-flow-node.is-spotlight {
+  z-index: 3;
+}
+
+.mh-flow-node.is-spotlight .mh-flow-shape {
+  box-shadow: 0 0 0 2px var(--mh-cyan-glint), 0 0 14px rgba(95, 207, 197, 0.55);
 }
 
 .mh-flow-node.is-neighbor {
