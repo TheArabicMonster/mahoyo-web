@@ -778,7 +778,7 @@ button.mh-flow-hub-pill {
 
 button.mh-flow-hub-pill:focus-visible {
   outline: var(--mh-focus-width, 2px) solid var(--mh-focus);
-  outline-offset: 2px;
+  outline-offset: var(--mh-focus-offset, 2px);
 }
 
 .mh-flow-hub-pill[data-state="hidden"],
