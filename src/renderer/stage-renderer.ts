@@ -2259,6 +2259,33 @@ export class DomStageRenderer implements StageRenderer {
     }
   }
 
+  /**
+   * Clone un calque (sprite, partbg ou timeline) en figeant sa position, son opacité et sa
+   * transformation calculées à l'instant T (préserve l'état en cours d'une animation WAAPI ou
+   * d'une transition CSS lors d'un fondu enchaîné).
+   */
+  private cloneFrozenLayer(el: Element): HTMLElement {
+    const clone = el.cloneNode(true) as HTMLElement;
+    if (el instanceof HTMLElement && typeof getComputedStyle === "function") {
+      const cs = getComputedStyle(el);
+      clone.style.transition = "none";
+      if (cs.opacity && cs.opacity !== "") clone.style.opacity = cs.opacity;
+      if (cs.transform && cs.transform !== "none") clone.style.transform = cs.transform;
+      if (cs.left && cs.left !== "auto") clone.style.left = cs.left;
+      if (cs.top && cs.top !== "auto") clone.style.top = cs.top;
+      const srcInner = el.querySelector<HTMLElement>(".mh-stage-partbg-img");
+      const dstInner = clone.querySelector<HTMLElement>(".mh-stage-partbg-img");
+      if (srcInner && dstInner) {
+        const ics = getComputedStyle(srcInner);
+        dstInner.style.transition = "none";
+        if (ics.left && ics.left !== "auto") dstInner.style.left = ics.left;
+        if (ics.top && ics.top !== "auto") dstInner.style.top = ics.top;
+        if (ics.transform && ics.transform !== "none") dstInner.style.transform = ics.transform;
+      }
+    }
+    return clone;
+  }
+
   private startTransition(from: SceneState, to: SceneState, time: Ms, opts: RunOptions): void {
     // Termine une transition précédente éventuelle (clear timer + overlays).
     this.finishTransition();
@@ -2270,20 +2297,41 @@ export class DomStageRenderer implements StageRenderer {
     const fromBgCssText = this.bgEl?.style.cssText ?? "";
     // #409 : la transition crossfade doit aussi emporter les **calques de l'ancienne scène**
     // (sprites, partbg, calques de timeline) : sans cela ils disparaissent d'un coup au début du
-    // fondu (transition « pas propre », éléments doublés/flashs). On clone leur état inline avant
-    // `renderScene` ; le clone est figé (les animations WAAPI ne sont pas dupliquées) puis s'efface
-    // avec l'overlay.
-    const fromSpriteNodes = this.spritesEl ? [...this.spritesEl.children].map((el) => el.cloneNode(true) as HTMLElement) : [];
-    const fromTimelineNodes = this.timelineEl ? [...this.timelineEl.children].map((el) => el.cloneNode(true) as HTMLElement) : [];
+    // fondu (transition « pas propre », éléments doublés/flashs). On fige leur état calculé avant
+    // `renderScene` pour qu'une animation WAAPI en cours ne revienne ni au début ni à la fin.
+    const fromSpriteNodes = this.spritesEl ? [...this.spritesEl.children].map((el) => this.cloneFrozenLayer(el)) : [];
+    const fromTimelineNodes = this.timelineEl ? [...this.timelineEl.children].map((el) => this.cloneFrozenLayer(el)) : [];
+    // Détecte une piste WAAPI multi-keyframes encore active sur le fond : `from.bgLeft/bgTop`
+    // contient déjà la position finale logique, il faut donc figer la position calculée en cours.
+    const activeBgTracks: [string, Animation][] = [];
+    for (const [key, anim] of this.trackAnimations) {
+      if (key.startsWith("bg:")) activeBgTracks.push([key, anim]);
+    }
+    const hasBgTrack = activeBgTracks.length > 0;
     // Position de l'ancien fond à cet instant (il peut être en plein panoramique).
-    const fromPos = this.bgPositionNow(from);
+    const fromPos = hasBgTrack ? null : this.bgPositionNow(from);
     // #373 : l'ancien fond normal vit dans un calque <img> ; on capture son URL/placement avant
     // que renderScene ne bascule sur le nouveau calque. Le fond transformé, lui, passe par `bgImgEl`.
     const oldLayer = this.activeBgLayer();
+    const canCompute = typeof getComputedStyle === "function";
+    const oldLayerLive = oldLayer && canCompute ? getComputedStyle(oldLayer) : null;
+    const fromImgLive = this.bgImgEl && canCompute ? getComputedStyle(this.bgImgEl) : null;
+    const liveTransformRunning = performance.now() < this.bgTransformEnd;
+    const fromBgTransformTarget = liveTransformRunning
+      ? (this.bgImgEl?.style.transform || oldLayer?.style.transform || null)
+      : null;
     const fromLayer = {
       src: oldLayer?.getAttribute("src") ?? null,
-      position: oldLayer?.style.objectPosition ?? null,
-      transform: oldLayer?.style.transform ?? "",
+      position:
+        (hasBgTrack && oldLayerLive?.objectPosition ? oldLayerLive.objectPosition : null) ??
+        oldLayer?.style.objectPosition ??
+        null,
+      transform:
+        ((hasBgTrack || liveTransformRunning) && oldLayerLive?.transform && oldLayerLive.transform !== "none"
+          ? oldLayerLive.transform
+          : null) ??
+        oldLayer?.style.transform ??
+        "",
       origin: oldLayer?.style.transformOrigin ?? "",
     };
     // Zoom et rotation de l'ancien fond (renderScene les remet à zéro pour le nouveau).
@@ -2292,6 +2340,12 @@ export class DomStageRenderer implements StageRenderer {
       : oldLayer
         ? { transform: fromLayer.transform, origin: fromLayer.origin }
         : null;
+
+    // Annule les pistes WAAPI du fond sortant après capture de son état visuel courant.
+    for (const [key, anim] of activeBgTracks) {
+      anim.cancel();
+      this.trackAnimations.delete(key);
+    }
 
     // Image de l'ancien fond s'il était zoomé ou tourné : elle passe dans l'overlay (sinon `renderScene` la retire).
     const fromImg = this.bgImgEl;
@@ -2348,6 +2402,20 @@ export class DomStageRenderer implements StageRenderer {
       overlay.className = "mh-stage-bg mh-stage-bg-overlay";
       overlay.style.cssText = fromBgCssText;
       if (fromImg) {
+        // Déplacer `fromImg` dans l'overlay interrompt sa transition CSS en cours et ferait sauter
+        // l'image sur sa position finale inline (`toLeft`/`toTop`). On la fige d'abord sur sa
+        // position courante, puis on poursuit son panoramique dans `requestAnimationFrame`.
+        fromImg.style.transition = "none";
+        if (fromPos && fromPos.remaining > 0) {
+          fromImg.style.left = `${fromPos.left}px`;
+          fromImg.style.top = `${fromPos.top}px`;
+        } else if (hasBgTrack && fromImgLive) {
+          if (fromImgLive.left && fromImgLive.left !== "auto") fromImg.style.left = fromImgLive.left;
+          if (fromImgLive.top && fromImgLive.top !== "auto") fromImg.style.top = fromImgLive.top;
+        }
+        if ((hasBgTrack || liveTransformRunning) && fromImgLive?.transform && fromImgLive.transform !== "none") {
+          fromImg.style.transform = fromImgLive.transform;
+        }
         overlay.style.backgroundImage = "none";
         overlay.appendChild(fromImg);
       } else {
@@ -2387,8 +2455,21 @@ export class DomStageRenderer implements StageRenderer {
         group.style.transition = `opacity ${time}ms ease`;
         group.style.opacity = "0";
         if (moving) {
-          overlay.style.transition = `background-position ${fromPos.remaining}ms ${cssEasing(fromPos.accel, fromPos.progress)}`;
-          overlay.style.backgroundPosition = `${fromPos.toLeft}px ${fromPos.toTop}px`;
+          const easing = cssEasing(fromPos.accel, fromPos.progress);
+          if (fromImg) {
+            const parts = [`left ${fromPos.remaining}ms ${easing}`, `top ${fromPos.remaining}ms ${easing}`];
+            if (fromBgTransformTarget) parts.push(`transform ${fromPos.remaining}ms ${easing}`);
+            fromImg.style.transition = parts.join(", ");
+            fromImg.style.left = `${fromPos.toLeft}px`;
+            fromImg.style.top = `${fromPos.toTop}px`;
+            if (fromBgTransformTarget) fromImg.style.transform = fromBgTransformTarget;
+          } else {
+            const parts = [`background-position ${fromPos.remaining}ms ${easing}`];
+            if (fromBgTransformTarget) parts.push(`transform ${fromPos.remaining}ms ${easing}`);
+            overlay.style.transition = parts.join(", ");
+            overlay.style.backgroundPosition = `${fromPos.toLeft}px ${fromPos.toTop}px`;
+            if (fromBgTransformTarget) overlay.style.transform = fromBgTransformTarget;
+          }
         }
       });
     } else {

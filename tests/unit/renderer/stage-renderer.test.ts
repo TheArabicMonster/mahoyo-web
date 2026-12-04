@@ -2049,4 +2049,67 @@ describe("Sprites — dimensions réservées et clip partbgid (#315)", () => {
     expect(fullEl.style.top).toBe("1172px");
     expect(fullEl.style.transformOrigin).toBe("");
   });
+
+  it("transition depuis un fond zoomé en panoramique : fige fromImg sur sa position courante sans sauter à la fin", async () => {
+    const sig = () => new AbortController().signal;
+    const rafCallbacks: FrameRequestCallback[] = [];
+    const rafSpy = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) => {
+      rafCallbacks.push(cb);
+      return rafCallbacks.length;
+    });
+    try {
+      await renderer.apply(
+        [
+          {
+            kind: "scene",
+            scene: { bg: "school_gate", bgLeft: 111, bgTop: -566, bgZoomX: 120, bgZoomY: 120, sprites: [], effect: null },
+            transition: { method: "none" },
+          },
+          {
+            kind: "track",
+            track: {
+              target: "bg",
+              prop: "transform",
+              duration: 40000,
+              accel: 0,
+              keyframes: [
+                { time: 0, left: 111, top: -566, zoomx: 120, zoomy: 120 },
+                { time: 40000, left: -63, top: -566, zoomx: 120, zoomy: 120 },
+              ],
+            },
+          },
+        ],
+        { instant: false, signal: sig() },
+      );
+
+      // Avant la transition, l'inline style de bgImgEl est déjà à la cible (-63px) pour la transition CSS.
+      const movingImg = root.querySelector<HTMLImageElement>(".mh-stage-bg-img")!;
+      expect(movingImg.style.left).toBe("-63px");
+
+      // Passage à la scène suivante (fondu 1200 ms) alors que le panoramique de 40 s vient de commencer.
+      await renderer.apply(
+        [
+          {
+            kind: "scene",
+            scene: { bg: "black", sprites: [], effect: null },
+            transition: { method: "crossfade", time: 1200 },
+          },
+        ],
+        { instant: false, signal: sig() },
+      );
+
+      const overlayImg = root.querySelector<HTMLImageElement>(".mh-stage-bg-overlay .mh-stage-bg-img")!;
+      expect(overlayImg).not.toBeNull();
+      // Figé sur sa position courante (proche de 111px), surtout PAS téléporté à -63px !
+      expect(parseFloat(overlayImg.style.left)).toBeGreaterThan(100);
+      expect(overlayImg.style.transition).toBe("none");
+
+      // Au tick rAF suivant, le fondu démarre ET fromImg poursuit son panoramique vers -63px.
+      for (const cb of rafCallbacks.splice(0)) cb(performance.now());
+      expect(overlayImg.style.transition).toContain("left ");
+      expect(overlayImg.style.left).toBe("-63px");
+    } finally {
+      rafSpy.mockRestore();
+    }
+  });
 });

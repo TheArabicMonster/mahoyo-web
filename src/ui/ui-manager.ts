@@ -762,6 +762,9 @@ export class DomUIManager implements UIManager {
         e.preventDefault();
         return;
       }
+      // Si Entrée simple vient de terminer la frappe du texte, ne pas enchaîner sur advance()
+      // dans le même événement clavier (sinon double-action / transition prématurée).
+      if (hurried) return;
       // Maj/Ctrl : ne pas laisser la touche faire autre chose (avance/scroll) si le skip n'est
       // pas autorisé ; Entrée simple continue vers l'avance normale.
       if (!(this.status.fastForwardKey === "enter" && e.key === "Enter")) return;
