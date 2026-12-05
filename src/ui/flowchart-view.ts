@@ -313,7 +313,7 @@ const FLOW_VIEW_LAYOUT = {
   gapY: 64,
   groupPadding: 24,
   groupHeaderHeight: 40,
-  groupGap: 96,
+  groupGap: 168,
   sectionGap: 84,
   sectionHeaderHeight: 44,
   hubGap: 64,
@@ -1058,8 +1058,9 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
     stage.appendChild(el);
   });
 
-  // 3b. Pastilles hexagonales « Interlude » posées sur les liaisons directes entre chapitres.
+  // 3b. Cartes hexagonales « Interlude » (même taille que les scènes) posées entre deux chapitres.
   const pillsOfNode = new Map<number, HTMLElement[]>();
+  const graphNodeById = new Map(graph.nodes.map((n) => [n.id, n]));
   bridges.forEach((bridge, bridgeIdx) => {
     const hubState = states.get(bridge.hubId) ?? "hidden";
     const discovered = isDiscovered(hubState);
@@ -1075,10 +1076,33 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
     pill.dataset.state = hubState;
     pill.style.left = `${round(bridge.pillX)}px`;
     pill.style.top = `${round(bridge.pillY)}px`;
-    const label = hubState === "hidden" ? t("flowchart.group.hidden") : t("flowchart.legend.interlude");
-    pill.appendChild(h("span", "mh-flow-hub-pill-label", label));
-    if (hubState === "visited" || hubState === "finished") {
-      const glyph = h("span", "mh-flow-hub-pill-glyph", STATE_GLYPH[hubState]);
+    pill.style.width = `${FLOW_VIEW_LAYOUT.nodeWidth}px`;
+    pill.style.height = `${FLOW_VIEW_LAYOUT.nodeHeight}px`;
+
+    const shape = h("span", "mh-flow-hub-shape");
+    const fill = h("span", "mh-flow-hub-fill");
+    if (hubState !== "hidden") {
+      const hubNode = graphNodeById.get(bridge.hubId);
+      const url = hubNode?.thumb ? ctx.data.thumbnail?.(hubNode.thumb) : null;
+      if (url) {
+        const img = h("img", "mh-flow-thumb");
+        img.alt = "";
+        img.loading = "lazy";
+        img.decoding = "async";
+        img.draggable = false;
+        img.addEventListener("error", () => img.remove());
+        img.src = url;
+        fill.appendChild(img);
+      }
+      fill.appendChild(h("span", "mh-flow-id", t("flowchart.legend.interlude")));
+    } else {
+      fill.appendChild(h("span", "mh-flow-hub-hidden-label", t("flowchart.group.hidden")));
+    }
+    shape.appendChild(fill);
+    pill.appendChild(shape);
+
+    if (hubState === "visited" || hubState === "finished" || hubState === "unvisited") {
+      const glyph = h("span", "mh-flow-glyph", STATE_GLYPH[hubState]);
       glyph.setAttribute("aria-hidden", "true");
       pill.appendChild(glyph);
     }

@@ -743,33 +743,54 @@
   pointer-events: none;
 }
 
-/* Pastille « Interlude » posée directement sur la flèche verticale entre deux chapitres. */
+/* Carte hexagonale « Interlude » (même taille 148×84 que les scènes) posée entre deux chapitres. */
 .mh-flow-hub-pill {
   position: absolute;
   z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 12px;
-  font-family: var(--mh-font-ui);
-  font-size: 0.78rem;
-  font-weight: 500;
-  line-height: 1.2;
-  letter-spacing: 0.03em;
+  box-sizing: border-box;
+  padding: 0;
   color: var(--mh-text-ui);
-  background: linear-gradient(to bottom, var(--mh-teal-on-top), var(--mh-teal-on-bottom));
-  border: 1px solid var(--mh-cyan-rail);
-  border-radius: 999px;
-  box-shadow: 0 3px 10px rgba(4, 10, 18, 0.7);
+  font-family: var(--mh-font-ui);
+  background: transparent;
+  border: 0;
   transform: translate(-50%, -50%);
-  white-space: nowrap;
-  transition: border-color 140ms var(--mh-ease), box-shadow 140ms var(--mh-ease), transform 140ms var(--mh-ease), color 140ms var(--mh-ease), opacity 140ms var(--mh-ease);
+  transition: filter 140ms var(--mh-ease), transform 140ms var(--mh-ease), opacity 140ms var(--mh-ease);
 }
 
-.mh-flow-hub-pill::before {
-  content: "\2B21";
-  font-size: 0.85rem;
-  color: var(--mh-cyan-glint);
+.mh-flow-hub-shape {
+  position: absolute;
+  inset: 0;
+  display: block;
+  background: var(--mh-cyan-glint);
+  clip-path: polygon(14% 0, 86% 0, 100% 50%, 86% 100%, 14% 100%, 0 50%);
+}
+
+.mh-flow-hub-fill {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: linear-gradient(to bottom, var(--mh-teal-on-top), var(--mh-teal-on-bottom));
+  clip-path: polygon(15.5% 7%, 84.5% 7%, 96% 50%, 84.5% 93%, 15.5% 93%, 4% 50%);
+}
+
+.mh-flow-hub-fill:has(.mh-flow-thumb)::after {
+  content: "";
+  position: absolute;
+  inset: 42% 0 0;
+  background: linear-gradient(to bottom, transparent, rgba(7, 17, 27, 0.9));
+}
+
+.mh-flow-hub-pill .mh-flow-id {
+  padding-bottom: 0;
+}
+
+.mh-flow-hub-hidden-label {
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  color: var(--mh-text-menu);
 }
 
 button.mh-flow-hub-pill {
@@ -781,42 +802,48 @@ button.mh-flow-hub-pill:focus-visible {
   outline-offset: var(--mh-focus-offset, 2px);
 }
 
-.mh-flow-hub-pill[data-state="hidden"],
-.mh-flow-hub-pill[data-state="unvisited"] {
-  color: var(--mh-text-menu);
-  background: var(--mh-panel-fill);
-  border: 1px dashed var(--mh-panel-border-light);
-  box-shadow: 0 2px 6px rgba(4, 10, 18, 0.5);
+.mh-flow-hub-pill[data-state="hidden"] .mh-flow-hub-shape,
+.mh-flow-hub-pill[data-state="unvisited"] .mh-flow-hub-shape {
+  background: var(--mh-panel-border-light);
 }
 
-.mh-flow-hub-pill[data-state="hidden"]::before,
-.mh-flow-hub-pill[data-state="unvisited"]::before {
-  color: var(--mh-panel-border-light);
+.mh-flow-hub-pill[data-state="hidden"] .mh-flow-hub-fill,
+.mh-flow-hub-pill[data-state="unvisited"] .mh-flow-hub-fill {
+  background: var(--mh-panel-fill);
+}
+
+.mh-flow-hub-pill[data-state="unvisited"] .mh-flow-id,
+.mh-flow-hub-pill[data-state="unvisited"] .mh-flow-glyph {
+  color: var(--mh-text-menu);
+  border-color: var(--mh-panel-border-light);
+  text-shadow: none;
+}
+
+.mh-flow-hub-pill[data-state="finished"] .mh-flow-glyph {
+  background: var(--mh-teal-on-bottom);
+  border-color: var(--mh-teal-on-border);
 }
 
 .mh-flow-hub-pill[data-state="current"] {
-  border-color: var(--mh-cyan-glint);
-  box-shadow: 0 0 10px rgba(95, 207, 197, 0.65);
+  z-index: 3;
+  filter: drop-shadow(0 0 3px var(--mh-cyan-glint)) drop-shadow(0 0 9px var(--mh-cyan-glint));
 }
 
 .mh-flow-hub-pill:hover,
 .mh-flow-hub-pill.is-lit {
-  color: var(--mh-text-title);
-  border-style: solid;
-  border-color: var(--mh-cyan-glint);
-  box-shadow: 0 0 14px rgba(95, 207, 197, 0.65);
-  transform: translate(-50%, calc(-50% - 1px));
   z-index: 3;
+  filter: drop-shadow(0 0 3px var(--mh-cyan-glint)) drop-shadow(0 0 12px rgba(95, 207, 197, 0.7));
+  transform: translate(-50%, calc(-50% - 2px));
 }
 
-.mh-flow-hub-pill:hover::before,
-.mh-flow-hub-pill.is-lit::before {
-  color: var(--mh-cyan-glint);
+.mh-flow-hub-pill:hover .mh-flow-hub-shape,
+.mh-flow-hub-pill.is-lit .mh-flow-hub-shape {
+  background: var(--mh-cyan-glint);
 }
 
-.mh-flow-hub-pill-glyph {
-  font-size: 0.72rem;
-  color: var(--mh-cyan-glint);
+.mh-flow-hub-pill:hover .mh-flow-hub-hidden-label,
+.mh-flow-hub-pill.is-lit .mh-flow-hub-hidden-label {
+  color: var(--mh-text-title);
 }
 
 .mh-flow-stage.has-spotlight .mh-flow-edge:not(.is-lit),
