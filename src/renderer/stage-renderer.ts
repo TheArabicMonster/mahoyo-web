@@ -858,19 +858,190 @@ export class DomStageRenderer implements StageRenderer {
     );
   }
 
+  /** Mappe un `mix-blend-mode` CSS vers l'opération Canvas 2D correspondante. */
+  private static blendModeToComposite(mode: string): GlobalCompositeOperation {
+    switch (mode) {
+      case "multiply":
+      case "screen":
+      case "overlay":
+      case "darken":
+      case "lighten":
+      case "color-dodge":
+      case "color-burn":
+      case "hard-light":
+      case "soft-light":
+      case "difference":
+      case "exclusion":
+        return mode;
+      default:
+        return "source-over";
+    }
+  }
+
+  /** Parse une paire `transform-origin` calculée (ex. `"326px 224px"`), avec repli au centre. */
+  private static parseOrigin(origin: string, fallbackW: number, fallbackH: number): [number, number] {
+    const parts = origin.trim().split(/\s+/);
+    const ox = parts[0] ? Number.parseFloat(parts[0]) : Number.NaN;
+    const oy = parts[1] ? Number.parseFloat(parts[1]) : Number.NaN;
+    return [Number.isFinite(ox) ? ox : fallbackW / 2, Number.isFinite(oy) ? oy : fallbackH / 2];
+  }
+
+  /** Dessine un élément DOM (`<img>` ou conteneur `@partbg`/clip/timeline) dans le repère 1024×576 du canvas. */
+  private drawElementToCanvas(ctx: CanvasRenderingContext2D, el: HTMLElement): void {
+    const cs = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
+    if (cs && (cs.display === "none" || cs.visibility === "hidden")) return;
+    const opacity = cs && cs.opacity !== "" ? Number.parseFloat(cs.opacity) : 1;
+    if (!Number.isFinite(opacity) || opacity <= 0) return;
+
+    const left = cs && cs.left !== "auto" ? Number.parseFloat(cs.left) : Number.parseFloat(el.style.left || "0");
+    const top = cs && cs.top !== "auto" ? Number.parseFloat(cs.top) : Number.parseFloat(el.style.top || "0");
+    const x = Number.isFinite(left) ? left : 0;
+    const y = Number.isFinite(top) ? top : 0;
+
+    ctx.save();
+    ctx.globalAlpha *= opacity;
+    if (cs?.mixBlendMode) ctx.globalCompositeOperation = DomStageRenderer.blendModeToComposite(cs.mixBlendMode);
+    if (cs?.filter && cs.filter !== "none") ctx.filter = cs.filter;
+
+    if (el instanceof HTMLImageElement) {
+      if (el.complete && el.naturalWidth > 0 && el.naturalHeight > 0) {
+        const w = el.naturalWidth;
+        const h = el.naturalHeight;
+        const [ox, oy] = cs ? DomStageRenderer.parseOrigin(cs.transformOrigin, w, h) : [w / 2, h / 2];
+        ctx.translate(x + ox, y + oy);
+        if (cs?.transform && cs.transform !== "none" && typeof DOMMatrix !== "undefined") {
+          const m = new DOMMatrix(cs.transform);
+          ctx.transform(m.a, m.b, m.c, m.d, m.e, m.f);
+        }
+        ctx.translate(-ox, -oy);
+        try {
+          ctx.drawImage(el, 0, 0, w, h);
+        } catch {
+          /* image non dessinable / CORS */
+        }
+      }
+      ctx.restore();
+      return;
+    }
+
+    // Conteneur (`@partbg`, wrapper `partbgid` clippé ou calque de timeline).
+    const rawW = Number.parseFloat(el.style.width || cs?.width || "0");
+    const rawH = Number.parseFloat(el.style.height || cs?.height || "0");
+    const boxW = Number.isFinite(rawW) && rawW > 0 ? rawW : STAGE_WIDTH;
+    const boxH = Number.isFinite(rawH) && rawH > 0 ? rawH : STAGE_HEIGHT;
+    const [ox, oy] = cs ? DomStageRenderer.parseOrigin(cs.transformOrigin, boxW, boxH) : [boxW / 2, boxH / 2];
+    ctx.translate(x + ox, y + oy);
+    if (cs?.transform && cs.transform !== "none" && typeof DOMMatrix !== "undefined") {
+      const m = new DOMMatrix(cs.transform);
+      ctx.transform(m.a, m.b, m.c, m.d, m.e, m.f);
+    }
+    ctx.translate(-ox, -oy);
+    if (cs?.overflow === "hidden" || el.style.overflow === "hidden") {
+      ctx.beginPath();
+      ctx.rect(0, 0, boxW, boxH);
+      ctx.clip();
+    }
+    if (cs?.backgroundColor && cs.backgroundColor !== "rgba(0, 0, 0, 0)" && cs.backgroundColor !== "transparent") {
+      ctx.fillStyle = cs.backgroundColor;
+      ctx.fillRect(0, 0, boxW, boxH);
+    }
+    for (const child of el.children) {
+      if (child instanceof HTMLElement) this.drawElementToCanvas(ctx, child);
+    }
+    ctx.restore();
+  }
+
   async captureThumbnail(maxWidth: number): Promise<Blob | null> {
     if (!this.container) return null;
+    const w = Math.max(1, Math.round(maxWidth));
+    const h = Math.max(1, Math.round((w * STAGE_HEIGHT) / STAGE_WIDTH));
     const canvas = document.createElement("canvas");
-    const rect = this.container.getBoundingClientRect();
-    const scale = maxWidth / rect.width;
-    canvas.width = maxWidth;
-    canvas.height = rect.height * scale;
+    canvas.width = w;
+    canvas.height = h;
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
-    ctx.fillStyle = "#000";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.save();
+    ctx.scale(w / STAGE_WIDTH, h / STAGE_HEIGHT);
+
+    // 1. Couleur de fond de la scène (`#000` par défaut, ou blanc/teinte explicite).
+    const bgCs = this.bgEl && typeof getComputedStyle === "function" ? getComputedStyle(this.bgEl) : null;
+    const bgColor =
+      this.bgEl?.style.backgroundColor ||
+      (bgCs?.backgroundColor && bgCs.backgroundColor !== "rgba(0, 0, 0, 0)" ? bgCs.backgroundColor : "#000");
+    ctx.fillStyle = bgColor;
+    ctx.fillRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
+
+    // 2. Fond courant (image zoomée/tournée `bgImgEl` ou calque double-tampon `bgLayers`).
+    if (this.currentScene.bg) {
+      ctx.save();
+      if (bgCs?.filter && bgCs.filter !== "none") ctx.filter = bgCs.filter;
+      if (this.bgImgEl) {
+        this.drawElementToCanvas(ctx, this.bgImgEl);
+      } else {
+        const layer = this.activeBgLayer();
+        if (layer && layer.complete && layer.naturalWidth > 0 && layer.naturalHeight > 0) {
+          const nw = layer.naturalWidth;
+          const nh = layer.naturalHeight;
+          const pos = this.bgPositionNow(this.currentScene);
+          const left = pos ? pos.left : (STAGE_WIDTH - nw) / 2;
+          const top = pos ? pos.top : STAGE_HEIGHT - nh + 48;
+          const lcs = typeof getComputedStyle === "function" ? getComputedStyle(layer) : null;
+          if (lcs?.transform && lcs.transform !== "none" && typeof DOMMatrix !== "undefined") {
+            const [ox, oy] = DomStageRenderer.parseOrigin(lcs.transformOrigin, STAGE_WIDTH, STAGE_HEIGHT);
+            ctx.translate(ox, oy);
+            const m = new DOMMatrix(lcs.transform);
+            ctx.transform(m.a, m.b, m.c, m.d, m.e, m.f);
+            ctx.translate(-ox, -oy);
+          }
+          try {
+            ctx.drawImage(layer, left, top, nw, nh);
+          } catch {
+            /* image non dessinable / CORS */
+          }
+        }
+      }
+      ctx.restore();
+    }
+
+    // 3. Sprites, `@partbg` et calques de timeline triés par z-index.
+    const layers: HTMLElement[] = [];
+    if (this.spritesEl) {
+      for (const child of this.spritesEl.children) {
+        if (child instanceof HTMLElement) layers.push(child);
+      }
+    }
+    if (this.timelineEl) {
+      for (const child of this.timelineEl.children) {
+        if (child instanceof HTMLElement) layers.push(child);
+      }
+    }
+    layers.sort((a, b) => (Number.parseInt(a.style.zIndex || "0", 10) || 0) - (Number.parseInt(b.style.zIndex || "0", 10) || 0));
+    for (const el of layers) this.drawElementToCanvas(ctx, el);
+
+    // 4. Voile d'effet éventuel (`@flash` / teinte plein écran).
+    if (this.effectsEl) {
+      const ecs = typeof getComputedStyle === "function" ? getComputedStyle(this.effectsEl) : null;
+      const eOpacity = ecs && ecs.opacity !== "" ? Number.parseFloat(ecs.opacity) : 0;
+      if (eOpacity > 0 && ecs?.backgroundColor && ecs.backgroundColor !== "rgba(0, 0, 0, 0)") {
+        ctx.save();
+        ctx.globalAlpha = eOpacity;
+        ctx.fillStyle = ecs.backgroundColor;
+        ctx.fillRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
+        ctx.restore();
+      }
+    }
+
+    ctx.restore();
+
     return new Promise((resolve) => {
-      canvas.toBlob((blob) => resolve(blob), "image/webp", 0.85);
+      canvas.toBlob((blob) => {
+        if (blob) {
+          resolve(blob);
+          return;
+        }
+        canvas.toBlob((fallback) => resolve(fallback), "image/jpeg", 0.85);
+      }, "image/webp", 0.85);
     });
   }
 

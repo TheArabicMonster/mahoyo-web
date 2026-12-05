@@ -1440,7 +1440,9 @@ export class Player implements PlayerCommands {
 
   private async autosave(entry: HistoryEntry): Promise<void> {
     try {
-      await this.deps.saveStore.put("auto", this.toRecord(entry, null));
+      const blob = await this.stage.captureThumbnail(THUMBNAIL_WIDTH).catch(() => null);
+      const thumbnailUrl = blob ? await blobToDataUrl(blob) : null;
+      await this.deps.saveStore.put("auto", this.toRecord(entry, thumbnailUrl));
     } catch {
       // quota dépassé : l'autosave est facultatif
     }
@@ -1799,10 +1801,27 @@ export class Player implements PlayerCommands {
     this.ui.show({ screen: "title", scripts: this.deps.scripts, hasContinue: auto !== null, unlockedChapters });
   }
 
+  /** Vignette de secours pour d'anciennes sauvegardes sans capture (fond ou `@partbg` de la scène). */
+  private fallbackThumbnail(record: SaveRecord): string | null {
+    const scene = record.stage?.scene;
+    if (!scene) return null;
+    if (scene.bg && scene.bg !== "black" && scene.bg !== "white") {
+      return this.deps.resolver.background(scene.bg);
+    }
+    const partbg = scene.sprites?.find((s) => s.crop && s.storage && s.storage !== "black" && s.storage !== "white");
+    if (partbg) return this.deps.resolver.image(partbg.storage);
+    return null;
+  }
+
   private async slots(): Promise<SaveSlot[]> {
     // Une seule lecture du stockage (IndexedDB : un seul parcours au lieu de 120 transactions).
     const byKey = new Map((await this.deps.saveStore.list()).map((e) => [String(e.slot), e.record] as const));
-    return saveSlotIds().map((id) => ({ id, data: byKey.get(String(id)) ?? null }));
+    return saveSlotIds().map((id) => {
+      const record = byKey.get(String(id)) ?? null;
+      if (!record || record.thumbnailUrl) return { id, data: record };
+      const fallback = this.fallbackThumbnail(record);
+      return { id, data: fallback ? { ...record, thumbnailUrl: fallback } : record };
+    });
   }
 
   /** Langues disponibles : japonais toujours, plus celles dont l'index est chargé. */

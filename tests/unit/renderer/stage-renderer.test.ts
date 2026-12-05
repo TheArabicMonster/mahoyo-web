@@ -2112,4 +2112,62 @@ describe("Sprites — dimensions réservées et clip partbgid (#315)", () => {
       rafSpy.mockRestore();
     }
   });
+
+  it("captureThumbnail dessine le fond courant et les sprites visibles sur le canvas 16:9", async () => {
+    const sig = () => new AbortController().signal;
+    await renderer.apply(
+      [
+        {
+          kind: "scene",
+          scene: {
+            bg: "school_gate",
+            bgLeft: -48,
+            bgTop: -48,
+            sprites: [{ id: "aoko", storage: "aoko_stand", x: 512, y: 288, z: 2000, opacity: 1 }],
+            effect: null,
+          },
+          transition: { method: "none" },
+        },
+      ],
+      { instant: true, signal: sig() },
+    );
+
+    // Simule des images chargées (jsdom ne décode pas les <img>).
+    for (const img of root.querySelectorAll<HTMLImageElement>("img")) {
+      Object.defineProperty(img, "complete", { value: true, configurable: true });
+      Object.defineProperty(img, "naturalWidth", { value: 1120, configurable: true });
+      Object.defineProperty(img, "naturalHeight", { value: 672, configurable: true });
+    }
+
+    const drawn: unknown[] = [];
+    const fakeCtx = {
+      save: vi.fn(),
+      restore: vi.fn(),
+      scale: vi.fn(),
+      translate: vi.fn(),
+      transform: vi.fn(),
+      beginPath: vi.fn(),
+      rect: vi.fn(),
+      clip: vi.fn(),
+      fillRect: vi.fn(),
+      drawImage: vi.fn((img: unknown) => drawn.push(img)),
+      fillStyle: "#000",
+      globalAlpha: 1,
+      globalCompositeOperation: "source-over",
+      filter: "none",
+    } as unknown as CanvasRenderingContext2D;
+
+    const getCtxSpy = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(fakeCtx);
+    const toBlobSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, "toBlob")
+      .mockImplementation((cb) => cb(new Blob(["ok"], { type: "image/webp" })));
+    try {
+      const blob = await renderer.captureThumbnail(320);
+      expect(blob).not.toBeNull();
+      expect(drawn.length).toBeGreaterThanOrEqual(2);
+    } finally {
+      getCtxSpy.mockRestore();
+      toBlobSpy.mockRestore();
+    }
+  });
 });
