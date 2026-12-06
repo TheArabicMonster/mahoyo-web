@@ -427,7 +427,8 @@ export function createConfigScreen(
     r.appendChild(h("span", "mh-cfg-label", label));
     const keys = h("div", "mh-cfg-keys");
     for (let index = 0; index < 2; index++) {
-      const b = h("button", "mh-ui-key mh-cfg-key", formatBinding(shortcuts[id][index] ?? ""));
+      const bound = shortcuts[id][index] ?? "";
+      const b = h("button", bound ? "mh-ui-key mh-cfg-key" : "mh-ui-key mh-cfg-key is-empty", formatBinding(bound));
       b.type = "button";
       b.dataset.action = id;
       b.dataset.index = String(index);
@@ -440,6 +441,7 @@ export function createConfigScreen(
             onChanged();
           });
           b.textContent = t("config.shortcuts.capturing");
+          b.classList.remove("is-empty");
           b.classList.add("capturing");
         }),
       );
