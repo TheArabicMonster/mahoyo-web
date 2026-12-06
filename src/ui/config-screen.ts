@@ -726,115 +726,57 @@ export function createConfigScreen(
     keys.appendChild(h("p", "mh-cfg-hint", t("config.shortcuts.hint")));
 
     const isAzerty = uiLocale().toLowerCase().startsWith("fr");
-    type GridKeySpec = {
-      code: string;
-      label: string;
-      col: number;
-      colSpan: number;
-      row: number;
-      rowSpan?: number;
-      isoEnter?: boolean;
-    };
-
-    const rowOf = (row: number, startCol: number, keys: Array<[string, string, number?]>): GridKeySpec[] => {
-      const out: GridKeySpec[] = [];
-      let c = startCol;
-      for (const [code, label, span = 4] of keys) {
-        out.push({ code, label, col: c, colSpan: span, row });
-        c += span;
-      }
-      return out;
-    };
-
-    // Bloc principal (15u = 60 quarts d'unité, 6 rangées physiques dont une rangée F séparée).
-    const mainKeys: GridKeySpec[] = [
-      // Rangée F (row 1) : Esc + écart 1u + F1-F4 + écart 0.5u + F5-F8 + écart 0.5u + F9-F12
-      { code: "Escape", label: "Esc", col: 1, colSpan: 4, row: 1 },
-      ...rowOf(1, 9, [["F1", "F1"], ["F2", "F2"], ["F3", "F3"], ["F4", "F4"]]),
-      ...rowOf(1, 27, [["F5", "F5"], ["F6", "F6"], ["F7", "F7"], ["F8", "F8"]]),
-      ...rowOf(1, 45, [["F9", "F9"], ["F10", "F10"], ["F11", "F11"], ["F12", "F12"]]),
-      // Rangée chiffres (row 3) : 13 × 1u + Retour arrière 2u
-      ...rowOf(
-        3,
-        1,
-        isAzerty
-          ? [["²", "²"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"], ["5", "5"], ["6", "6"], ["7", "7"], ["8", "8"], ["9", "9"], ["0", "0"], [")", ")"], ["=", "="], ["Backspace", "⌫", 8]]
-          : [["`", "`"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"], ["5", "5"], ["6", "6"], ["7", "7"], ["8", "8"], ["9", "9"], ["0", "0"], ["-", "-"], ["=", "="], ["Backspace", "⌫", 8]],
-      ),
-      // Rangée haute (row 4) : Tab 1.5u + 12 × 1u + Entrée ISO en L inversé (rows 4–5)
-      ...rowOf(
-        4,
-        1,
-        isAzerty
-          ? [["Tab", "⇥", 6], ["a", "A"], ["z", "Z"], ["e", "E"], ["r", "R"], ["t", "T"], ["y", "Y"], ["u", "U"], ["i", "I"], ["o", "O"], ["p", "P"], ["^", "^"], ["$", "$"]]
-          : [["Tab", "⇥", 6], ["q", "Q"], ["w", "W"], ["e", "E"], ["r", "R"], ["t", "T"], ["y", "Y"], ["u", "U"], ["i", "I"], ["o", "O"], ["p", "P"], ["[", "["], ["]", "]"]],
-      ),
-      { code: "Enter", label: "↵", col: 55, colSpan: 6, row: 4, rowSpan: 2, isoEnter: true },
-      // Rangée centrale (row 5) : Verr.Maj 1.75u + 12 × 1u (jambe basse d'Entrée ISO à droite)
-      ...rowOf(
-        5,
-        1,
-        isAzerty
-          ? [["CapsLock", "⇪", 7], ["q", "Q"], ["s", "S"], ["d", "D"], ["f", "F"], ["g", "G"], ["h", "H"], ["j", "J"], ["k", "K"], ["l", "L"], ["m", "M"], ["\u00f9", "\u00d9"], ["*", "*"]]
-          : [["CapsLock", "⇪", 7], ["a", "A"], ["s", "S"], ["d", "D"], ["f", "F"], ["g", "G"], ["h", "H"], ["j", "J"], ["k", "K"], ["l", "L"], [";", ";"], ["'", "'"], ["#", "#"]],
-      ),
-      // Rangée basse (row 6) : Maj ISO 1.25u + < 1u + 10 × 1u + Maj droit 2.75u
-      ...rowOf(
-        6,
-        1,
-        isAzerty
-          ? [["Shift", "⇧", 5], ["<", "<"], ["w", "W"], ["x", "X"], ["c", "C"], ["v", "V"], ["b", "B"], ["n", "N"], [",", ","], [";", ";"], [":", ":"], ["!", "!"], ["Shift", "Maj", 11]]
-          : [["Shift", "⇧", 5], ["\\", "\\"], ["z", "Z"], ["x", "X"], ["c", "C"], ["v", "V"], ["b", "B"], ["n", "N"], ["m", "M"], [",", ","], [".", "."], ["/", "/"], ["Shift", "Shift", 11]],
-      ),
-      // Rangée Espace (row 7) : Ctrl 1.25 + Meta 1.25 + Alt 1.25 + Espace 6.25 + AltGr 1.25 + Meta 1.25 + Menu 1.25 + Ctrl 1.25
-      ...rowOf(7, 1, [
-        ["Control", "Ctrl", 5],
-        ["Meta", "❖", 5],
-        ["Alt", "Alt", 5],
-        ["Space", isAzerty ? "Espace" : "Space", 25],
-        ["AltGraph", "AltGr", 5],
-        ["MetaRight", "❖", 5],
-        ["ContextMenu", "▤", 5],
-        ["Control", "Ctrl", 5],
-      ]),
-    ];
-
-    // Bloc navigation + flèches en T inversé (3u = 3 colonnes).
-    const navKeys: GridKeySpec[] = [
-      { code: "PrintScreen", label: isAzerty ? "Imp" : "Prt", col: 1, colSpan: 1, row: 1 },
-      { code: "ScrollLock", label: isAzerty ? "Arr" : "Scr", col: 2, colSpan: 1, row: 1 },
-      { code: "Pause", label: "Pau", col: 3, colSpan: 1, row: 1 },
-      { code: "Insert", label: "Ins", col: 1, colSpan: 1, row: 3 },
-      { code: "Home", label: isAzerty ? "↖" : "Hom", col: 2, colSpan: 1, row: 3 },
-      { code: "PageUp", label: "Pg↑", col: 3, colSpan: 1, row: 3 },
-      { code: "Delete", label: isAzerty ? "Sup" : "Del", col: 1, colSpan: 1, row: 4 },
-      { code: "End", label: isAzerty ? "Fin" : "End", col: 2, colSpan: 1, row: 4 },
-      { code: "PageDown", label: "Pg↓", col: 3, colSpan: 1, row: 4 },
-      { code: "ArrowUp", label: "↑", col: 2, colSpan: 1, row: 6 },
-      { code: "ArrowLeft", label: "←", col: 1, colSpan: 1, row: 7 },
-      { code: "ArrowDown", label: "↓", col: 2, colSpan: 1, row: 7 },
-      { code: "ArrowRight", label: "→", col: 3, colSpan: 1, row: 7 },
-    ];
-
-    // Pavé numérique (4u = 4 colonnes, touches + et Entrée hautes sur 2 rangées, 0 large sur 2 colonnes).
-    const numKeys: GridKeySpec[] = [
-      { code: "NumLock", label: "Num", col: 1, colSpan: 1, row: 3 },
-      { code: "NumpadDivide", label: "/", col: 2, colSpan: 1, row: 3 },
-      { code: "NumpadMultiply", label: "*", col: 3, colSpan: 1, row: 3 },
-      { code: "NumpadSubtract", label: "-", col: 4, colSpan: 1, row: 3 },
-      { code: "Numpad7", label: "7", col: 1, colSpan: 1, row: 4 },
-      { code: "Numpad8", label: "8", col: 2, colSpan: 1, row: 4 },
-      { code: "Numpad9", label: "9", col: 3, colSpan: 1, row: 4 },
-      { code: "NumpadAdd", label: "+", col: 4, colSpan: 1, row: 4, rowSpan: 2 },
-      { code: "Numpad4", label: "4", col: 1, colSpan: 1, row: 5 },
-      { code: "Numpad5", label: "5", col: 2, colSpan: 1, row: 5 },
-      { code: "Numpad6", label: "6", col: 3, colSpan: 1, row: 5 },
-      { code: "Numpad1", label: "1", col: 1, colSpan: 1, row: 6 },
-      { code: "Numpad2", label: "2", col: 2, colSpan: 1, row: 6 },
-      { code: "Numpad3", label: "3", col: 3, colSpan: 1, row: 6 },
-      { code: "Enter", label: "↵", col: 4, colSpan: 1, row: 6, rowSpan: 2 },
-      { code: "Numpad0", label: "0", col: 1, colSpan: 2, row: 7 },
-      { code: "NumpadDecimal", label: ".", col: 3, colSpan: 1, row: 7 },
+    type KeySpec = { code: string; label: string; span?: number };
+    const kbdRows: KeySpec[][] = [
+      [
+        { code: "Escape", label: "Esc" },
+        { code: "F1", label: "F1" },
+        { code: "F2", label: "F2" },
+        { code: "F3", label: "F3" },
+        { code: "F4", label: "F4" },
+        { code: "F5", label: "F5" },
+        { code: "F6", label: "F6" },
+        { code: "F7", label: "F7" },
+        { code: "F8", label: "F8" },
+        { code: "F9", label: "F9" },
+        { code: "F10", label: "F10" },
+        { code: "F11", label: "F11" },
+        { code: "F12", label: "F12" },
+        { code: "Delete", label: isAzerty ? "Suppr" : "Del", span: 1.3 },
+      ],
+      [
+        ...(isAzerty ? ["a", "z", "e", "r", "t", "y", "u", "i", "o", "p"] : ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"]).map((c) => ({
+          code: c,
+          label: c.toUpperCase(),
+        })),
+        { code: "Backspace", label: "⌫", span: 1.8 },
+      ],
+      [
+        ...(isAzerty ? ["q", "s", "d", "f", "g", "h", "j", "k", "l", "m"] : ["a", "s", "d", "f", "g", "h", "j", "k", "l", ";"]).map((c) => ({
+          code: c,
+          label: c.toUpperCase(),
+        })),
+        { code: "Enter", label: "↵", span: 1.8 },
+      ],
+      [
+        { code: "Shift", label: isAzerty ? "Maj" : "Shift", span: 1.6 },
+        ...(isAzerty ? ["w", "x", "c", "v", "b", "n"] : ["z", "x", "c", "v", "b", "n", "m"]).map((c) => ({
+          code: c,
+          label: c.toUpperCase(),
+        })),
+        { code: ",", label: "," },
+        ...(isAzerty ? [{ code: ";", label: ";" }] : []),
+        { code: ".", label: "." },
+        { code: "ArrowUp", label: "↑" },
+      ],
+      [
+        { code: "Control", label: "Ctrl", span: 1.5 },
+        { code: "Alt", label: "Alt", span: 1.2 },
+        { code: "Space", label: isAzerty ? "Espace" : "Space", span: 5.5 },
+        { code: "ArrowLeft", label: "←" },
+        { code: "ArrowDown", label: "↓" },
+        { code: "ArrowRight", label: "→" },
+      ],
     ];
 
     type KeyBindingInfo = {
@@ -894,36 +836,14 @@ export function createConfigScreen(
       }
     };
 
-    const SVG_NS = "http://www.w3.org/2000/svg";
-    const mountCluster = (cls: string, specs: GridKeySpec[], withLeds = false): El => {
-      const cluster = h("div", `mh-kbd-cluster ${cls}`);
-      if (withLeds) {
-        const leds = h("div", "mh-kbd-leds");
-        leds.setAttribute("aria-hidden", "true");
-        leds.append(h("span", "mh-kbd-led is-on"), h("span", "mh-kbd-led"), h("span", "mh-kbd-led"));
-        cluster.appendChild(leds);
-      }
-      for (const spec of specs) {
+    for (const rowSpec of kbdRows) {
+      const rowEl = h("div", "mh-kbd-row");
+      for (const spec of rowSpec) {
         const info = keyMap.get(spec.code);
-        const cap = h(info?.action ? "button" : "div", spec.isoEnter ? "mh-kbd-key mh-kbd-iso-enter" : "mh-kbd-key");
+        const cap = h(info?.action ? "button" : "div", "mh-kbd-key");
         if (cap instanceof HTMLButtonElement) cap.type = "button";
         cap.dataset.key = spec.code;
-        cap.style.gridColumn = `${spec.col} / span ${spec.colSpan}`;
-        cap.style.gridRow = spec.rowSpan ? `${spec.row} / span ${spec.rowSpan}` : String(spec.row);
-        if (spec.isoEnter) {
-          const svg = document.createElementNS(SVG_NS, "svg");
-          svg.setAttribute("class", "mh-kbd-iso-svg");
-          svg.setAttribute("viewBox", "0 0 60 53");
-          svg.setAttribute("preserveAspectRatio", "none");
-          svg.setAttribute("aria-hidden", "true");
-          const path = document.createElementNS(SVG_NS, "path");
-          path.setAttribute(
-            "d",
-            "M 4 0.75 H 56 Q 59.25 0.75 59.25 4 V 49 Q 59.25 52.25 56 52.25 H 16 Q 12.75 52.25 12.75 49 V 28 Q 12.75 24.75 9.5 24.75 H 4 Q 0.75 24.75 0.75 21.5 V 4 Q 0.75 0.75 4 0.75 Z",
-          );
-          svg.appendChild(path);
-          cap.appendChild(svg);
-        }
+        if (spec.span) cap.style.flexGrow = String(spec.span);
         const top = h("span", "mh-kbd-cap", spec.label);
         cap.appendChild(top);
         if (info) {
@@ -946,16 +866,10 @@ export function createConfigScreen(
           cap.addEventListener("pointerleave", () => highlightAction(null));
           cap.addEventListener("blur", () => highlightAction(null));
         }
-        cluster.appendChild(cap);
+        rowEl.appendChild(cap);
       }
-      return cluster;
-    };
-
-    kbd.append(
-      mountCluster("mh-kbd-main", mainKeys),
-      mountCluster("mh-kbd-nav", navKeys),
-      mountCluster("mh-kbd-num", numKeys, true),
-    );
+      kbd.appendChild(rowEl);
+    }
 
     const grid = h("div", "mh-cfg-keygrid");
     for (const definition of BROWSER_SHORTCUT_DEFINITIONS) {
