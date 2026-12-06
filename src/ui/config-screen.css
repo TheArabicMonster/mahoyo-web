@@ -384,92 +384,202 @@
 }
 .mh-cfg-preview-line { margin: 0; font-family: var(--mh-font-text, serif); font-size: 1rem; line-height: 1.55; color: #fff; }
 
-/* ── Raccourcis : clavier visuel interactif + 13 actions navigateur sur deux colonnes ── */
-.mh-cfg-panel-wide { padding: 0.45rem 1rem 0.55rem; }
-.mh-cfg-panel-wide .mh-cfg-panel-body { gap: 0.25rem; }
-.mh-cfg-hint { margin: 0 0 0.2rem; font-size: 0.8rem; color: var(--mh-text-menu, #a9c8cc); }
+/* ── Raccourcis : clavier mécanique 75 % sculpté (format 65 % + rangée F) + 13 actions navigateur ── */
+.mh-cfg-panel-wide { padding: 0.35rem 0.95rem 0.45rem; }
+.mh-cfg-panel-wide .mh-cfg-panel-body { gap: 0.18rem; }
+.mh-cfg-hint { margin: 0 0 0.1rem; font-size: 0.78rem; color: var(--mh-text-menu, #a9c8cc); }
 
+/* Châssis usiné en aluminium sombre centré à proportions réalistes (16u ≈ 750×208 px) */
 .mh-kbd {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 6px 8px;
-  margin-bottom: 0.15rem;
-  background: rgba(6, 13, 21, 0.78);
-  border: 1px solid var(--mh-panel-border, #444c56);
-  border-radius: 6px;
-  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.45);
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto 0.15rem;
+  padding: 6px 7px 8px;
+  box-sizing: border-box;
+  background: linear-gradient(180deg, #2b3848 0%, #192431 14%, #0f1822 100%);
+  border: 1px solid #415367;
+  border-radius: 12px;
+  box-shadow:
+    0 3px 0 #060b11,
+    0 9px 20px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.65);
 }
 
-.mh-kbd-row {
-  display: flex;
-  gap: 3px;
+/* Plaque de commutateurs encastrée (fond sombre visible entre chaque touche) */
+.mh-kbd-plate {
+  display: grid;
+  grid-template-columns: repeat(64, minmax(0, 1fr));
+  grid-template-rows: 27px 3px repeat(5, 28px);
+  row-gap: 3px;
+  column-gap: 0;
+  padding: 5px 4px;
+  background: #050a10;
+  border-radius: 7px;
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.88),
+    0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
+/* Jupe externe de la touche PBT (biseau 3D + menton bas) */
 .mh-kbd-key {
-  flex: 1 1 0;
+  position: relative;
+  appearance: none;
   min-width: 0;
-  height: 30px;
+  height: 100%;
+  margin: 0 1.5px;
+  padding: 1px 2px 4px;
+  box-sizing: border-box;
+  display: flex;
+  font-family: var(--mh-font-ui, sans-serif);
+  color: rgba(169, 200, 204, 0.48);
+  background: linear-gradient(180deg, #16212e 0%, #0a1119 100%);
+  border: 1px solid #223040;
+  border-bottom-color: #05090e;
+  border-radius: 5px;
+  box-shadow: 0 2px 2px rgba(0, 0, 0, 0.72);
+  user-select: none;
+  transition: transform 90ms ease, box-shadow 120ms ease, border-color 120ms ease;
+}
+
+/* Modificateurs non liés : teinte légèrement plus sombre (jeu de touches bicolore) */
+.mh-kbd-key.is-mod {
+  background: linear-gradient(180deg, #111b26 0%, #070d14 100%);
+  border-color: #1c2836;
+  color: rgba(169, 200, 204, 0.42);
+}
+
+/* Face supérieure concave (dish) de la touche */
+.mh-kbd-face {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 1.5px 3.5px 1px;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
+  border-radius: 3.5px;
+  background: linear-gradient(180deg, #1e2c3c 0%, #15212e 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.11),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.mh-kbd-key.is-mod .mh-kbd-face {
+  background: linear-gradient(180deg, #182330 0%, #101924 100%);
+}
+
+/* Touches centrées (Espace, flèches directionnelles) */
+.mh-kbd-key.is-space .mh-kbd-face,
+.mh-kbd-key.is-arrow .mh-kbd-face {
   align-items: center;
   justify-content: center;
   gap: 1px;
-  padding: 1px 2px;
-  box-sizing: border-box;
-  font-family: var(--mh-font-ui, sans-serif);
-  color: rgba(169, 200, 204, 0.42);
-  background: linear-gradient(to bottom, #162230, #0d1620);
-  border: 1px solid #263342;
-  border-bottom: 2px solid #091018;
-  border-radius: 5px;
-  user-select: none;
-  transition: border-color 120ms ease, box-shadow 120ms ease, transform 120ms ease, filter 120ms ease;
 }
 
+/* Repères tactiles (homing bars) sur F et J */
+.mh-kbd-key[data-homing="true"] .mh-kbd-face::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  bottom: 2px;
+  width: 7px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: rgba(200, 245, 240, 0.45);
+  pointer-events: none;
+}
+
+/* Touches de raccourcis configurables (jeu de touches accent Mahoyo sarcelle) */
 .mh-kbd-key.is-bound {
   color: var(--mh-text-ui, #eef4f5);
-  background: linear-gradient(to bottom, var(--mh-teal-on-top, #3d746f), var(--mh-teal-on-bottom, #133c39));
+  background: linear-gradient(180deg, #1f4f4b 0%, #0b2422 100%);
   border-color: var(--mh-teal-on-border, #447671);
-  border-bottom: 2px solid #0a2220;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  border-bottom-color: #061615;
+  box-shadow:
+    0 2px 3px rgba(0, 0, 0, 0.78),
+    0 0 6px rgba(95, 207, 197, 0.16);
   cursor: pointer;
 }
 
-.mh-kbd-key.is-fixed {
-  color: #dce9f5;
-  background: linear-gradient(to bottom, #2a4058, #162536);
-  border-color: #4f6f91;
-  border-bottom: 2px solid #0c1724;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+.mh-kbd-key.is-bound .mh-kbd-face {
+  background: linear-gradient(180deg, #396e69 0%, #1b4a46 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.32);
 }
 
+/* Touches fixes en jeu (bleu cobalt nocturne) */
+.mh-kbd-key.is-fixed {
+  color: #dce9f5;
+  background: linear-gradient(180deg, #1b3148 0%, #0c1826 100%);
+  border-color: #48688a;
+  border-bottom-color: #060e18;
+  box-shadow: 0 2px 3px rgba(0, 0, 0, 0.78);
+}
+
+.mh-kbd-key.is-fixed .mh-kbd-face {
+  background: linear-gradient(180deg, #2d4763 0%, #1a2f46 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.32);
+}
+
+/* Survol & mise en correspondance : rétroéclairage cyan sous la jupe */
 .mh-kbd-key.is-bound:hover,
 .mh-kbd-key.is-fixed:hover,
 .mh-kbd-key.is-highlight {
   color: #fff;
   border-color: var(--mh-cyan-glint, #5fcfc5);
-  box-shadow: 0 0 10px rgba(95, 207, 197, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.25);
-  transform: translateY(-1px);
-  z-index: 1;
+  box-shadow:
+    0 0 11px rgba(95, 207, 197, 0.75),
+    0 2px 3px rgba(0, 0, 0, 0.75);
+  z-index: 2;
+}
+
+.mh-kbd-key.is-bound:hover .mh-kbd-face,
+.mh-kbd-key.is-highlight.is-bound .mh-kbd-face {
+  background: linear-gradient(180deg, #478680 0%, #215954 100%);
+}
+
+/* Enfoncement physique au clic */
+.mh-kbd-key.is-bound:active {
+  transform: translateY(2px);
+  padding-bottom: 2px;
+  box-shadow: 0 0 8px rgba(95, 207, 197, 0.65);
 }
 
 .mh-kbd-cap {
-  font-size: 0.68rem;
+  align-self: flex-start;
+  font-size: 0.6rem;
   font-weight: 600;
   line-height: 1;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
+}
+
+.mh-kbd-key.is-space .mh-kbd-cap,
+.mh-kbd-key.is-arrow .mh-kbd-cap {
+  align-self: center;
 }
 
 .mh-kbd-tag {
+  align-self: flex-end;
   max-width: 100%;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 0.54rem;
-  line-height: 1.05;
+  font-size: 0.48rem;
+  font-weight: 500;
+  line-height: 1.15;
   color: #c8f5f0;
-  opacity: 0.92;
+  opacity: 0.94;
+}
+
+.mh-kbd-key.is-space .mh-kbd-tag,
+.mh-kbd-key.is-arrow .mh-kbd-tag {
+  align-self: center;
 }
 
 .mh-kbd-key.is-fixed .mh-kbd-tag {
@@ -477,15 +587,16 @@
 }
 
 .mh-kbd-inspector {
-  margin: 0 0 0.25rem;
+  margin: 0 0 0.2rem;
   padding: 2px 10px;
-  min-height: 1.3rem;
-  font-size: 0.8rem;
-  line-height: 1.35;
+  min-height: 1.25rem;
+  font-size: 0.78rem;
+  line-height: 1.3;
   color: var(--mh-cyan-glint, #5fcfc5);
   background: rgba(8, 22, 34, 0.68);
-  border-left: 2px solid var(--mh-cyan-rail, #3f889c);
+  border: 1px solid var(--mh-panel-border, #444c56);
   border-radius: 3px;
+  text-align: center;
 }
 
 .mh-cfg-keygrid {
@@ -493,7 +604,7 @@
   grid-template-columns: 1fr 1fr;
   grid-auto-flow: column;
   grid-template-rows: repeat(7, auto);
-  gap: 0.12rem 1.5rem;
+  gap: 0.08rem 1.4rem;
 }
 
 .mh-cfg-keyrow {
@@ -501,7 +612,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  min-height: 1.52rem;
+  min-height: 1.42rem;
   padding: 1px 6px;
   border-radius: 4px;
   transition: background-color 120ms ease;
@@ -512,22 +623,22 @@
 }
 
 .mh-cfg-keyrow .mh-cfg-label {
-  font-size: 0.84rem;
+  font-size: 0.82rem;
 }
 
 .mh-cfg-keys { display: flex; gap: 0.3rem; flex: none; }
 .mh-cfg-key {
   appearance: none;
   min-width: 3.9rem;
-  min-height: 1.4rem;
-  padding: 0.05rem 0.45rem;
+  min-height: 1.32rem;
+  padding: 0.03rem 0.45rem;
   border: 1px solid #5a6568;
   border-bottom: 2px solid #0e1418;
   border-radius: 5px;
   background: linear-gradient(to bottom, var(--mh-grey-off-top, #404342), var(--mh-grey-off-bottom, #171717));
   color: #e4ecea;
   font: inherit;
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 600;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
   cursor: pointer;
@@ -655,8 +766,8 @@
   }
   .mh-cfg-row { min-height: 44px; }
   .mh-cfg-keygrid { grid-template-columns: 1fr; grid-auto-flow: row; grid-template-rows: auto; }
-  .mh-kbd { overflow-x: auto; }
-  .mh-kbd-row { min-width: 560px; }
+  .mh-kbd { overflow-x: auto; max-width: none; }
+  .mh-kbd-plate { min-width: 640px; }
   .mh-cfg-back,
   .mh-cfg-reset { min-height: 44px; }
 }

@@ -726,57 +726,80 @@ export function createConfigScreen(
     keys.appendChild(h("p", "mh-cfg-hint", t("config.shortcuts.hint")));
 
     const isAzerty = uiLocale().toLowerCase().startsWith("fr");
-    type KeySpec = { code: string; label: string; span?: number };
-    const kbdRows: KeySpec[][] = [
-      [
-        { code: "Escape", label: "Esc" },
-        { code: "F1", label: "F1" },
-        { code: "F2", label: "F2" },
-        { code: "F3", label: "F3" },
-        { code: "F4", label: "F4" },
-        { code: "F5", label: "F5" },
-        { code: "F6", label: "F6" },
-        { code: "F7", label: "F7" },
-        { code: "F8", label: "F8" },
-        { code: "F9", label: "F9" },
-        { code: "F10", label: "F10" },
-        { code: "F11", label: "F11" },
-        { code: "F12", label: "F12" },
-        { code: "Delete", label: isAzerty ? "Suppr" : "Del", span: 1.3 },
-      ],
-      [
-        ...(isAzerty ? ["a", "z", "e", "r", "t", "y", "u", "i", "o", "p"] : ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"]).map((c) => ({
-          code: c,
-          label: c.toUpperCase(),
-        })),
-        { code: "Backspace", label: "⌫", span: 1.8 },
-      ],
-      [
-        ...(isAzerty ? ["q", "s", "d", "f", "g", "h", "j", "k", "l", "m"] : ["a", "s", "d", "f", "g", "h", "j", "k", "l", ";"]).map((c) => ({
-          code: c,
-          label: c.toUpperCase(),
-        })),
-        { code: "Enter", label: "↵", span: 1.8 },
-      ],
-      [
-        { code: "Shift", label: isAzerty ? "Maj" : "Shift", span: 1.6 },
-        ...(isAzerty ? ["w", "x", "c", "v", "b", "n"] : ["z", "x", "c", "v", "b", "n", "m"]).map((c) => ({
-          code: c,
-          label: c.toUpperCase(),
-        })),
-        { code: ",", label: "," },
-        ...(isAzerty ? [{ code: ";", label: ";" }] : []),
-        { code: ".", label: "." },
-        { code: "ArrowUp", label: "↑" },
-      ],
-      [
-        { code: "Control", label: "Ctrl", span: 1.5 },
-        { code: "Alt", label: "Alt", span: 1.2 },
-        { code: "Space", label: isAzerty ? "Espace" : "Space", span: 5.5 },
-        { code: "ArrowLeft", label: "←" },
-        { code: "ArrowDown", label: "↓" },
-        { code: "ArrowRight", label: "→" },
-      ],
+    type KeyRole = "alpha" | "mod" | "space" | "arrow";
+    type GridKeySpec = {
+      code: string;
+      label: string;
+      col: number;
+      colSpan: number;
+      row: number;
+      role?: KeyRole;
+      homing?: boolean;
+    };
+
+    const rowOf = (row: number, startCol: number, keys: Array<[string, string, number?, KeyRole?, boolean?]>): GridKeySpec[] => {
+      const out: GridKeySpec[] = [];
+      let c = startCol;
+      for (const [code, label, span = 4, role = "alpha", homing = false] of keys) {
+        out.push({ code, label, col: c, colSpan: span, row, role, homing });
+        c += span;
+      }
+      return out;
+    };
+
+    // Clavier compact 75 % (format 65 % + rangée F groupée par 4) : 16u = 64 quarts d'unité, 6 rangées décalées.
+    const kbdKeys: GridKeySpec[] = [
+      // Rangée 1 (F-row) : Esc (1u) + 0.5u + F1–F4 + 0.25u + F5–F8 + 0.25u + F9–F12 + 0.5u + Suppr (1.5u) = 64
+      { code: "Escape", label: "Esc", col: 1, colSpan: 4, row: 1, role: "mod" },
+      ...rowOf(1, 7, [["F1", "F1", 4, "mod"], ["F2", "F2", 4, "mod"], ["F3", "F3", 4, "mod"], ["F4", "F4", 4, "mod"]]),
+      ...rowOf(1, 24, [["F5", "F5", 4, "alpha"], ["F6", "F6", 4, "alpha"], ["F7", "F7", 4, "alpha"], ["F8", "F8", 4, "alpha"]]),
+      ...rowOf(1, 41, [["F9", "F9", 4, "mod"], ["F10", "F10", 4, "mod"], ["F11", "F11", 4, "mod"], ["F12", "F12", 4, "mod"]]),
+      { code: "Delete", label: isAzerty ? "Suppr" : "Del", col: 59, colSpan: 6, row: 1, role: "mod" },
+      // Rangée 3 (chiffres) : 13 × 1u + ⌫ (2u) + ↖ (1u) = 64
+      ...rowOf(
+        3,
+        1,
+        isAzerty
+          ? [["²", "²"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"], ["5", "5"], ["6", "6"], ["7", "7"], ["8", "8"], ["9", "9"], ["0", "0"], [")", ")"], ["=", "="], ["Backspace", "⌫", 8, "mod"], ["Home", "↖", 4, "mod"]]
+          : [["`", "`"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"], ["5", "5"], ["6", "6"], ["7", "7"], ["8", "8"], ["9", "9"], ["0", "0"], ["-", "-"], ["=", "="], ["Backspace", "⌫", 8, "mod"], ["Home", "Hom", 4, "mod"]],
+      ),
+      // Rangée 4 (AZERTY / QWERTY) : Tab 1.5u + 12 × 1u + * 1.5u + Pg↑ 1u = 64
+      ...rowOf(
+        4,
+        1,
+        isAzerty
+          ? [["Tab", "⇥", 6, "mod"], ["a", "A"], ["z", "Z"], ["e", "E"], ["r", "R"], ["t", "T"], ["y", "Y"], ["u", "U"], ["i", "I"], ["o", "O"], ["p", "P"], ["^", "^"], ["$", "$"], ["*", "*", 6], ["PageUp", "Pg↑", 4, "mod"]]
+          : [["Tab", "⇥", 6, "mod"], ["q", "Q"], ["w", "W"], ["e", "E"], ["r", "R"], ["t", "T"], ["y", "Y"], ["u", "U"], ["i", "I"], ["o", "O"], ["p", "P"], ["[", "["], ["]", "]"], ["\\", "\\", 6], ["PageUp", "Pg↑", 4, "mod"]],
+      ),
+      // Rangée 5 (Home row) : Caps 1.75u + 11 × 1u (repères tactiles F et J) + Entrée 2.25u + Pg↓ 1u = 64
+      ...rowOf(
+        5,
+        1,
+        isAzerty
+          ? [["CapsLock", "⇪", 7, "mod"], ["q", "Q"], ["s", "S"], ["d", "D"], ["f", "F", 4, "alpha", true], ["g", "G"], ["h", "H"], ["j", "J", 4, "alpha", true], ["k", "K"], ["l", "L"], ["m", "M"], ["\u00f9", "\u00d9"], ["Enter", "↵", 9, "mod"], ["PageDown", "Pg↓", 4, "mod"]]
+          : [["CapsLock", "⇪", 7, "mod"], ["a", "A"], ["s", "S"], ["d", "D"], ["f", "F", 4, "alpha", true], ["g", "G"], ["h", "H"], ["j", "J", 4, "alpha", true], ["k", "K"], ["l", "L"], [";", ";"], ["'", "'"], ["Enter", "↵", 9, "mod"], ["PageDown", "Pg↓", 4, "mod"]],
+      ),
+      // Rangée 6 (rangée basse) : Maj 2.25u + 10 × 1u + Maj droit 1.75u + ↑ 1u + Fin 1u = 64
+      ...rowOf(
+        6,
+        1,
+        isAzerty
+          ? [["Shift", "⇧", 9, "mod"], ["w", "W"], ["x", "X"], ["c", "C"], ["v", "V"], ["b", "B"], ["n", "N"], [",", ","], [";", ";"], [":", ":"], ["!", "!"], ["Shift", "Maj", 7, "mod"], ["ArrowUp", "↑", 4, "arrow"], ["End", "Fin", 4, "mod"]]
+          : [["Shift", "⇧", 9, "mod"], ["z", "Z"], ["x", "X"], ["c", "C"], ["v", "V"], ["b", "B"], ["n", "N"], ["m", "M"], [",", ","], [".", "."], ["/", "/"], ["Shift", "Shift", 7, "mod"], ["ArrowUp", "↑", 4, "arrow"], ["End", "End", 4, "mod"]],
+      ),
+      // Rangée 7 (Espace + flèches en T inversé imbriquées façon 65/75 %) = 64
+      ...rowOf(7, 1, [
+        ["Control", "Ctrl", 5, "mod"],
+        ["Meta", "❖", 5, "mod"],
+        ["Alt", "Alt", 5, "mod"],
+        ["Space", isAzerty ? "Espace" : "Space", 25, "space"],
+        ["AltGraph", "Alt", 4, "mod"],
+        ["Fn", "Fn", 4, "mod"],
+        ["Control", "Ctrl", 4, "mod"],
+        ["ArrowLeft", "←", 4, "arrow"],
+        ["ArrowDown", "↓", 4, "arrow"],
+        ["ArrowRight", "→", 4, "arrow"],
+      ]),
     ];
 
     type KeyBindingInfo = {
@@ -816,6 +839,8 @@ export function createConfigScreen(
     const kbd = h("div", "mh-kbd");
     kbd.setAttribute("role", "group");
     kbd.setAttribute("aria-label", t("config.shortcuts.kbdLabel"));
+    const plate = h("div", "mh-kbd-plate");
+    kbd.appendChild(plate);
     const kbdElsByAction = new Map<ShortcutAction, HTMLElement[]>();
     const rowElsByAction = new Map<ShortcutAction, HTMLElement>();
 
@@ -836,39 +861,40 @@ export function createConfigScreen(
       }
     };
 
-    for (const rowSpec of kbdRows) {
-      const rowEl = h("div", "mh-kbd-row");
-      for (const spec of rowSpec) {
-        const info = keyMap.get(spec.code);
-        const cap = h(info?.action ? "button" : "div", "mh-kbd-key");
-        if (cap instanceof HTMLButtonElement) cap.type = "button";
-        cap.dataset.key = spec.code;
-        if (spec.span) cap.style.flexGrow = String(spec.span);
-        const top = h("span", "mh-kbd-cap", spec.label);
-        cap.appendChild(top);
-        if (info) {
-          cap.classList.add(info.kind === "bound" ? "is-bound" : "is-fixed");
-          cap.appendChild(h("span", "mh-kbd-tag", info.shortLabel));
-          cap.title = `${spec.label} — ${info.fullLabel}`;
-          if (info.action) {
-            const action = info.action;
-            cap.dataset.kbdAction = action;
-            kbdElsByAction.set(action, [...(kbdElsByAction.get(action) ?? []), cap]);
-            cap.addEventListener("pointerenter", () => highlightAction(action));
-            cap.addEventListener("focus", () => highlightAction(action));
-            cap.addEventListener("click", () => {
-              const btn = grid.querySelector<HTMLButtonElement>(`[data-action="${action}"][data-index="0"]`);
-              btn?.click();
-            });
-          } else {
-            cap.addEventListener("pointerenter", () => highlightAction(null, `${spec.label} — ${info.fullLabel}`));
-          }
-          cap.addEventListener("pointerleave", () => highlightAction(null));
-          cap.addEventListener("blur", () => highlightAction(null));
+    for (const spec of kbdKeys) {
+      const info = keyMap.get(spec.code);
+      const roleClass = spec.role && spec.role !== "alpha" ? ` is-${spec.role}` : "";
+      const cap = h(info?.action ? "button" : "div", `mh-kbd-key${roleClass}`);
+      if (cap instanceof HTMLButtonElement) cap.type = "button";
+      cap.dataset.key = spec.code;
+      if (spec.homing) cap.dataset.homing = "true";
+      cap.style.gridColumn = `${spec.col} / span ${spec.colSpan}`;
+      cap.style.gridRow = String(spec.row);
+
+      const face = h("span", "mh-kbd-face");
+      face.appendChild(h("span", "mh-kbd-cap", spec.label));
+      if (info) {
+        cap.classList.add(info.kind === "bound" ? "is-bound" : "is-fixed");
+        face.appendChild(h("span", "mh-kbd-tag", info.shortLabel));
+        cap.title = `${spec.label} — ${info.fullLabel}`;
+        if (info.action) {
+          const action = info.action;
+          cap.dataset.kbdAction = action;
+          kbdElsByAction.set(action, [...(kbdElsByAction.get(action) ?? []), cap]);
+          cap.addEventListener("pointerenter", () => highlightAction(action));
+          cap.addEventListener("focus", () => highlightAction(action));
+          cap.addEventListener("click", () => {
+            const btn = grid.querySelector<HTMLButtonElement>(`[data-action="${action}"][data-index="0"]`);
+            btn?.click();
+          });
+        } else {
+          cap.addEventListener("pointerenter", () => highlightAction(null, `${spec.label} — ${info.fullLabel}`));
         }
-        rowEl.appendChild(cap);
+        cap.addEventListener("pointerleave", () => highlightAction(null));
+        cap.addEventListener("blur", () => highlightAction(null));
       }
-      kbd.appendChild(rowEl);
+      cap.appendChild(face);
+      plate.appendChild(cap);
     }
 
     const grid = h("div", "mh-cfg-keygrid");
