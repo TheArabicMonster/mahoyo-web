@@ -1,7 +1,7 @@
 import { WINDOW_SIZE_OPTIONS } from "@/core/display.js";
-import { cloneShortcuts, formatBinding, SHORTCUT_DEFINITIONS, type ShortcutAction } from "@/core/shortcuts.js";
+import { BROWSER_SHORTCUT_DEFINITIONS, cloneShortcuts, formatBinding, type ShortcutAction } from "@/core/shortcuts.js";
 import type { ConfirmOptions, GameLanguage, GameSettings, PlayerCommands, UIView } from "@/ui/types.js";
-import { LANGUAGE_NAMES, t } from "@/ui/i18n.js";
+import { LANGUAGE_NAMES, t, uiLocale } from "@/ui/i18n.js";
 import "./config-screen.css";
 
 /**
@@ -724,11 +724,164 @@ export function createConfigScreen(
   function renderShortcuts(wide: El): void {
     const keys = panel(wide, t("config.shortcuts.section"), "mh-cfg-panel-wide");
     keys.appendChild(h("p", "mh-cfg-hint", t("config.shortcuts.hint")));
-    const grid = h("div", "mh-cfg-keygrid");
-    for (const definition of SHORTCUT_DEFINITIONS) {
-      keyRow(grid, definition.id, t(`shortcut.${definition.id}`), () => renderTab(`[data-action="${definition.id}"]`));
+
+    const isAzerty = uiLocale().toLowerCase().startsWith("fr");
+    type KeySpec = { code: string; label: string; span?: number };
+    const kbdRows: KeySpec[][] = [
+      [
+        { code: "Escape", label: "Esc" },
+        { code: "F1", label: "F1" },
+        { code: "F2", label: "F2" },
+        { code: "F3", label: "F3" },
+        { code: "F4", label: "F4" },
+        { code: "F5", label: "F5" },
+        { code: "F6", label: "F6" },
+        { code: "F7", label: "F7" },
+        { code: "F8", label: "F8" },
+        { code: "F9", label: "F9" },
+        { code: "F10", label: "F10" },
+        { code: "F11", label: "F11" },
+        { code: "F12", label: "F12" },
+        { code: "Delete", label: isAzerty ? "Suppr" : "Del", span: 1.3 },
+      ],
+      [
+        ...(isAzerty ? ["a", "z", "e", "r", "t", "y", "u", "i", "o", "p"] : ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"]).map((c) => ({
+          code: c,
+          label: c.toUpperCase(),
+        })),
+        { code: "Backspace", label: "⌫", span: 1.8 },
+      ],
+      [
+        ...(isAzerty ? ["q", "s", "d", "f", "g", "h", "j", "k", "l", "m"] : ["a", "s", "d", "f", "g", "h", "j", "k", "l", ";"]).map((c) => ({
+          code: c,
+          label: c.toUpperCase(),
+        })),
+        { code: "Enter", label: "↵", span: 1.8 },
+      ],
+      [
+        { code: "Shift", label: isAzerty ? "Maj" : "Shift", span: 1.6 },
+        ...(isAzerty ? ["w", "x", "c", "v", "b", "n"] : ["z", "x", "c", "v", "b", "n", "m"]).map((c) => ({
+          code: c,
+          label: c.toUpperCase(),
+        })),
+        { code: ",", label: "," },
+        ...(isAzerty ? [{ code: ";", label: ";" }] : []),
+        { code: ".", label: "." },
+        { code: "ArrowUp", label: "↑" },
+      ],
+      [
+        { code: "Control", label: "Ctrl", span: 1.5 },
+        { code: "Alt", label: "Alt", span: 1.2 },
+        { code: "Space", label: isAzerty ? "Espace" : "Space", span: 5.5 },
+        { code: "ArrowLeft", label: "←" },
+        { code: "ArrowDown", label: "↓" },
+        { code: "ArrowRight", label: "→" },
+      ],
+    ];
+
+    type KeyBindingInfo = {
+      action?: ShortcutAction;
+      shortLabel: string;
+      fullLabel: string;
+      kind: "bound" | "fixed";
+    };
+    const keyMap = new Map<string, KeyBindingInfo>();
+    // Touches fixes du jeu dans le navigateur (avancer, retour arrière, avance rapide maintenue).
+    keyMap.set("Space", { shortLabel: t("shortcut.short.advance"), fullLabel: t("config.shortcuts.fixed.advance"), kind: "fixed" });
+    keyMap.set("Enter", { shortLabel: t("shortcut.short.advance"), fullLabel: t("config.shortcuts.fixed.advance"), kind: "fixed" });
+    keyMap.set("ArrowLeft", { shortLabel: t("shortcut.short.rollback"), fullLabel: t("config.shortcuts.fixed.rollback"), kind: "fixed" });
+    const fastKey = display.fastForwardKey === "ctrl" ? "Control" : display.fastForwardKey === "shift" ? "Shift" : null;
+    if (fastKey) {
+      keyMap.set(fastKey, { shortLabel: t("shortcut.short.fastForward"), fullLabel: t("config.shortcuts.fixed.fastForward"), kind: "fixed" });
     }
-    keys.appendChild(grid);
+    if (display.fastForwardKey !== "ctrl") {
+      keyMap.set("Control", { shortLabel: t("shortcut.short.fastForward"), fullLabel: t("config.shortcuts.fixed.fastForward"), kind: "fixed" });
+    }
+
+    // Raccourcis configurables effectifs dans le navigateur (prioritaires sur le clavier).
+    type ShortKey = `shortcut.short.${Exclude<ShortcutAction, "quit">}`;
+    for (const def of BROWSER_SHORTCUT_DEFINITIONS) {
+      const actionId = def.id as Exclude<ShortcutAction, "quit">;
+      const shortLabel = t(`shortcut.short.${actionId}` as ShortKey);
+      const fullLabel = t(`shortcut.${def.id}`);
+      for (const binding of shortcuts[def.id] ?? []) {
+        if (!binding) continue;
+        const baseKey = binding.split("+").pop() ?? "";
+        if (!baseKey) continue;
+        keyMap.set(baseKey, { action: def.id, shortLabel, fullLabel, kind: "bound" });
+      }
+    }
+
+    const inspector = h("p", "mh-kbd-inspector", t("config.shortcuts.kbdHint"));
+    const kbd = h("div", "mh-kbd");
+    kbd.setAttribute("role", "group");
+    kbd.setAttribute("aria-label", t("config.shortcuts.kbdLabel"));
+    const kbdElsByAction = new Map<ShortcutAction, HTMLElement[]>();
+    const rowElsByAction = new Map<ShortcutAction, HTMLElement>();
+
+    const highlightAction = (action: ShortcutAction | null, customText?: string): void => {
+      for (const list of kbdElsByAction.values()) {
+        for (const el of list) el.classList.remove("is-highlight");
+      }
+      for (const row of rowElsByAction.values()) row.classList.remove("is-highlight");
+      if (action) {
+        for (const el of kbdElsByAction.get(action) ?? []) el.classList.add("is-highlight");
+        rowElsByAction.get(action)?.classList.add("is-highlight");
+        const bound = (shortcuts[action] ?? []).filter(Boolean).map(formatBinding).join(" / ");
+        inspector.textContent = bound ? `${bound} — ${t(`shortcut.${action}`)}` : t(`shortcut.${action}`);
+      } else if (customText) {
+        inspector.textContent = customText;
+      } else {
+        inspector.textContent = t("config.shortcuts.kbdHint");
+      }
+    };
+
+    for (const rowSpec of kbdRows) {
+      const rowEl = h("div", "mh-kbd-row");
+      for (const spec of rowSpec) {
+        const info = keyMap.get(spec.code);
+        const cap = h(info?.action ? "button" : "div", "mh-kbd-key");
+        if (cap instanceof HTMLButtonElement) cap.type = "button";
+        cap.dataset.key = spec.code;
+        if (spec.span) cap.style.flexGrow = String(spec.span);
+        const top = h("span", "mh-kbd-cap", spec.label);
+        cap.appendChild(top);
+        if (info) {
+          cap.classList.add(info.kind === "bound" ? "is-bound" : "is-fixed");
+          cap.appendChild(h("span", "mh-kbd-tag", info.shortLabel));
+          cap.title = `${spec.label} — ${info.fullLabel}`;
+          if (info.action) {
+            const action = info.action;
+            cap.dataset.kbdAction = action;
+            kbdElsByAction.set(action, [...(kbdElsByAction.get(action) ?? []), cap]);
+            cap.addEventListener("pointerenter", () => highlightAction(action));
+            cap.addEventListener("focus", () => highlightAction(action));
+            cap.addEventListener("click", () => {
+              const btn = grid.querySelector<HTMLButtonElement>(`[data-action="${action}"][data-index="0"]`);
+              btn?.click();
+            });
+          } else {
+            cap.addEventListener("pointerenter", () => highlightAction(null, `${spec.label} — ${info.fullLabel}`));
+          }
+          cap.addEventListener("pointerleave", () => highlightAction(null));
+          cap.addEventListener("blur", () => highlightAction(null));
+        }
+        rowEl.appendChild(cap);
+      }
+      kbd.appendChild(rowEl);
+    }
+
+    const grid = h("div", "mh-cfg-keygrid");
+    for (const definition of BROWSER_SHORTCUT_DEFINITIONS) {
+      keyRow(grid, definition.id, t(`shortcut.${definition.id}`), () => renderTab(`[data-action="${definition.id}"]`));
+      const lastRow = grid.lastElementChild as HTMLElement | null;
+      if (lastRow) {
+        rowElsByAction.set(definition.id, lastRow);
+        lastRow.addEventListener("pointerenter", () => highlightAction(definition.id));
+        lastRow.addEventListener("pointerleave", () => highlightAction(null));
+      }
+    }
+    keys.append(kbd, inspector, grid);
   }
 
   /** Reconstruit le corps pour l'onglet courant ; `refocus` redonne le focus à un contrôle (après une capture). */

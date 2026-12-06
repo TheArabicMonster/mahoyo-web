@@ -157,9 +157,12 @@ describe("createConfigScreen", () => {
       expect(commands.updateSettings).toHaveBeenCalledWith({ skipUnread: true });
     });
 
-    it("l'onglet Raccourcis : 28 touches, capture puis envoi des raccourcis", () => {
+    it("l'onglet Raccourcis : affiche uniquement les raccourcis navigateur, clavier visuel et capture", () => {
       const { q, qa, captures, commands } = setup(base, "shortcuts");
-      expect(qa(".mh-ui-key")).toHaveLength(28);
+      expect(qa(".mh-ui-key")).toHaveLength(26);
+      expect(q('[data-action="quit"]')).toBeNull();
+      expect(q(".mh-kbd")).not.toBeNull();
+      expect(q('.mh-kbd-key.is-bound[data-key="s"]')).not.toBeNull();
       q('[data-action="saveMenu"][data-index="0"]')!.click();
       expect(captures).toHaveLength(1);
       captures[0]!.apply("x");

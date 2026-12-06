@@ -875,7 +875,7 @@ export class DomUIManager implements UIManager {
         void this.commands.save("quick");
         break;
       case "quickLoad":
-        this.commands.openScreen("load");
+        void this.commands.load("quick");
         break;
       case "loadLatest":
         void this.commands.load("auto");
@@ -907,8 +907,7 @@ export class DomUIManager implements UIManager {
         });
         break;
       case "quit":
-        window.close();
-        if (!window.closed) this.toast(t("toast.closeRefused"));
+        // Sans effet dans un navigateur (fermer l'onglet est bloqué par le navigateur).
         break;
     }
   }

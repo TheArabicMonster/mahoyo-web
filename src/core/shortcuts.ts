@@ -35,7 +35,7 @@ export const SHORTCUT_DEFINITIONS: readonly ShortcutDefinition[] = [
   { id: "saveMenu", label: "Ouvrir le menu de sauvegarde", defaults: ["s", "F2"] },
   { id: "loadMenu", label: "Ouvrir le menu de chargement", defaults: ["l", "F3"] },
   { id: "quickSave", label: "Sauvegarde rapide", defaults: ["F11"] },
-  { id: "quickLoad", label: "Ouvrir le menu de chargement rapide", defaults: ["o", "F9"] },
+  { id: "quickLoad", label: "Chargement rapide", defaults: ["o", "F9"] },
   { id: "loadLatest", label: "Charger la sauvegarde la plus récente", defaults: ["F12"] },
   { id: "hideText", label: "Masquer le texte", defaults: ["Delete", "Backspace"] },
   { id: "fullscreen", label: "Mode fenêtré / plein écran", defaults: ["F4"] },
@@ -47,6 +47,11 @@ export const SHORTCUT_DEFINITIONS: readonly ShortcutDefinition[] = [
   { id: "returnTitle", label: "Retour à l'écran titre", defaults: ["p"] },
   { id: "quit", label: "Quitter le jeu", defaults: ["Alt+F4"] },
 ] as const;
+
+/** Raccourcis effectivement utilisables dans un navigateur (exclut « Quitter le jeu » / Alt+F4). */
+export const BROWSER_SHORTCUT_DEFINITIONS: readonly ShortcutDefinition[] = SHORTCUT_DEFINITIONS.filter(
+  (d) => d.id !== "quit",
+);
 
 export function defaultShortcuts(): ShortcutBindings {
   return Object.fromEntries(

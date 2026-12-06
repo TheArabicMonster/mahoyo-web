@@ -239,7 +239,7 @@ describe("DomUIManager", () => {
       key("Escape");
       expect(cmd.closeScreen).toHaveBeenCalled();
     });
-    it("F4 plein écran, F avance, S sauvegarde (#177)", () => {
+    it("F4 plein écran, F avance, S sauvegarde, O charge rapide, Alt+F4 ignoré (#177)", () => {
       key("F4");
       expect(cmd.toggleFullscreen).toHaveBeenCalled();
       key("f");
@@ -247,6 +247,10 @@ describe("DomUIManager", () => {
       ui.setStatus(status());
       key("s");
       expect(cmd.openScreen).toHaveBeenCalledWith("save");
+      key("o");
+      expect(cmd.load).toHaveBeenCalledWith("quick");
+      key("F4", { altKey: true });
+      expect(q("#ui-toast")?.textContent).toBe("");
     });
     it("hors jeu, clic/espace n'avancent pas", () => {
       ui.show({ screen: "pause" });
@@ -387,7 +391,9 @@ describe("DomUIManager", () => {
       (q('[data-tab="message"]') as HTMLButtonElement).click();
       expect(root.textContent).toContain("Vitesse des scènes non lues");
       (q('[data-tab="shortcuts"]') as HTMLButtonElement).click();
-      expect(qa(".mh-ui-key")).toHaveLength(28);
+      expect(qa(".mh-ui-key")).toHaveLength(26);
+      expect(q('[data-action="quit"]')).toBeNull();
+      expect(q(".mh-kbd")).not.toBeNull();
       (q('[data-tab="sound"]') as HTMLButtonElement).click();
       expect(root.textContent).toContain("Volume des musiques");
     });
