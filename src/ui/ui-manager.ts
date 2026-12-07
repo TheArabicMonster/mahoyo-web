@@ -765,6 +765,12 @@ export class DomUIManager implements UIManager {
         e.preventDefault();
         return;
       }
+      // Si la portée est restreinte aux textes lus, informer le joueur au lieu d'ignorer en silence.
+      if (!enterNeedsRepeat && !e.repeat && screen === "game" && this.choiceCount === 0 && !this.fastForwardAllowed()) {
+        this.toast(t("toast.skipStoppedUnread"));
+        e.preventDefault();
+        return;
+      }
       // Si Entrée simple vient de terminer la frappe du texte, ne pas enchaîner sur advance()
       // dans le même événement clavier (sinon double-action / transition prématurée).
       if (hurried) return;
@@ -805,15 +811,15 @@ export class DomUIManager implements UIManager {
     }
   }
 
-  /** Portée d'avance rapide : tout, ou seulement les pages déjà lues (#382). */
+  /** Portée d'avance rapide : tout, skipUnread actif, ou seulement les pages déjà lues (#382). */
   private fastForwardAllowed(): boolean {
     const scope = this.status.fastForwardScope ?? "all";
-    return scope === "all" || (this.status.pageRead ?? true);
+    return scope === "all" || this.status.skipUnread === true || (this.status.pageRead ?? true);
   }
 
   /** Démarre le skip maintenu pour la touche configurée (Maj/Ctrl/Entrée). */
   private startFastKeyHold(key: string): void {
-    if (this.fastKeyHeld === key) return;
+    if (this.fastKeyHeld === key && this.status.mode === "skip") return;
     this.releaseFastKey(false);
     this.fastKeyHeld = key;
     this.modeBeforeFast = this.status.mode;

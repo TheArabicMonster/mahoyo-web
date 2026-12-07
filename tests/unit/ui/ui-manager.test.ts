@@ -163,13 +163,20 @@ describe("DomUIManager", () => {
       expect(cmd.setMode).toHaveBeenLastCalledWith("normal");
     });
 
-    it("portée « lus » : pas de skip si la page n'est pas lue ; skip si lue/tout (#382)", () => {
+    it("portée « lus » : pas de skip si la page n'est pas lue (avec toast) ; skip si lue, skipUnread ou tout (#382)", () => {
       cmd.hurryText.mockReturnValue(false);
       ui.setStatus(status({ fastForwardScope: "read", pageRead: false }));
       key("Shift");
       expect(cmd.setMode).not.toHaveBeenCalled();
+      expect(q("#ui-toast")!.textContent).toContain("Texte non lu");
       key("Shift", { repeat: true });
       expect(cmd.setMode).not.toHaveBeenCalled();
+
+      ui.setStatus(status({ fastForwardScope: "read", skipUnread: true, pageRead: false }));
+      key("Shift");
+      expect(cmd.setMode).toHaveBeenLastCalledWith("skip");
+      ui.setStatus(status({ mode: "skip", fastForwardScope: "read", skipUnread: true, pageRead: false }));
+      document.dispatchEvent(new KeyboardEvent("keyup", { key: "Shift" }));
 
       ui.setStatus(status({ fastForwardScope: "read", pageRead: true }));
       key("Shift");

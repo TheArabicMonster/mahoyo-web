@@ -531,7 +531,7 @@ export class Player implements PlayerCommands {
   /** Touche d'avance rapide : termine la frappe en cours. Retourne true si consommée. */
   hurryText(): boolean {
     if (this.state === "title" || this.state === "loading" || this.overlays.length > 0) return false;
-    if (this.settings.display.fastForwardScope === "read" && !this.pageRead) return false;
+    if (this.settings.display.fastForwardScope === "read" && !this.settings.skipUnread && !this.pageRead) return false;
     if (!this.applying) return false;
     if (this.stage.hurryText) this.stage.hurryText();
     else this.stage.hurry();
@@ -1059,7 +1059,7 @@ export class Player implements PlayerCommands {
         if (accepted) this.setMode("skip");
         else this.autoSkipDeclined = true;
       }
-      this.stopWasRead = read || this.settings.skipUnread;
+      this.stopWasRead = read || this.settings.skipUnread || display.fastForwardScope === "all";
       const instant = this.mode === "skip" && this.stopWasRead;
       const instantPage = read ? display.instantReadPage : display.instantUnreadPage;
       const textSpeed = instantPage ? 0 : read ? display.textSpeedRead : display.textSpeedUnread;
@@ -1721,6 +1721,7 @@ export class Player implements PlayerCommands {
       autoHideCursor: this.settings.display.autoHideCursor,
       fastForwardKey: this.settings.display.fastForwardKey,
       fastForwardScope: this.settings.display.fastForwardScope,
+      skipUnread: this.settings.skipUnread,
       pageRead: this.pageRead,
       shortcuts: this.settings.shortcuts,
     });

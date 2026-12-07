@@ -46,6 +46,8 @@ export type PlayerStatus = {
   fastForwardKey: "enter" | "shift" | "ctrl";
   /** Portée de l'avance rapide (#382) : `all` ou pages déjà lues (`read`). */
   fastForwardScope?: "all" | "read";
+  /** Le skip passe aussi le texte non lu (`GameSettings.skipUnread`). */
+  skipUnread?: boolean;
   /** La page courante a-t-elle déjà été lue ? (portée `read`, #382) */
   pageRead?: boolean;
   /** Raccourcis actifs, poussés avec le statut pour être disponibles en jeu. */
