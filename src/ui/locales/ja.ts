@@ -178,6 +178,7 @@ export const ja: Readonly<Record<keyof typeof fr, string>> = {
   "flowchart.replay": "ここから読み直す",
   "flowchart.replay.confirm": "シーン {id} を最初から読み直しますか？ 現在のゲームを終了し、初期状態から再開します。",
   "flowchart.replay.note": "初期状態から再開します。進行状況は保持されます。",
+  "flowchart.revealAll": "すべて表示",
 
   // ── 再生表示 ──
   "status.auto": "オート",

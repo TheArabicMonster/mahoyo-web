@@ -957,6 +957,9 @@ export class Player implements PlayerCommands {
     this.applySettings();
     this.pushStatus();
     void this.deps.settingsStore.saveSettings(this.settings).catch(() => {});
+    if (patch.flowchartRevealAll !== undefined && this.overlays[this.overlays.length - 1] === "flowchart") {
+      void this.showOverlay("flowchart");
+    }
     if (patch.language && this.settings.language !== previousLanguage && this.state !== "title") {
       this.ui.toast(t("toast.languageNextChapter"));
     }

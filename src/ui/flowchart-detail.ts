@@ -1,9 +1,9 @@
 /**
  * Volet de détails d'un nœud du flowchart et « Relire depuis ici » (FLOW-06, #202).
  *
- * Règle d'anti-spoiler (décision 5) : seuls les nœuds **visités** (ouverts, terminés ou en cours) ont un volet.
- * Une silhouette et un nœud simplement révélé par « tout révéler » n'ouvrent rien et ne sont pas relisables :
- * `describeNode` renvoie `null`, c'est l'unique point de contrôle.
+ * Règle d'anti-spoiler : tant que l'anti-spoiler est actif (`hidden`), aucune silhouette n'ouvre de volet
+ * et ne peut être relue (`describeNode` renvoie `null`). Quand « tout révéler » est activé, les scènes
+ * révélées (`unvisited`) deviennent également ouvrables et lisibles.
  */
 import type { GraphNode, StoryGraph } from "@/core/flow-graph.js";
 import type { FlowNodeState } from "@/ui/flowchart-view.js";
@@ -15,7 +15,7 @@ export type NodeDetails = {
   file: string;
   arc?: string;
   chapter?: string;
-  state: Extract<FlowNodeState, "visited" | "finished" | "current">;
+  state: Exclude<FlowNodeState, "hidden">;
   kind: GraphNode["kind"];
   /** URL de vignette résolue (manifeste utilisateur) ; absente sinon. */
   thumbUrl?: string | null;
@@ -54,7 +54,7 @@ export function describeNode(
   chapters: readonly { id: string; label: string }[],
   thumbnail?: (key: string) => string | null,
 ): NodeDetails | null {
-  if (state !== "visited" && state !== "finished" && state !== "current") return null;
+  if (!state || state === "hidden") return null;
   const node = graph.nodes.find((n) => n.id === id);
   if (!node) return null;
   const reachable = reachableFrom(graph, id);
@@ -96,6 +96,7 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: s
 }
 
 const STATE_KEY = {
+  unvisited: "flowchart.legend.unvisited",
   visited: "flowchart.legend.visited",
   finished: "flowchart.legend.finished",
   current: "flowchart.legend.current",

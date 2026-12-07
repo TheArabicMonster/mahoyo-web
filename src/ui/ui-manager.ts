@@ -658,6 +658,9 @@ export class DomUIManager implements UIManager {
         replay: (node) => {
           if (this.inputEnabled) this.commands?.startScript(node.file);
         },
+        onToggleRevealAll: (revealAll) => {
+          if (this.inputEnabled) this.commands?.updateSettings({ flowchartRevealAll: revealAll });
+        },
       },
       () => {
         if (this.inputEnabled) this.commands?.closeScreen();

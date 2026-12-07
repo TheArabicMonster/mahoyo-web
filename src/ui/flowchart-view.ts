@@ -70,6 +70,8 @@ export type FlowchartData = {
   confirm?: ReplayDeps["confirm"];
   /** « Relire depuis ici » : lance le script (`PlayerCommands.startScript`). Absent : pas de bouton de relecture. */
   replay?: ReplayDeps["replay"];
+  /** Bascule de l'option `flowchartRevealAll` directement depuis l'écran Flowchart. */
+  onToggleRevealAll?: (revealAll: boolean) => void;
 };
 
 // ---------------------------------------------------------------------------
@@ -100,6 +102,11 @@ export function computeNodeStates(
 /** Vrai si le nœud a été ouvert (visité, terminé ou en cours). */
 export function isDiscovered(state: FlowNodeState | undefined): boolean {
   return state === "visited" || state === "finished" || state === "current";
+}
+
+/** Vrai si le nœud peut ouvrir le volet de détails et être lu (découvert, ou révélé via `revealAll`). */
+export function isInteractive(state: FlowNodeState | undefined): boolean {
+  return state !== undefined && state !== "hidden";
 }
 
 /**
@@ -406,10 +413,10 @@ function renderNode(index: number, graphNode: GraphNode, box: FlowNodeLayout, st
   el.appendChild(shape);
 
   const reached = graphNode.kind === "end" && ctx.endings.has(graphNode.id);
-  // Tous les nœuds sont des boutons pour l'arbre d'accessibilité ; seuls les nœuds ouverts agissent.
+  // Tous les nœuds sont des boutons pour l'arbre d'accessibilité ; les silhouettes masquées restent inactives.
   el.setAttribute("role", "button");
   el.setAttribute("aria-label", nodeLabel(graphNode, state, ctx.choiceCounts.get(graphNode.id) ?? 0, reached));
-  if (!isDiscovered(state)) el.setAttribute("aria-disabled", "true");
+  if (!isInteractive(state)) el.setAttribute("aria-disabled", "true");
 
   if (state === "hidden") {
     // Silhouette : aucun identifiant ni information du jeu, y compris pour les lecteurs d'écran :
@@ -419,8 +426,7 @@ function renderNode(index: number, graphNode: GraphNode, box: FlowNodeLayout, st
 
   el.dataset.id = graphNode.id;
   el.dataset.kind = graphNode.kind;
-  // Seuls les nœuds ouverts répondent au clic (volet de détails) ; un nœud révélé non visité reste inerte.
-  if (isDiscovered(state)) el.dataset.interactive = "true";
+  if (isInteractive(state)) el.dataset.interactive = "true";
   if (graphNode.kind === "end") el.dataset.ending = reached ? "reached" : "pending";
   if (box.hub) el.dataset.hub = "true";
   if (state === "current") el.setAttribute("aria-current", "location");
@@ -969,6 +975,17 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
   const deco = h("span", "mh-flow-title-deco", t(decoKeyOf("flowchart.title")));
   deco.setAttribute("aria-hidden", "true");
   head.append(title, deco);
+  if (data.onToggleRevealAll) {
+    const toggle = h("label", "mh-flow-reveal");
+    toggle.title = t("config.flowchart.revealAll");
+    const input = h("input", "mh-flow-switch");
+    input.type = "checkbox";
+    input.name = "flowchartRevealAll";
+    input.checked = data.revealAll;
+    input.addEventListener("change", () => data.onToggleRevealAll?.(input.checked));
+    toggle.append(h("span", "mh-flow-reveal-label", t("flowchart.revealAll")), input);
+    head.appendChild(toggle);
+  }
 
   const back = h("button", "mh-flow-back", t("common.back"));
   back.type = "button";
@@ -1063,8 +1080,8 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
   const graphNodeById = new Map(graph.nodes.map((n) => [n.id, n]));
   bridges.forEach((bridge, bridgeIdx) => {
     const hubState = states.get(bridge.hubId) ?? "hidden";
-    const discovered = isDiscovered(hubState);
-    const pill = h(discovered ? "button" : "span", "mh-flow-hub-pill");
+    const interactive = isInteractive(hubState);
+    const pill = h(interactive ? "button" : "span", "mh-flow-hub-pill");
     if (pill instanceof HTMLButtonElement) {
       pill.type = "button";
       pill.dataset.hubTarget = bridge.hubId;
@@ -1236,10 +1253,14 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
   showZoom(viewport.getScale());
   zoomValue.addEventListener("click", () => viewport.setScale(1));
 
+  let openDetailRef: (target: HTMLElement, nodeId: string) => void = () => {};
   const chapterNavEl =
     layout.groups.length > 0
       ? renderChapterNav(layout, states, data, (group) => {
           viewport.centerOn({ x: group.x, y: group.y, width: group.width, height: Math.min(group.height, 260) }, true);
+          const firstId = group.nodeIds.find((id) => isInteractive(states.get(id)));
+          const firstEl = firstId ? nodeEls.get(firstId) : undefined;
+          if (firstId && firstEl) openDetailRef(firstEl, firstId);
         })
       : null;
   if (chapterNavEl) aside.append(countersEl, chapterNavEl, legendEl);
@@ -1280,6 +1301,7 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
     map.appendChild(detail);
     detail.focus({ preventScroll: true });
   };
+  openDetailRef = openDetail;
   scroller.addEventListener("click", (ev) => {
     const pill = ev.target instanceof Element ? ev.target.closest<HTMLElement>(".mh-flow-hub-pill[data-hub-target]") : null;
     if (pill?.dataset.hubTarget) {
@@ -1344,7 +1366,7 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
         return;
       }
       if (ev.key === "Enter" || ev.key === " ") {
-        if (!isDiscovered(states.get(id))) return; // non ouvrable (`aria-disabled`) : aucune action
+        if (!isInteractive(states.get(id))) return; // non ouvrable (`aria-disabled`) : aucune action
         ev.preventDefault();
         ev.stopPropagation();
         openDetail(el, id);
@@ -1357,13 +1379,13 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
     chapters: a11yChapters,
     nodeIndex,
     labelOf: (id) => nodeEls.get(id)?.getAttribute("aria-label") ?? "",
-    activatable: (id) => isDiscovered(states.get(id)),
+    activatable: (id) => isInteractive(states.get(id)),
     onActivate: (index) => {
       const node = graph.nodes[index];
       if (!node) return;
       focusNode(node.id);
       const el = nodeEls.get(node.id);
-      if (el && isDiscovered(states.get(node.id))) openDetail(el, node.id);
+      if (el && isInteractive(states.get(node.id))) openDetail(el, node.id);
     },
   });
 

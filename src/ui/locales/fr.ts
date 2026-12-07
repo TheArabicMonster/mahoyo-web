@@ -185,6 +185,7 @@ export const fr = {
   "flowchart.replay": "Relire depuis ici",
   "flowchart.replay.confirm": "Relire la scène {id} depuis son début\u00a0? La partie en cours sera quittée et la lecture repartira d'un état initial vide.",
   "flowchart.replay.note": "Repart d'un état initial vide\u00a0; votre progression est conservée.",
+  "flowchart.revealAll": "Tout révéler",
 
   // ── Indicateurs de lecture ──
   "status.auto": "AUTO",

@@ -178,6 +178,7 @@ export const en: Readonly<Record<keyof typeof fr, string>> = {
   "flowchart.replay": "Replay from here",
   "flowchart.replay.confirm": "Replay scene {id} from its start? The current game will be left and playback will restart from an empty initial state.",
   "flowchart.replay.note": "Restarts from an empty initial state; your progress is kept.",
+  "flowchart.revealAll": "Reveal all",
 
   // ── Playback indicators ──
   "status.auto": "AUTO",

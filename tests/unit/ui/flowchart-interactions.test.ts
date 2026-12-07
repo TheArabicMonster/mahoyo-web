@@ -75,11 +75,11 @@ afterEach(() => {
 
 describe("describeNode", () => {
   const layout = layoutOf(graph);
-  it("ne décrit que les nœuds ouverts (visité, terminé, courant)", () => {
-    for (const state of ["hidden", "unvisited", undefined] as const) {
+  it("ne décrit pas les silhouettes masquées ; décrit les nœuds ouverts et ceux révélés (unvisited)", () => {
+    for (const state of ["hidden", undefined] as const) {
       expect(describeNode(graph, "left", state, story(), layout.endings, chapters)).toBeNull();
     }
-    for (const state of ["visited", "finished", "current"] as const) {
+    for (const state of ["unvisited", "visited", "finished", "current"] as const) {
       expect(describeNode(graph, "left", state, story(), layout.endings, chapters)?.state).toBe(state);
     }
     expect(describeNode(graph, "inconnu", "visited", story(), layout.endings, chapters)).toBeNull();
@@ -173,20 +173,30 @@ describe("clic sur un nœud et volet de détails", () => {
     }
   });
 
-  it("« tout révéler » : un nœud non visité reste inerte (ni volet ni relecture), un nœud visité s'ouvre", () => {
+  it("« tout révéler » : un nœud non visité devient cliquable et relisable, et la bascule dans l'en-tête rappelle onToggleRevealAll", async () => {
     const replay = vi.fn();
-    const r = render({ revealAll: true, replay, confirm: vi.fn(async () => true) });
+    const onToggleRevealAll = vi.fn();
+    const r = render({ revealAll: true, replay, confirm: vi.fn(async () => true), onToggleRevealAll });
+    const toggle = r.querySelector<HTMLInputElement>('input[name="flowchartRevealAll"]')!;
+    expect(toggle).not.toBeNull();
+    expect(toggle.checked).toBe(true);
+    toggle.click();
+    expect(onToggleRevealAll).toHaveBeenCalledWith(false);
+
     const unvisited = node(r, "right");
     expect(unvisited.dataset.state).toBe("unvisited");
-    expect(unvisited.hasAttribute("data-interactive")).toBe(false);
+    expect(unvisited.dataset.interactive).toBe("true");
     unvisited.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    expect(panel(r)).toBeNull();
-    expect(r.querySelector(".mh-flow-replay")).toBeNull();
-    expect(replay).not.toHaveBeenCalled();
-
-    node(r, "left").dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(panel(r)).not.toBeNull();
-    expect(node(r, "left").dataset.interactive).toBe("true");
+    r.querySelector<HTMLButtonElement>(".mh-flow-replay")!.click();
+    await flush();
+    expect(replay).toHaveBeenCalledWith({ id: "right", file: "right.ks" });
+
+    // Cliquer un chapitre dans la barre latérale ouvre aussi le volet de sa première scène.
+    const chapterTwo = r.querySelector<HTMLButtonElement>('.mh-flow-chapter-btn[data-g="1"]')!;
+    expect(chapterTwo.disabled).toBe(false);
+    chapterTwo.click();
+    expect(panel(r)?.dataset.node).toBe("mid");
   });
 });
 
