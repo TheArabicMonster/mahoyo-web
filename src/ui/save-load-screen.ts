@@ -45,7 +45,7 @@ export const RELOAD_AFTER_IMPORT_MS = 2200;
 
 export interface SaveLoadDeps {
   mode: SaveLoadMode;
-  commands: Pick<PlayerCommands, "save" | "load" | "deleteSave" | "updateSave" | "closeScreen">;
+  commands: Pick<PlayerCommands, "save" | "load" | "deleteSave" | "updateSave" | "closeScreen" | "prefetchTarget">;
   confirm(message: string, options?: ConfirmOptions): Promise<boolean>;
   toast(message: string): void;
   transfer?: SaveTransferActions;

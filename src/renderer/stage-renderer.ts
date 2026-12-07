@@ -831,7 +831,7 @@ export class DomStageRenderer implements StageRenderer {
    */
   async prepare(
     url: string,
-    opts: { decode?: boolean; fetchPriority?: "high" | "low" | "auto"; signal?: AbortSignal; pin?: boolean } = {},
+    opts: { decode?: boolean; fetchPriority?: "high" | "low"; signal?: AbortSignal; pin?: boolean } = {},
   ): Promise<void> {
     if (!url || opts.signal?.aborted) return;
     if (opts.pin) this.decodedImages.pin(url);

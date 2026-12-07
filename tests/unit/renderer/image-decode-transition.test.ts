@@ -70,11 +70,11 @@ describe("DomStageRenderer — décodage avant transition (#362)", () => {
       kind: "scene",
       scene: {
         bg: "bg04",
-        sprites: [{ id: "aoko", storage: "aoko01", left: 0, top: 0, opacity: 255, index: 1000 }],
+        sprites: [{ id: "aoko", storage: "aoko01", x: 512, y: 288, opacity: 1, z: 1000 }],
         effect: null,
       },
       transition: { method: "crossfade", time: 400 },
-    } as RenderEvent;
+    };
 
     const pending = renderer.apply([withSprite], { instant: false, signal });
     await Promise.resolve();

@@ -258,7 +258,7 @@ export interface StageRenderer {
    */
   prepare?(
     url: string,
-    opts?: { decode?: boolean; fetchPriority?: "high" | "low" | "auto"; signal?: AbortSignal; pin?: boolean },
+    opts?: { decode?: boolean; fetchPriority?: "high" | "low"; signal?: AbortSignal; pin?: boolean },
   ): Promise<void>;
 
   /** Épingle les URLs P0 du lookahead dans le cache décodé pour éviter leur éviction prématurée. */
