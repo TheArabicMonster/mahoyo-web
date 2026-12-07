@@ -228,4 +228,36 @@ describe("sonde active (?perf=1)", () => {
   it("le seuil des blocages vaut 50 ms (plan §1)", () => {
     expect(LONG_FRAME_MS).toBe(50);
   });
+
+  it("calcule lookaheadHitRate, scriptSwitch et audioStartDelay", () => {
+    const c = clock(2000);
+    const probe = createPerfProbe({ search: "?perf=1", now: c.now, nextFrame: (fn) => fn() });
+
+    probe.markPreloaded("bg/a.webp");
+    probe.markRequest("bg/a.webp");
+    probe.markRequest("bg/b.webp");
+    expect(globals()!.summary().lookaheadHitRate).toBe(50);
+
+    probe.markScriptSwitch("1-2.ks", "chain", 4.5, true);
+    probe.markScriptSwitch("1-3.ks", "start", 32, false);
+    expect(globals()!.summary().scriptSwitch).toMatchObject({
+      count: 2,
+      cached: 1,
+      p50: 4.5,
+      p95: 32,
+      max: 32,
+      last: { file: "1-3.ks", kind: "start", duration: 32, cached: false },
+    });
+
+    probe.markAudio("bgm", "request", { url: "/assets/bgm/theme.ogg" });
+    c.advance(28);
+    probe.markAudio("bgm", "played", { url: "http://localhost:3000/assets/bgm/theme.ogg" });
+    probe.markAudio("se", "request", { url: "/assets/se/click.ogg" });
+    c.advance(6);
+    probe.markAudio("se", "played", { url: "/assets/se/click.ogg" });
+    expect(globals()!.summary().audioStartDelay).toEqual({
+      bgm: { count: 1, p50: 28, p95: 28, max: 28 },
+      se: { count: 1, p50: 6, p95: 6, max: 6 },
+    });
+  });
 });

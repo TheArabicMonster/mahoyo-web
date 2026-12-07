@@ -70,11 +70,22 @@ export type PerfAudioKind = "bgm" | "se";
 export type PerfAudioPhase = "request" | "fetched" | "played" | "rejected";
 export type PerfAudioCounters = { request: number; fetched: number; played: number; rejected: number };
 export type PerfAudioSummary = { bgm: PerfAudioCounters; se: PerfAudioCounters };
+export type PerfScriptSwitchKind = "chain" | "start" | "load" | "restore";
+export type PerfScriptSwitch = {
+  file: string;
+  kind: PerfScriptSwitchKind;
+  duration: number;
+  cached: boolean;
+  at: number;
+};
+export type PerfLatencyStats = { count: number; p50: number | null; p95: number | null; max: number | null };
 
 export type PerfSummary = {
   enabled: boolean;
   images: number;
   sceneReady: { count: number; p50: number | null; p95: number | null; max: number | null };
+  /** Taux d'images servies par le lookahead (%, 0..100), null si aucune image suivie. */
+  lookaheadHitRate: number | null;
   kinds: Record<string, number>;
   longFrames: number;
   events: number;
@@ -93,8 +104,19 @@ export type PerfSummary = {
     max: number | null;
     last: PerfTransitionWait | null;
   };
+  /** Changements de script (chain / start / load / restore) : latence et cache hit. */
+  scriptSwitch: {
+    count: number;
+    cached: number;
+    p50: number | null;
+    p95: number | null;
+    max: number | null;
+    last: PerfScriptSwitch | null;
+  };
   /** Demandes/lectures audio (BGM/SE) — PERF-V2-01 / #385. */
   audio: PerfAudioSummary;
+  /** Délai de démarrage audio (request → played, ms) par catégorie. */
+  audioStartDelay: { bgm: PerfLatencyStats; se: PerfLatencyStats };
 };
 
 /** Contenu public exposé sur `window.__mhPerf` (lu par Playwright). */
@@ -107,6 +129,7 @@ export type PerfGlobal = {
   memory: { bytes: number | null; supported: boolean } | null;
   readonly boot: Partial<Record<PerfBootName, number>>;
   readonly transitionWaits: readonly PerfTransitionWait[];
+  readonly scriptSwitches: readonly PerfScriptSwitch[];
   readonly audio: PerfAudioSummary;
   summary(): PerfSummary;
 };
@@ -165,8 +188,10 @@ export interface PerfProbe {
   markBoot(name: PerfBootName): void;
   /** Attente de décodage avant transition (#362) : durée + issue (prête/attente/délai dépassé). */
   markTransitionWait(durationMs: number, outcome: PerfTransitionWaitOutcome): void;
+  /** Changement de script (`chain` / `start` / `load` / `restore`) : durée totale et hit cache. */
+  markScriptSwitch(file: string, kind: PerfScriptSwitchKind, durationMs: number, cached: boolean): void;
   /** Marqueur `mh:audio:*` : demande/arrivée/lecture/rejet d'un BGM ou SE. */
-  markAudio(kind: PerfAudioKind, phase: PerfAudioPhase, detail?: { url?: string }): void;
+  markAudio(kind: PerfAudioKind, phase: PerfAudioPhase, detail?: { url?: string; durationMs?: number }): void;
   /** Résumé calculé (même objet que `window.__mhPerf.summary()`). */
   summary(): PerfSummary;
 }
@@ -184,14 +209,18 @@ const NOOP: PerfProbe = Object.freeze({
   setImageCacheStats: () => {},
   markBoot: () => {},
   markTransitionWait: () => {},
+  markScriptSwitch: () => {},
   markAudio: () => {},
   summary: () => EMPTY_SUMMARY,
 });
+
+const EMPTY_LATENCY: PerfLatencyStats = { count: 0, p50: null, p95: null, max: null };
 
 const EMPTY_SUMMARY: PerfSummary = {
   enabled: false,
   images: 0,
   sceneReady: { count: 0, p50: null, p95: null, max: null },
+  lookaheadHitRate: null,
   kinds: {},
   longFrames: 0,
   events: 0,
@@ -199,10 +228,12 @@ const EMPTY_SUMMARY: PerfSummary = {
   imageCache: null,
   boot: {},
   transitionWait: { count: 0, ready: 0, waiting: 0, timeout: 0, p50: null, max: null, last: null },
+  scriptSwitch: { count: 0, cached: 0, p50: null, p95: null, max: null, last: null },
   audio: {
     bgm: { request: 0, fetched: 0, played: 0, rejected: 0 },
     se: { request: 0, fetched: 0, played: 0, rejected: 0 },
   },
+  audioStartDelay: { bgm: { ...EMPTY_LATENCY }, se: { ...EMPTY_LATENCY } },
 };
 
 const NOOP_PROBE = NOOP;
@@ -344,6 +375,24 @@ export function summarizeTransitionWaits(waits: readonly PerfTransitionWait[]): 
   };
 }
 
+function summarizeLatency(values: readonly number[]): PerfLatencyStats {
+  return {
+    count: values.length,
+    p50: percentile(values, 50),
+    p95: percentile(values, 95),
+    max: values.length ? Math.round(Math.max(...values) * 100) / 100 : null,
+  };
+}
+
+function normalizeAudioKey(url: string | undefined): string {
+  if (!url) return "";
+  try {
+    return new URL(url, typeof location !== "undefined" ? location.href : "http://localhost").pathname;
+  } catch {
+    return url;
+  }
+}
+
 /**
  * Crée la sonde. Retourne le no-op partagé si `?perf=1` est absent.
  * Aucun observer n'est installé dans ce cas (exigence #360).
@@ -373,10 +422,13 @@ export function createPerfProbe(env: PerfProbeEnv = {}): PerfProbe {
   let imageCacheStats: (() => PerfImageCacheStats | null) | null = null;
   const boot: Partial<Record<PerfBootName, number>> = {};
   const transitionWaits: PerfTransitionWait[] = [];
+  const scriptSwitches: PerfScriptSwitch[] = [];
   const audio: PerfAudioSummary = {
     bgm: { request: 0, fetched: 0, played: 0, rejected: 0 },
     se: { request: 0, fetched: 0, played: 0, rejected: 0 },
   };
+  const audioRequestAt = new Map<string, number>();
+  const audioStartDelays: { bgm: number[]; se: number[] } = { bgm: [], se: [] };
 
   const mark = (name: string, url: string): number => {
     const time = now();
@@ -431,12 +483,19 @@ export function createPerfProbe(env: PerfProbeEnv = {}): PerfProbe {
   const summary = (): PerfSummary => {
     const ready = images.map((r) => r.sceneReady).filter((v): v is number => typeof v === "number");
     const kinds: Record<string, number> = {};
-    for (const record of images) if (record.kind) kinds[record.kind] = (kinds[record.kind] ?? 0) + 1;
+    let preloadedCount = 0;
+    for (const record of images) {
+      if (record.kind) kinds[record.kind] = (kinds[record.kind] ?? 0) + 1;
+      if (record.preloaded) preloadedCount += 1;
+    }
+    const lookaheadHitRate = images.length > 0 ? Math.round((preloadedCount / images.length) * 10000) / 100 : null;
     const inp = events.reduce((max, e) => Math.max(max, e.duration), 0);
+    const switchDurations = scriptSwitches.map((s) => s.duration);
     return {
       enabled: true,
       images: images.length,
       sceneReady: { count: ready.length, p50: percentile(ready, 50), p95: percentile(ready, 95), max: ready.length ? Math.round(Math.max(...ready) * 100) / 100 : null },
+      lookaheadHitRate,
       kinds,
       longFrames: longFrames.length,
       events: events.length,
@@ -444,7 +503,19 @@ export function createPerfProbe(env: PerfProbeEnv = {}): PerfProbe {
       imageCache: imageCacheStats ? imageCacheStats() : null,
       boot: { ...boot },
       transitionWait: summarizeTransitionWaits(transitionWaits),
+      scriptSwitch: {
+        count: scriptSwitches.length,
+        cached: scriptSwitches.filter((s) => s.cached).length,
+        p50: percentile(switchDurations, 50),
+        p95: percentile(switchDurations, 95),
+        max: switchDurations.length ? Math.round(Math.max(...switchDurations) * 100) / 100 : null,
+        last: scriptSwitches[scriptSwitches.length - 1] ?? null,
+      },
       audio: { bgm: { ...audio.bgm }, se: { ...audio.se } },
+      audioStartDelay: {
+        bgm: summarizeLatency(audioStartDelays.bgm),
+        se: summarizeLatency(audioStartDelays.se),
+      },
     };
   };
 
@@ -457,6 +528,7 @@ export function createPerfProbe(env: PerfProbeEnv = {}): PerfProbe {
     memory,
     boot,
     transitionWaits,
+    scriptSwitches,
     audio,
     summary,
   };
@@ -589,8 +661,41 @@ export function createPerfProbe(env: PerfProbeEnv = {}): PerfProbe {
       }
       touchGlobal();
     },
+    markScriptSwitch(file, kind, durationMs, cached) {
+      const entry: PerfScriptSwitch = {
+        file,
+        kind,
+        duration: Math.round(Math.max(0, durationMs) * 100) / 100,
+        cached,
+        at: Math.round(now() * 100) / 100,
+      };
+      pushCircular(scriptSwitches, entry, limit);
+      try {
+        performance.mark("mh:script:switch", { detail: entry });
+      } catch {
+        /* ignore */
+      }
+      touchGlobal();
+    },
     markAudio(kind, phase, detail) {
       audio[kind][phase] += 1;
+      const key = `${kind}:${normalizeAudioKey(detail?.url)}`;
+      if (phase === "request") {
+        audioRequestAt.set(key, now());
+        audioRequestAt.set(`${kind}:*`, now());
+      } else if (phase === "played") {
+        let delay: number | null = typeof detail?.durationMs === "number" ? detail.durationMs : null;
+        if (delay === null) {
+          const startedAt = audioRequestAt.get(key) ?? audioRequestAt.get(`${kind}:*`);
+          if (startedAt !== undefined) {
+            delay = now() - startedAt;
+            audioRequestAt.delete(key);
+          }
+        }
+        if (delay !== null) {
+          pushCircular(audioStartDelays[kind], Math.round(Math.max(0, delay) * 100) / 100, limit);
+        }
+      }
       try {
         performance.mark(`mh:audio:${phase}`, { detail: { kind, ...detail } });
       } catch {
