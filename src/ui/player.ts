@@ -11,6 +11,12 @@ import { hasTranslation, parseLanguageIndex, type LanguageIndex } from "@/core/l
 import { parseStoryGraph } from "@/core/flow-graph.js";
 import type { StoryGraph } from "@/core/story-graph.js";
 import { parseStoryChain, resolveNext, type StoryChain } from "@/core/story-chain.js";
+import {
+  collectScriptAssetUrls,
+  collectUpcomingChapterFiles,
+  shouldAllowWarmup,
+  warmUrlsInServiceWorker,
+} from "@/core/chapter-warmer.js";
 import { parseTimelineData, type TimelineData } from "@/core/timeline.js";
 import { setUiLanguage, t } from "@/ui/i18n.js";
 import { unlockedChapterIds } from "@/ui/chapter-list.js";
@@ -307,6 +313,9 @@ export class Player implements PlayerCommands {
   private lookaheadRunning = false;
   /** Préchargement prédictif sur intention UI (Titre, Flowchart, Charger). */
   private prefetchController: AbortController | null = null;
+  /** Préchauffeur de chapitre en arrière-plan via Service Worker (Phase 4). */
+  private warmerController: AbortController | null = null;
+  private readonly warmedUrls = new Set<string>();
   /** Médias préchargés partagés avec l'AudioManager (#394) : un élément par URL. */
   private readonly audioPreloads = new Map<string, HTMLAudioElement>();
   private scriptFile = "";
@@ -775,6 +784,7 @@ export class Player implements PlayerCommands {
       this.enterGame();
       // #367 : premier lookahead dès que le runtime est prêt (avant le premier changement de scène).
       this.scheduleLookahead();
+      this.scheduleChapterWarmup(file);
       this.startLoop();
       perf.markScriptSwitch(
         file,
@@ -1056,6 +1066,8 @@ export class Player implements PlayerCommands {
     this.cancelLookahead();
     this.prefetchController?.abort();
     this.prefetchController = null;
+    this.warmerController?.abort();
+    this.warmerController = null;
     this.abort.abort();
     this.pendingChoice?.(-1);
     this.ui.hideChoices();
@@ -1344,6 +1356,7 @@ export class Player implements PlayerCommands {
     }
     this.scriptFile = file;
     this.progress.enter(scriptIdOf(file));
+    this.scheduleChapterWarmup(file);
     perf.markScriptSwitch(
       file,
       "chain",
@@ -1554,6 +1567,7 @@ export class Player implements PlayerCommands {
       if (signal.aborted) return false;
       this.enterGame();
       this.scheduleLookahead();
+      this.scheduleChapterWarmup(data.scriptName);
       this.startLoop({ step: { position: entry.position, events: [], stop: entry.stop }, record: false });
       return true;
     } catch (err) {
@@ -1967,6 +1981,47 @@ export class Player implements PlayerCommands {
       if (this.lookaheadController === controller) this.lookaheadController = null;
       this.lookaheadRunning = false;
     }
+  }
+
+  /**
+   * Préchauffage de chapitre en arrière-plan dans le cache du Service Worker (Phase 4).
+   * Inactif sans Service Worker contrôleur, sur `saveData`, réseau lent ou quota disque ≥ 80 %.
+   */
+  private scheduleChapterWarmup(currentFile: string): void {
+    if (typeof navigator === "undefined" || !navigator.serviceWorker?.controller) return;
+    if (this.isSaveDataEnabled()) return;
+    this.warmerController?.abort();
+    const controller = new AbortController();
+    this.warmerController = controller;
+    const signal = controller.signal;
+
+    void (async () => {
+      try {
+        await this.whenIdle();
+        if (signal.aborted) return;
+        if (!(await shouldAllowWarmup()) || signal.aborted) return;
+
+        const files = collectUpcomingChapterFiles(this.chain, currentFile, 5);
+        for (const file of files) {
+          if (signal.aborted) return;
+          const script = await this.getScript(file);
+          if (!script || signal.aborted) continue;
+          const urls = collectScriptAssetUrls(script, file, this.deps.resolver, this.timelines).filter(
+            (u) => !this.warmedUrls.has(u),
+          );
+          if (urls.length === 0) continue;
+          const sent = await warmUrlsInServiceWorker(urls, {
+            signal,
+            isBusy: () => this.lookaheadRunning || this.state === "loading",
+          });
+          for (let i = 0; i < sent; i++) this.warmedUrls.add(urls[i]!);
+        }
+      } catch {
+        // Préchauffage opportuniste : jamais bloquant pour la lecture.
+      } finally {
+        if (this.warmerController === controller) this.warmerController = null;
+      }
+    })();
   }
 
   private whenIdle(): Promise<void> {

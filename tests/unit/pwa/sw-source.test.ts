@@ -107,6 +107,11 @@ describe("renderServiceWorker", () => {
     expect(source).toContain("Accept-Ranges");
   });
 
+  it("gère le message WARM_ASSETS pour préchauffer les assets du chapitre en arrière-plan", () => {
+    expect(source).toContain('event.data.type === "WARM_ASSETS"');
+    expect(source).toContain("warmAssetsBatch");
+  });
+
   it("est déterministe", () => {
     expect(renderServiceWorker(OPTIONS)).toBe(source);
   });
