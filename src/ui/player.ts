@@ -1102,9 +1102,6 @@ export class Player implements PlayerCommands {
     switch (stop.kind) {
       case "click": {
         const entry = record ? this.recordPoint(step) : null;
-        // #382 : la portée « tout » autorise l'avance rapide sur une page non lue ; la portée
-        // « lus » garde le comportement historique (skip s'arrête sur l'inédit).
-        const skippable = this.stopWasRead || this.settings.display.fastForwardScope === "all";
         this.readSet.add(positionKey(position));
         if (entry && this.mode !== "skip") void this.autosave(entry);
         // « Affichage final des pages » : amène les effets en cours à leur état final (#177).
@@ -1115,7 +1112,9 @@ export class Player implements PlayerCommands {
         this.setState("waiting-click");
         await this.waitUser(signal, {
           clickable: true,
-          skipOk: skippable,
+          // Réévalué à chaque réarmement : activer `skipUnread` ou `fastForwardScope: "all"` en cours
+          // de page (ex. depuis le toast interactif) débloque aussitôt l'avance rapide sur cette page.
+          skipOk: () => this.stopWasRead || this.settings.skipUnread || this.settings.display.fastForwardScope === "all",
           // Le délai est relu à chaque réarmement : un changement de réglage s'applique tout de suite.
           autoKind: stop.style === "line" ? "line" : "page",
         });
@@ -1352,7 +1351,7 @@ export class Player implements PlayerCommands {
    */
   private waitUser(
     signal: AbortSignal,
-    opts: { clickable: boolean; skipOk: boolean; fixedMs?: number; autoKind?: "line" | "page" },
+    opts: { clickable: boolean; skipOk: boolean | (() => boolean); fixedMs?: number; autoKind?: "line" | "page" },
   ): Promise<void> {
     return new Promise<void>((resolve) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1369,14 +1368,24 @@ export class Player implements PlayerCommands {
         clearTimeout(timer);
         if (this.overlays.length > 0) return;
         if (this.mode === "skip") {
-          if (opts.skipOk) {
+          const skipOk = typeof opts.skipOk === "function" ? opts.skipOk() : opts.skipOk;
+          if (skipOk) {
             timer = setTimeout(finish, this.deps.skipDelay);
           } else if (!opts.clickable && opts.fixedMs !== undefined) {
             // Attente non interruptible (@wait canskip=0) : elle se déroule en entier,
             // puis le skip reprend. Elle ne doit pas le couper.
             timer = setTimeout(finish, opts.fixedMs);
           } else {
-            this.ui.toast(t("toast.skipStoppedUnread"));
+            this.ui.toast(t("toast.skipStoppedUnread"), 5500, {
+              label: t("toast.enableSkipUnread"),
+              onClick: () => {
+                this.updateSettings({
+                  skipUnread: true,
+                  display: { ...this.settings.display, fastForwardScope: "all" },
+                });
+                this.ui.toast(t("toast.skipUnreadEnabled"));
+              },
+            });
             this.setMode("normal");
           }
           return;

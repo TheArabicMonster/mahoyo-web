@@ -337,6 +337,8 @@ export const en: Readonly<Record<keyof typeof fr, string>> = {
   "toast.loadFailed": "Unable to load.",
   "toast.languageNextChapter": "The language will apply from the next chapter.",
   "toast.skipStoppedUnread": "Unread text: skip stopped.",
+  "toast.enableSkipUnread": "Allow on unread text",
+  "toast.skipUnreadEnabled": "Fast-forward enabled on unread text.",
   "toast.closeRefused": "The browser refuses to close the tab.",
   "toast.slotLockedOverwrite": "This slot is locked: saving is not possible.",
   "toast.slotLockedDelete": "This slot is locked: deletion is not possible.",

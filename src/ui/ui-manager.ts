@@ -14,6 +14,7 @@ import type {
   PlayerStatus,
   SaveSlot,
   ScriptSummary,
+  ToastAction,
   UIManager,
   UIView,
 } from "@/ui/types.js";
@@ -373,9 +374,9 @@ export class DomUIManager implements UIManager {
     return dialog.result;
   }
 
-  toast(message: string, duration?: Ms): void {
+  toast(message: string, duration?: Ms, action?: ToastAction): void {
     if (!this.root) return;
-    this.toasts?.show(message, duration);
+    this.toasts?.show(message, duration, action);
   }
 
   setInputEnabled(enabled: boolean): void {
@@ -765,9 +766,9 @@ export class DomUIManager implements UIManager {
         e.preventDefault();
         return;
       }
-      // Si la portée est restreinte aux textes lus, informer le joueur au lieu d'ignorer en silence.
+      // Si la portée est restreinte aux textes lus, proposer directement d'autoriser le skip non lu.
       if (!enterNeedsRepeat && !e.repeat && screen === "game" && this.choiceCount === 0 && !this.fastForwardAllowed()) {
-        this.toast(t("toast.skipStoppedUnread"));
+        this.toastSkipBlockedUnread();
         e.preventDefault();
         return;
       }
@@ -785,6 +786,8 @@ export class DomUIManager implements UIManager {
         this.ctrlSkip = true;
         this.modeBeforeCtrl = this.status.mode;
         if (this.status.mode !== "skip") this.commands.setMode("skip");
+      } else if (!e.repeat && screen === "game" && this.choiceCount === 0 && !this.fastForwardAllowed()) {
+        this.toastSkipBlockedUnread();
       }
       return;
     }
@@ -815,6 +818,21 @@ export class DomUIManager implements UIManager {
   private fastForwardAllowed(): boolean {
     const scope = this.status.fastForwardScope ?? "all";
     return scope === "all" || this.status.skipUnread === true || (this.status.pageRead ?? true);
+  }
+
+  /** Toast interactif permettant d'activer en un clic l'avance rapide sur les textes non lus. */
+  private toastSkipBlockedUnread(): void {
+    this.toast(t("toast.skipStoppedUnread"), 5500, {
+      label: t("toast.enableSkipUnread"),
+      onClick: () => {
+        if (!this.commands) return;
+        const patch: Partial<GameSettings> = this.settings
+          ? { skipUnread: true, display: { ...this.settings.display, fastForwardScope: "all" } }
+          : { skipUnread: true };
+        this.commands.updateSettings(patch);
+        this.toast(t("toast.skipUnreadEnabled"));
+      },
+    });
   }
 
   /** Démarre le skip maintenu pour la touche configurée (Maj/Ctrl/Entrée). */

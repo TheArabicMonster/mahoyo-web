@@ -201,6 +201,13 @@ export interface ConfirmOptions {
   defaultButton?: "yes" | "no";
 }
 
+export interface ToastAction {
+  /** Libellé explicite du bouton d'action affiché dans le toast. */
+  label: string;
+  /** Déclenché au clic sur le bouton avant fermeture du toast. */
+  onClick: () => void;
+}
+
 export interface UIManager {
   /** Commandes injectées une seule fois. Installe aussi les listeners clavier et souris. */
   init(root: HTMLElement, commands: PlayerCommands): void;
@@ -216,7 +223,7 @@ export interface UIManager {
 
   /** Boîte de confirmation. Sans option, *Non* est présélectionné (actions destructrices). */
   confirm(message: string, options?: ConfirmOptions): Promise<boolean>;
-  toast(message: string, duration?: Ms): void;
+  toast(message: string, duration?: Ms, action?: ToastAction): void;
 
   /** Bloque les entrées (chargement en cours). */
   setInputEnabled(enabled: boolean): void;

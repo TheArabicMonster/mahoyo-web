@@ -103,4 +103,24 @@ describe("ToastStack (#191)", () => {
     expect(host.classList.contains("mh-toast-host")).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it("toast avec action : bouton cliquable, pause au survol et fermeture au clic", () => {
+    const onClick = vi.fn();
+    stack.show("Texte non lu : skip interrompu.", 5000, { label: "Autoriser sur le texte non lu", onClick });
+    const toast = items()[0]!;
+    expect(toast.classList.contains("mh-toast--action")).toBe(true);
+    const btn = toast.querySelector<HTMLButtonElement>(".mh-toast-btn")!;
+    expect(btn).not.toBeNull();
+    expect(btn.textContent).toContain("Autoriser sur le texte non lu");
+
+    // Le survol met en pause la disparition automatique.
+    toast.dispatchEvent(new Event("pointerenter"));
+    vi.advanceTimersByTime(10000);
+    expect(items()).toHaveLength(1);
+
+    // Le clic exécute l'action et ferme le toast.
+    btn.click();
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(items()).toHaveLength(0);
+  });
 });

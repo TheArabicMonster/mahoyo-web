@@ -169,6 +169,10 @@ describe("DomUIManager", () => {
       key("Shift");
       expect(cmd.setMode).not.toHaveBeenCalled();
       expect(q("#ui-toast")!.textContent).toContain("Texte non lu");
+      const enableBtn = q("#ui-toast .mh-toast-btn") as HTMLButtonElement;
+      expect(enableBtn).not.toBeNull();
+      enableBtn.click();
+      expect(cmd.updateSettings).toHaveBeenCalledWith({ skipUnread: true });
       key("Shift", { repeat: true });
       expect(cmd.setMode).not.toHaveBeenCalled();
 

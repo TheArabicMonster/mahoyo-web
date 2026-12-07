@@ -1,4 +1,5 @@
 import "./toast.css";
+import type { ToastAction } from "@/ui/types.js";
 
 /**
  * Toasts au design d'origine (HUD-13, #191) : cadre sarcelle ornementé en bas à droite,
@@ -29,6 +30,7 @@ export interface ToastStackOptions {
 interface Entry {
   el: HTMLElement;
   timers: Set<ReturnType<typeof setTimeout>>;
+  actionKey?: string;
 }
 
 function systemPrefersReducedMotion(): boolean {
@@ -68,16 +70,62 @@ export class ToastStack {
   }
 
   /** Affiche `message` pendant `holdMs` (défaut 2,5 s), puis l'efface en fondu. */
-  show(message: string, holdMs: number = this.holdMs): void {
+  show(message: string, holdMs: number = this.holdMs, action?: ToastAction): void {
     if (this.disposed) return;
+    const actionKey = action ? `${message}\u0000${action.label}` : undefined;
+    if (actionKey) {
+      const existing = this.entries.find((e) => e.actionKey === actionKey);
+      if (existing) this.remove(existing);
+    }
     while (this.entries.length >= this.max) this.remove(this.entries[0]!);
 
-    const el = this.host.ownerDocument.createElement("div");
-    el.className = "mh-toast";
-    el.textContent = message;
-    this.host.appendChild(el);
+    const doc = this.host.ownerDocument;
+    const el = doc.createElement("div");
+    el.className = action ? "mh-toast mh-toast--action" : "mh-toast";
+    const entry: Entry = { el, timers: new Set(), actionKey };
 
-    const entry: Entry = { el, timers: new Set() };
+    if (!action) {
+      el.textContent = message;
+    } else {
+      el.style.setProperty("--toast-hold", `${holdMs}ms`);
+      const msg = doc.createElement("span");
+      msg.className = "mh-toast-msg";
+      msg.textContent = message;
+
+      const btn = doc.createElement("button");
+      btn.type = "button";
+      btn.className = "mh-toast-btn";
+      const icon = doc.createElement("span");
+      icon.className = "mh-toast-btn-icon";
+      icon.setAttribute("aria-hidden", "true");
+      icon.textContent = "»";
+      const label = doc.createElement("span");
+      label.textContent = action.label;
+      btn.append(icon, label);
+
+      const bar = doc.createElement("span");
+      bar.className = "mh-toast-timer";
+      bar.setAttribute("aria-hidden", "true");
+
+      el.addEventListener("click", (e) => e.stopPropagation());
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.remove(entry);
+        action.onClick();
+      });
+      el.addEventListener("pointerenter", () => {
+        for (const timer of entry.timers) clearTimeout(timer);
+        entry.timers.clear();
+      });
+      el.addEventListener("pointerleave", () => {
+        if (!this.entries.includes(entry) || el.dataset.state === "leaving") return;
+        this.schedule(entry, () => this.leave(entry), Math.min(holdMs, 1800));
+      });
+
+      el.append(msg, btn, bar);
+    }
+
+    this.host.appendChild(el);
     this.entries.push(entry);
     this.schedule(entry, () => this.leave(entry), holdMs);
   }

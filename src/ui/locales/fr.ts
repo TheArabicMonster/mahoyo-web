@@ -344,6 +344,8 @@ export const fr = {
   "toast.loadFailed": "Chargement impossible.",
   "toast.languageNextChapter": "La langue s'appliquera au prochain chapitre.",
   "toast.skipStoppedUnread": "Texte non lu : skip interrompu.",
+  "toast.enableSkipUnread": "Autoriser sur le texte non lu",
+  "toast.skipUnreadEnabled": "Avance rapide activée sur le texte non lu.",
   "toast.closeRefused": "Le navigateur refuse de fermer l'onglet.",
   "toast.slotLockedOverwrite": "Cet emplacement est verrouillé : sauvegarde impossible.",
   "toast.slotLockedDelete": "Cet emplacement est verrouillé : suppression impossible.",
