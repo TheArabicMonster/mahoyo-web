@@ -26,7 +26,7 @@ export const fr = {
   "archive.chapterLocked": "Chapitre {n} verrouillé",
   // Entrées d'origine : en anglais même en français (docs/ANALYSE_HUD_ORIGINAL.md §2.1).
   "title.entry.start": "Start",
-  "title.entry.load": "Load",
+  "title.entry.load": "Charger",
   "title.entry.config": "Config",
   "title.entry.extra": "Extra",
   "title.entry.archive": "Archive",

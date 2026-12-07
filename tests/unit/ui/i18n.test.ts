@@ -73,13 +73,13 @@ describe("dictionnaire : complétude", () => {
     expect(DICTIONARIES.fr["config.screen.windowSizeFit"]).toBe(fit?.label);
   });
 
-  it("les entrées d'origine du titre restent en anglais en français (valeur par défaut FR)", () => {
+  it("les entrées principales du titre en français", () => {
     expect([
       DICTIONARIES.fr["title.entry.start"],
       DICTIONARIES.fr["title.entry.load"],
       DICTIONARIES.fr["title.entry.config"],
       DICTIONARIES.fr["title.entry.extra"],
-    ]).toEqual(["Start", "Load", "Config", "Extra"]);
+    ]).toEqual(["Start", "Charger", "Config", "Extra"]);
   });
 
   it("les entrées du sous-menu Extra restent aussi en anglais en français (Archive, Cgmode, Soundmode, Back)", () => {

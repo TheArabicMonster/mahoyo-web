@@ -68,18 +68,18 @@ describe("createTitleScreen", () => {
       mount();
       const nav = host.querySelector("nav")!;
       expect(nav.getAttribute("aria-label")).toBe("Menu principal");
-      expect(labels()).toEqual(["Start", "Load", "Flowchart", "Config", "Extra"]);
+      expect(labels()).toEqual(["Start", "Charger", "Flowchart", "Config", "Extra"]);
       expect(entries().every((b) => b.type === "button")).toBe(true);
     });
 
     it("insère Continuer après Load quand une autosave existe (les 4 entrées d'origine gardent leur ordre)", () => {
       mount({ hasContinue: true });
-      expect(labels()).toEqual(["Start", "Load", "Continuer", "Flowchart", "Config", "Extra"]);
+      expect(labels()).toEqual(["Start", "Charger", "Continuer", "Flowchart", "Config", "Extra"]);
     });
 
     it("sans script, pas de Start", () => {
       mount({ scripts: [] });
-      expect(labels()).toEqual(["Load", "Flowchart", "Config", "Extra"]);
+      expect(labels()).toEqual(["Charger", "Flowchart", "Config", "Extra"]);
     });
 
     it("aucune entrée Exit / Quitter, ni dans le menu ni ailleurs", () => {

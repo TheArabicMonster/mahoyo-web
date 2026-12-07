@@ -51,7 +51,7 @@ test.describe("Écran titre", () => {
 
   test("entrées dans l'ordre, sans Exit", async ({ page }) => {
     const labels = await page.locator(".mh-ui-title-menu button").allTextContents();
-    expect(labels.slice(0, 2)).toEqual(["Start", "Load"]);
+    expect(labels.slice(0, 2)).toEqual(["Start", "Charger"]);
     expect(labels.slice(-3)).toEqual(["Flowchart", "Config", "Extra"]);
     expect(labels.join(" ")).not.toMatch(/exit|quit|quitter/i);
     expect(await page.locator(".mh-ui-title-menu").evaluate((n) => n.tagName)).toBe("NAV");
@@ -66,7 +66,7 @@ test.describe("Écran titre", () => {
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
     const focused = page.locator(".mh-ui-title-menu .mh-ui-title-entry:focus-visible");
-    await expect(focused).toHaveText("Load");
+    await expect(focused).toHaveText("Charger");
     expect(await focused.evaluate((n) => getComputedStyle(n).outlineStyle)).toBe("solid");
   });
 
