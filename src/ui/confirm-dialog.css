@@ -51,7 +51,8 @@
   font-size: 20px;
   line-height: 1.4;
   text-align: center;
-  overflow-wrap: anywhere;
+  text-wrap: balance;
+  overflow-wrap: break-word;
   user-select: none;
 }
 

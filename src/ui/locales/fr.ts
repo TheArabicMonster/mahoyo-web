@@ -97,10 +97,10 @@ export const fr = {
   "touch.fullscreen": "Plein écran",
 
   // ── Confirmations ──
-  "confirm.returnToTitle": "Retourner au titre ? La progression non sauvegardée sera perdue.",
-  "confirm.overwriteSave": "Écraser cette sauvegarde ?",
-  "confirm.deleteSave": "Supprimer cette sauvegarde ?",
-  "confirm.skipRead": "Passer les scènes déjà lues ?",
+  "confirm.returnToTitle": "Retourner au titre\u00a0? La progression non sauvegardée sera perdue.",
+  "confirm.overwriteSave": "Écraser cette sauvegarde\u00a0?",
+  "confirm.deleteSave": "Supprimer cette sauvegarde\u00a0?",
+  "confirm.skipRead": "Passer les scènes déjà lues\u00a0?",
 
   // ── Sauvegarde et chargement ──
   "slots.saveTitle": "Sauvegarder",
@@ -126,7 +126,7 @@ export const fr = {
   "slot.actionAria": "{action} : {name}",
   "slot.ariaFilled": "{name} : {title}, {date}",
   "slot.ariaEmpty": "{name} : vide",
-  "slot.confirmLoad": "Charger « {name} » ?",
+  "slot.confirmLoad": "Charger «\u00a0{name}\u00a0»\u00a0?",
 
   // ── Historique et flowchart ──
   "history.title": "Back Log",
@@ -183,8 +183,8 @@ export const fr = {
   "flowchart.detail.endings": "Fins atteintes depuis ici",
   "flowchart.detail.endingsValue": "{reached}/{total}",
   "flowchart.replay": "Relire depuis ici",
-  "flowchart.replay.confirm": "Relire la scène {id} depuis son début ? La partie en cours sera quittée et la lecture repartira d'un état initial vide.",
-  "flowchart.replay.note": "Repart d'un état initial vide ; votre progression est conservée.",
+  "flowchart.replay.confirm": "Relire la scène {id} depuis son début\u00a0? La partie en cours sera quittée et la lecture repartira d'un état initial vide.",
+  "flowchart.replay.note": "Repart d'un état initial vide\u00a0; votre progression est conservée.",
 
   // ── Indicateurs de lecture ──
   "status.auto": "AUTO",
@@ -198,7 +198,7 @@ export const fr = {
   "config.tab.message.deco": "メッセージ",
   "config.tab.sound.deco": "サウンド・効果",
   "config.tab.shortcuts.deco": "ショートカット",
-  "config.resetConfirm": "Remettre tous les réglages par défaut ? La langue est conservée.",
+  "config.resetConfirm": "Remettre tous les réglages par défaut\u00a0? La langue est conservée.",
   "config.spinner.less": "Diminuer",
   "config.spinner.more": "Augmenter",
   "config.preview.label": "Aperçu du fondu",
@@ -352,7 +352,7 @@ export const fr = {
   "saveTransfer.imported": "{n} emplacement(s) importé(s).",
   "saveTransfer.skippedLocked": "{n} emplacement(s) verrouillé(s) conservé(s) sans modification.",
   "saveTransfer.invalid": "{n} entrée(s) ignorée(s) car invalide(s).",
-  "saveTransfer.failed": "{n} emplacement(s) non écrit(s) (stockage plein ?).",
+  "saveTransfer.failed": "{n} emplacement(s) non écrit(s) (stockage plein\u00a0?).",
   "saveTransfer.nothing": "Aucune sauvegarde à importer.",
   "saveTransfer.unreadable": "Fichier de sauvegarde illisible.",
   "saveTransfer.unsupported": "Version de fichier de sauvegarde non prise en charge.",
