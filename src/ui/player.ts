@@ -1,5 +1,4 @@
-import { lex } from "@/kag/lexer.js";
-import { parse } from "@/kag/parser.js";
+import { parseScriptAsync } from "@/kag/async-parser.js";
 import { Runtime, type RuntimeSaveData } from "@/kag/runtime.js";
 import { applyStageSnapshot, reduceAudio } from "@/kag/stage-state.js";
 import type { ReviewSnapshot } from "./review-mode.js";
@@ -161,7 +160,7 @@ async function defaultLoadScript(resolver: AssetResolver, file: string, language
     const url = language ? resolver.translatedScenario(file, language) : resolver.scenario(file);
     const res = await fetch(url);
     if (!res.ok) return null;
-    return parse(lex(await res.text()));
+    return await parseScriptAsync(await res.text());
   } catch {
     return null;
   }
@@ -1986,10 +1985,15 @@ export class Player implements PlayerCommands {
       // #394 : ne jamais précharger un asset absent du manifeste (voix Steam → 404 en rafale).
       if (!this.deps.resolver.hasAudio(entry.storage)) continue;
       const url = entry.kind === "bgm" ? this.deps.resolver.bgm(entry.storage) : this.deps.resolver.se(entry.storage);
+      const size = this.deps.resolver.audioSize(entry.storage);
+      if (this.audio.preload) {
+        this.audio.preload(url, entry.kind, size, entry.storage);
+        continue;
+      }
       if (this.audioPreloads.has(url)) continue;
       try {
         const el = new Audio(url);
-        el.preload = audioPreloadPolicy(entry.kind, this.deps.resolver.audioSize(entry.storage), entry.storage);
+        el.preload = audioPreloadPolicy(entry.kind, size, entry.storage);
         this.audioPreloads.set(url, el);
         if (this.audioPreloads.size > Player.LOOKAHEAD_MAX_AUDIO) {
           const oldest = this.audioPreloads.keys().next().value;

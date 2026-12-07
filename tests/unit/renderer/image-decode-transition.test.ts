@@ -57,4 +57,31 @@ describe("DomStageRenderer — décodage avant transition (#362)", () => {
     // l'image de fond est posée immédiatement.
     expect(activeLayer()?.getAttribute("src")).toContain("bg03");
   });
+
+  it("attend le décodage groupé du fond ET des nouveaux sprites avant la transition", async () => {
+    const signal = new AbortController().signal;
+    await renderer.apply([sceneEvent("bg01", 0)], { instant: true, signal });
+    ensureDecoded.mockReset();
+
+    const resolvers: Array<() => void> = [];
+    ensureDecoded.mockImplementation(() => new Promise<void>((resolve) => resolvers.push(resolve)));
+
+    const withSprite: RenderEvent = {
+      kind: "scene",
+      scene: {
+        bg: "bg04",
+        sprites: [{ id: "aoko", storage: "aoko01", left: 0, top: 0, opacity: 255, index: 1000 }],
+        effect: null,
+      },
+      transition: { method: "crossfade", time: 400 },
+    } as RenderEvent;
+
+    const pending = renderer.apply([withSprite], { instant: false, signal });
+    await Promise.resolve();
+
+    expect(ensureDecoded).toHaveBeenCalledWith("/assets/bg/bg04.webp", expect.any(AbortSignal), expect.objectContaining({ timeoutMs: 1000 }));
+    expect(ensureDecoded).toHaveBeenCalledWith("/assets/image/aoko01.webp", expect.any(AbortSignal), expect.objectContaining({ timeoutMs: 1000 }));
+    for (const r of resolvers) r();
+    await pending;
+  });
 });

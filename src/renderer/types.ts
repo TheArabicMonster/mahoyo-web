@@ -328,6 +328,12 @@ export interface AudioPlayer {
   /** Bip synthétique de test au volume SE courant (aucun asset requis). */
   testSe(): void;
 
+  /**
+   * Précharge une piste audio (lookahead) : élément `<audio>` réutilisé à la lecture et,
+   * pour les SE courts, décodage opportuniste en `AudioBuffer` Web Audio (< 2 ms de latence).
+   */
+  preload?(url: string, kind: "bgm" | "se", size: number | null, storage: string): void;
+
   setSettings(settings: Readonly<AudioSettings>): void;
 
   /** Onglet masqué ou pause. Appelé par le player sur `visibilitychange`. */

@@ -1583,23 +1583,60 @@ export class DomStageRenderer implements StageRenderer {
     });
   }
 
-  private async waitForBackgroundDecoded(storage: string, signal: AbortSignal): Promise<void> {
-    const startedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
-    const url = this.resolver.background(storage);
+  /**
+   * Attend le décodage groupé du nouveau fond et des nouveaux sprites/crops (1 s max) avant de
+   * démarrer la transition, annulable par clic/skip (#362 + Phase 3).
+   */
+  private async waitForSceneAssetsDecoded(
+    oldScene: SceneState,
+    newScene: SceneState,
+    signal: AbortSignal,
+  ): Promise<void> {
     if (signal.aborted) return;
-    const size = this.imageSizeOf(storage);
-    if (size) this.decodedImages.noteDimensions(url, size.width, size.height);
+    const isColor = (s: string | null | undefined): boolean => !s || s === "black" || s === "white" || s === "void";
+    const items: { url: string; storage: string }[] = [];
+    const seen = new Set<string>();
+    const add = (url: string, storage: string) => {
+      if (!url || seen.has(url)) return;
+      seen.add(url);
+      items.push({ url, storage });
+    };
+
+    if (!isColor(newScene.bg) && newScene.bg !== oldScene.bg) {
+      add(this.resolver.background(newScene.bg!), newScene.bg!);
+    }
+    const oldSprites = new Set(oldScene.sprites.map((s) => s.storage));
+    const oldCrops = new Set(oldScene.sprites.map((s) => s.crop?.bgStorage).filter(Boolean));
+    for (const sprite of newScene.sprites) {
+      if (!isColor(sprite.storage) && !oldSprites.has(sprite.storage)) {
+        add(this.resolver.image(sprite.storage), sprite.storage);
+      }
+      if (sprite.crop?.bgStorage && !isColor(sprite.crop.bgStorage) && !oldCrops.has(sprite.crop.bgStorage)) {
+        add(this.resolver.background(sprite.crop.bgStorage), sprite.crop.bgStorage);
+      }
+    }
+    if (items.length === 0) return;
+
+    const startedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+    for (const { url, storage } of items) {
+      const size = this.imageSizeOf(storage);
+      if (size) this.decodedImages.noteDimensions(url, size.width, size.height);
+    }
     this.pendingDecodeAbort?.abort();
     const controller = new AbortController();
     this.pendingDecodeAbort = controller;
     const forwardAbort = () => controller.abort();
     signal.addEventListener("abort", forwardAbort, { once: true });
     try {
-      await ensureDecoded(url, controller.signal, {
-        cache: this.decodedImages,
-        inflight: this.decodeInflight,
-        timeoutMs: 1000,
-      });
+      await Promise.all(
+        items.map(({ url }) =>
+          ensureDecoded(url, controller.signal, {
+            cache: this.decodedImages,
+            inflight: this.decodeInflight,
+            timeoutMs: 1000,
+          }),
+        ),
+      );
     } finally {
       signal.removeEventListener("abort", forwardAbort);
       if (this.pendingDecodeAbort === controller) this.pendingDecodeAbort = null;
@@ -1647,10 +1684,10 @@ export class DomStageRenderer implements StageRenderer {
         this.currentScene = event.scene;
         if (event.transitionId !== undefined) this.lastTransitionId = event.transitionId;
         const transitionTime = event.transition.method === "none" ? 0 : event.transition.time;
-        // #362 : attendre le décodage de la nouvelle image de fond AVANT de démarrer la transition
-        // (1 s max, abandonnée par un clic/skip). L'ancienne image reste affichée pendant l'attente.
-        if (!opts.instant && transitionTime > 0 && event.scene.bg && event.scene.bg !== oldScene.bg) {
-          await this.waitForBackgroundDecoded(event.scene.bg, opts.signal);
+        // #362 + Phase 3 : attendre le décodage groupé du nouveau fond et des nouveaux sprites
+        // AVANT de démarrer la transition (1 s max, abandonnée par un clic/skip).
+        if (!opts.instant && transitionTime > 0) {
+          await this.waitForSceneAssetsDecoded(oldScene, event.scene, opts.signal);
           if (opts.signal.aborted) return;
         }
         // Non-bloquant : on démarre la transition et on rend la main.

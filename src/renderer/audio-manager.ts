@@ -20,6 +20,84 @@ const defaultFactory: AudioElementFactory = (url) => new Audio(url);
 
 /** Seuil de préchargement `auto` des SE (#394) : au-delà, `metadata` seulement. */
 export const AUDIO_PRELOAD_AUTO_MAX_BYTES = 300 * 1024;
+/** Plafond mémoire du cache d'`AudioBuffer` décodés (SE courts uniquement, Phase 3). */
+export const MAX_AUDIO_BUFFER_BYTES = 16 * 1024 * 1024;
+/** Nombre maximal d'éléments `<audio>` gardés en préchargement. */
+const MAX_AUDIO_PRELOAD_ELEMENTS = 12;
+
+/** Enveloppe un `AudioBuffer` Web Audio dans l'interface `AudioElementLike` (latence < 2 ms). */
+function createBufferAudioAdapter(
+  ctx: AudioContext,
+  buffer: AudioBuffer,
+  url: string,
+): AudioElementLike {
+  let _volume = 1;
+  let _loop = false;
+  let source: AudioBufferSourceNode | null = null;
+  let gainNode: GainNode | null = null;
+  let stoppedManually = false;
+  const endedListeners = new Set<() => void>();
+  const errorListeners = new Set<() => void>();
+
+  return {
+    src: url,
+    get loop() {
+      return _loop;
+    },
+    set loop(v: boolean) {
+      _loop = v;
+      if (source) source.loop = v;
+    },
+    get volume() {
+      return _volume;
+    },
+    set volume(v: number) {
+      _volume = clamp01(v);
+      if (gainNode) gainNode.gain.value = _volume;
+    },
+    play(): Promise<void> {
+      try {
+        stoppedManually = false;
+        source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.loop = _loop;
+        gainNode = ctx.createGain();
+        gainNode.gain.value = _volume;
+        source.connect(gainNode).connect(ctx.destination);
+        source.onended = () => {
+          source = null;
+          gainNode = null;
+          if (!stoppedManually) {
+            for (const listener of [...endedListeners]) listener();
+          }
+        };
+        source.start(0);
+        return Promise.resolve();
+      } catch (err) {
+        return Promise.reject(err);
+      }
+    },
+    pause(): void {
+      if (!source) return;
+      stoppedManually = true;
+      try {
+        source.stop();
+      } catch {
+        // déjà arrêté
+      }
+      source = null;
+      gainNode = null;
+    },
+    addEventListener(type, listener): void {
+      if (type === "ended") endedListeners.add(listener);
+      else if (type === "error") errorListeners.add(listener);
+    },
+    removeEventListener(type, listener): void {
+      if (type === "ended") endedListeners.delete(listener);
+      else if (type === "error") errorListeners.delete(listener);
+    },
+  };
+}
 
 /**
  * Politique `preload` (#394) : BGM = streaming (`metadata`), SE ≤ 300 Ko = `auto`, au-dessus =
@@ -248,6 +326,12 @@ export class WebAudioPlayer implements AudioPlayer {
   private readonly endedListeners = new Set<(channel: AudioChannel) => void>();
   /** Timers de délai avant lecture (paramètre delay des events play). */
   private readonly delayTimers = new Map<AudioChannel, ReturnType<typeof setTimeout>>();
+  /** Contexte Web Audio partagé pour les SE courts pré-décodés (créé au 1er `unlock()`). */
+  private audioCtx: AudioContext | null = null;
+  /** Cache LRU d'`AudioBuffer` décodés (SE courts ≤ 300 Ko, plafonné à 16 Mo PCM). */
+  private readonly seBuffers = new Map<string, { buffer: AudioBuffer; bytes: number }>();
+  private readonly seBufferInflight = new Set<string>();
+  private seBufferBytes = 0;
   private settings: AudioSettings = { ...DEFAULT_SETTINGS };
   private suspended = false;
   private disposed = false;
@@ -258,13 +342,86 @@ export class WebAudioPlayer implements AudioPlayer {
     this.audioPreloads = deps.audioPreloads;
   }
 
+  private ensureAudioContext(): AudioContext | null {
+    if (this.disposed || this.createAudio !== defaultFactory) return null;
+    if (this.audioCtx) return this.audioCtx;
+    try {
+      const Ctor =
+        (globalThis as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext })
+          .AudioContext ??
+        (globalThis as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctor) return null;
+      this.audioCtx = new Ctor();
+      return this.audioCtx;
+    } catch {
+      return null;
+    }
+  }
+
   unlock(): Promise<void> {
     // Corps synchrone : on retente immédiatement les lectures bloquées par l'autoplay,
     // tant que l'on est encore dans le handler du geste utilisateur.
+    const ctx = this.ensureAudioContext();
+    if (ctx && ctx.state === "suspended") void ctx.resume().catch(() => {});
     for (const [channel, voice] of this.voices) {
       if (voice.blocked && !voice.suspended && !voice.paused) this.startPlayback(channel, voice);
     }
     return Promise.resolve();
+  }
+
+  /**
+   * Précharge une piste audio (lookahead) : alimente `audioPreloads` (réutilisé au `play()`)
+   * et, pour les SE courts, décode opportunément en `AudioBuffer` pour un départ < 2 ms.
+   */
+  preload(url: string, kind: "bgm" | "se", size: number | null, storage: string): void {
+    if (this.disposed || !url) return;
+    const policy = audioPreloadPolicy(kind, size, storage);
+    if (this.audioPreloads && !this.audioPreloads.has(url)) {
+      try {
+        const el = new Audio(url);
+        el.preload = policy;
+        this.audioPreloads.set(url, el);
+        if (this.audioPreloads.size > MAX_AUDIO_PRELOAD_ELEMENTS) {
+          const oldest = this.audioPreloads.keys().next().value;
+          if (oldest !== undefined) this.audioPreloads.delete(oldest);
+        }
+      } catch {
+        // Audio indisponible : opportuniste.
+      }
+    }
+    if (kind === "se" && policy === "auto" && this.createAudio === defaultFactory) {
+      this.warmSeBuffer(url);
+    }
+  }
+
+  private warmSeBuffer(url: string): void {
+    if (this.seBuffers.has(url) || this.seBufferInflight.has(url)) return;
+    const ctx = this.audioCtx;
+    if (!ctx || typeof fetch !== "function") return;
+    this.seBufferInflight.add(url);
+    void fetch(url)
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((ab) => (ab && !this.disposed ? ctx.decodeAudioData(ab.slice(0)) : null))
+      .then((buffer) => {
+        if (!buffer || this.disposed) return;
+        const bytes = Math.max(1, buffer.length * buffer.numberOfChannels * 4);
+        if (bytes > MAX_AUDIO_BUFFER_BYTES) return;
+        while (this.seBufferBytes + bytes > MAX_AUDIO_BUFFER_BYTES && this.seBuffers.size > 0) {
+          const oldestKey = this.seBuffers.keys().next().value;
+          if (oldestKey === undefined) break;
+          const oldest = this.seBuffers.get(oldestKey);
+          this.seBuffers.delete(oldestKey);
+          if (oldest) this.seBufferBytes -= oldest.bytes;
+        }
+        this.seBuffers.set(url, { buffer, bytes });
+        this.seBufferBytes += bytes;
+      })
+      .catch(() => {
+        // Décodage Web Audio optionnel : le repli HTMLAudioElement reste toujours fonctionnel.
+      })
+      .finally(() => {
+        this.seBufferInflight.delete(url);
+      });
   }
 
   apply(event: AudioEvent, opts: { instant: boolean }): void {
@@ -406,6 +563,13 @@ export class WebAudioPlayer implements AudioPlayer {
     for (const voice of Array.from(this.fading)) this.release(voice);
     this.fading.clear();
     for (const channel of Array.from(this.delayTimers.keys())) this.clearDelayTimer(channel);
+    this.seBuffers.clear();
+    this.seBufferInflight.clear();
+    this.seBufferBytes = 0;
+    if (this.audioCtx) {
+      void this.audioCtx.close().catch(() => {});
+      this.audioCtx = null;
+    }
     this.disposed = true;
   }
 
@@ -495,14 +659,25 @@ export class WebAudioPlayer implements AudioPlayer {
     const audioKind = channel === "bgm" ? ("bgm" as const) : ("se" as const);
     const perf = getPerfProbe();
     perf.markAudio(audioKind, "request", { url });
-    // #394 : un seul média par URL ; réutiliser l'élément préchargé par le lookahead.
-    const preloaded = this.audioPreloads?.get(url);
-    if (preloaded) this.audioPreloads!.delete(url);
-    const audio = (preloaded as unknown as AudioElementLike | undefined) ?? this.createAudio(url);
-    audio.loop = loop;
-    (audio as unknown as { addEventListener(type: string, cb: () => void): void }).addEventListener("loadeddata", () => {
+    // Phase 3 : SE court déjà pré-décodé en Web Audio `AudioBuffer` → démarrage < 2 ms.
+    const cachedBuf = !loop && channel !== "bgm" && fadeIn <= 0 ? this.seBuffers.get(url) : undefined;
+    let audio: AudioElementLike;
+    if (cachedBuf && this.audioCtx && this.audioCtx.state === "running") {
+      // Réordonne la LRU du cache de buffers SE.
+      this.seBuffers.delete(url);
+      this.seBuffers.set(url, cachedBuf);
+      audio = createBufferAudioAdapter(this.audioCtx, cachedBuf.buffer, url);
       perf.markAudio(audioKind, "fetched", { url });
-    });
+    } else {
+      // #394 : un seul média par URL ; réutiliser l'élément préchargé par le lookahead.
+      const preloaded = this.audioPreloads?.get(url);
+      if (preloaded) this.audioPreloads!.delete(url);
+      audio = (preloaded as unknown as AudioElementLike | undefined) ?? this.createAudio(url);
+      audio.loop = loop;
+      (audio as unknown as { addEventListener(type: string, cb: () => void): void }).addEventListener("loadeddata", () => {
+        perf.markAudio(audioKind, "fetched", { url });
+      });
+    }
     const voice: Voice = {
       audio,
       storage,

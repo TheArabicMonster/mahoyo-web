@@ -100,6 +100,13 @@ describe("renderServiceWorker", () => {
     expect(source).toContain("self.clients.claim()");
   });
 
+  it("sert les requêtes Range en 206 depuis le cache si l'asset est déjà présent", () => {
+    expect(source).toContain("handleRangeAssetRequest");
+    expect(source).toContain("status: 206");
+    expect(source).toContain("Content-Range");
+    expect(source).toContain("Accept-Ranges");
+  });
+
   it("est déterministe", () => {
     expect(renderServiceWorker(OPTIONS)).toBe(source);
   });
