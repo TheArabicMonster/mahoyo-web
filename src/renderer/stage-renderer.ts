@@ -829,12 +829,15 @@ export class DomStageRenderer implements StageRenderer {
    * Prépare une image (lookahead, #386) : le décodage est mutualisé avec les transitions et le
    * cache n'est alimenté qu'après succès. `decode: false` ne fait que charger/référencer.
    */
-  async prepare(url: string, opts: { decode?: boolean } = {}): Promise<void> {
-    if (!url) return;
-    await ensureDecoded(url, undefined, {
+  async prepare(
+    url: string,
+    opts: { decode?: boolean; fetchPriority?: "high" | "low" | "auto"; signal?: AbortSignal; pin?: boolean } = {},
+  ): Promise<void> {
+    if (!url || opts.signal?.aborted) return;
+    await ensureDecoded(url, opts.signal, {
       cache: this.decodedImages,
       inflight: this.decodeInflight,
-      fetchPriority: "low",
+      fetchPriority: opts.fetchPriority ?? "low",
       timeoutMs: 5000,
     });
     if (opts.decode === false) return;

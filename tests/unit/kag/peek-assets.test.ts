@@ -63,4 +63,43 @@ describe("Runtime.peekAssets (#367)", () => {
     rt.peekAssets();
     expect(rt.getSaveData()).toEqual(before);
   });
+
+  it("collecte les @partbg, @infg et les assets (bg, calques, audio) d'un @playtimeline", () => {
+    const rt = new Runtime(
+      parse(lex("@partbg storage=cut01 bgstorage=bg_base center=512 vcenter=288 index=1000\n@infg storage=hero01 center=512 vcenter=288\n@playtimeline scene=1\n@pg\n")),
+      "opening.ks",
+    );
+    rt.timelines = {
+      version: 1,
+      scripts: {
+        "opening.ks": {
+          "1": {
+            name: "1",
+            duration: 5000,
+            bg: [{ at: 0, storage: "tl_bg1" }],
+            layers: [{ at: 100, id: "l1", storage: "tl_layer1", x: 512, y: 288, opacity: 1, z: 10, time: 0 }],
+            audio: [
+              { at: 0, channel: "bgm", storage: "tl_bgm1", loop: true, volume: 1, action: "play" },
+              { at: 500, channel: "se", storage: "tl_se1", loop: false, volume: 1, action: "play" },
+              { at: 1000, channel: "bgm", storage: "ignored_vol", loop: true, volume: 0.5, action: "volume" },
+            ],
+          },
+        },
+      },
+    };
+    const peek = rt.peekAssets(40);
+    expect(peek.assets).toEqual([
+      { kind: "image", storage: "cut01" },
+      { kind: "bg", storage: "bg_base" },
+      { kind: "image", storage: "hero01" },
+      { kind: "bg", storage: "tl_bg1" },
+      { kind: "image", storage: "tl_layer1" },
+    ]);
+    expect(peek.audio).toEqual([
+      { kind: "bgm", storage: "tl_bgm1" },
+      { kind: "se", storage: "tl_se1" },
+    ]);
+    expect(peek.totalPages).toBe(1);
+    expect(peek.remainingPages).toBe(1);
+  });
 });

@@ -488,10 +488,13 @@ export class Runtime {
   peekAssets(
     budget = 40,
     nextScript?: ParsedScript,
+    nextScriptName?: string,
   ): {
     assets: { kind: "bg" | "image"; storage: string }[];
     audio: { kind: "bgm" | "se"; storage: string }[];
     atEnd: boolean;
+    remainingPages: number;
+    totalPages: number;
   } {
     const assets: { kind: "bg" | "image"; storage: string }[] = [];
     const audio: { kind: "bgm" | "se"; storage: string }[] = [];
@@ -504,29 +507,46 @@ export class Runtime {
     let scanned = 0;
     let atEnd = false;
 
-    const collect = (instruction: Instruction): void => {
-      if (instruction.kind === "bg" || instruction.kind === "image" || instruction.kind === "fg") {
-        const storage = instruction.storage;
-        if (!storage) return;
+    const pushAsset = (kind: "bg" | "image", storage: string | undefined): void => {
+      if (!storage || storage === "black" || storage === "white" || storage === "void") return;
+      const id = `${kind}:${storage}`;
+      if (!seenAssets.has(id)) {
+        seenAssets.add(id);
+        assets.push({ kind, storage });
+      }
+    };
+
+    const pushAudio = (kind: "bgm" | "se", storage: string | undefined): void => {
+      if (!storage) return;
+      const id = `audio:${kind}:${storage}`;
+      if (!seenAssets.has(id)) {
+        seenAssets.add(id);
+        audio.push({ kind, storage });
+      }
+    };
+
+    const collect = (instruction: Instruction, scriptName: string): void => {
+      if (instruction.kind === "bg" || instruction.kind === "image" || instruction.kind === "fg" || instruction.kind === "infg") {
         const kind = instruction.kind === "bg" ? "bg" : "image";
-        const id = `${kind}:${storage}`;
-        if (!seenAssets.has(id)) {
-          seenAssets.add(id);
-          assets.push({ kind, storage });
-        }
+        pushAsset(kind, instruction.storage);
+      } else if (instruction.kind === "partbg") {
+        pushAsset("image", instruction.storage);
+        pushAsset("bg", instruction.bgstorage ?? instruction.crop?.bgStorage);
       } else if (instruction.kind === "raw" && instruction.command === "ev") {
-        const storage = instruction.args.storage;
-        if (storage && !seenAssets.has(`image:${storage}`)) {
-          seenAssets.add(`image:${storage}`);
-          assets.push({ kind: "image", storage });
-        }
+        pushAsset("image", instruction.args.storage);
       } else if (instruction.kind === "play" || instruction.kind === "se" || instruction.kind === "seact") {
-        if (!instruction.storage) return;
         const kind = instruction.kind === "play" ? "bgm" : "se";
-        const id = `audio:${kind}:${instruction.storage}`;
-        if (!seenAssets.has(id)) {
-          seenAssets.add(id);
-          audio.push({ kind, storage: instruction.storage });
+        pushAudio(kind, instruction.storage);
+      } else if (instruction.kind === "playtimeline" && this.timelines) {
+        const tlScene = lookupTimeline(this.timelines, scriptName, instruction.scene);
+        if (tlScene) {
+          for (const bg of tlScene.bg) pushAsset("bg", bg.storage);
+          if (tlScene.layers) {
+            for (const layer of tlScene.layers) pushAsset("image", layer.storage);
+          }
+          for (const entry of tlScene.audio) {
+            if (entry.action === "play") pushAudio(entry.channel, entry.storage);
+          }
         }
       }
     };
@@ -546,7 +566,7 @@ export class Runtime {
       if (cursor.page >= cursor.script.pages.length) {
         atEnd = true;
         if (!cursor.next && nextScript) {
-          queue.push({ script: nextScript, page: 0, index: 0, name: "next", next: true });
+          queue.push({ script: nextScript, page: 0, index: 0, name: nextScriptName ?? "next", next: true });
         }
         continue;
       }
@@ -557,7 +577,7 @@ export class Runtime {
       while (index < page.instructions.length && scanned < budget) {
         const instruction = page.instructions[index]!;
         scanned++;
-        collect(instruction);
+        collect(instruction, cursor.name);
         if (instruction.kind === "jumpIndex") {
           queue.unshift({ ...cursor, index: instruction.target });
           jumped = true;
@@ -591,7 +611,9 @@ export class Runtime {
       }
     }
 
-    return { assets, audio, atEnd };
+    const totalPages = this.context.script.pages.length;
+    const remainingPages = Math.max(0, totalPages - this.context.pc);
+    return { assets, audio, atEnd, remainingPages, totalPages };
   }
 
   /**

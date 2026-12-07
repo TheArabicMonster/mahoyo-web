@@ -93,13 +93,18 @@ async function main() {
   // Focus visible des focus programmatiques (#257) : suivi de modalité clavier/pointeur installé
   // avant tout écran, pour les navigateurs (Firefox) qui ne propagent pas `:focus-visible`.
   installFocusRingFallback();
-  const [manifest, imageDimensions] = await Promise.all([loadManifest(), loadImageDimensions()]);
-  perf.markBoot("manifest-fetched");
   const settingsStore = createLocalSettingsStore();
   // Suivi des CG vues (HUD-15, #208) : progression persistée, enveloppe le résolveur pour marquer
   // chaque image réellement demandée par le rendu.
   const cgProgress = createCgProgress(settingsStore);
-  await cgProgress.load();
+  // Parallélisation du boot : manifest, dimensions, envcolors et progression CG chargent ensemble.
+  const [manifest, imageDimensions, envEffects] = await Promise.all([
+    loadManifest(),
+    loadImageDimensions(),
+    loadEnvColors(),
+    cgProgress.load(),
+  ]);
+  perf.markBoot("manifest-fetched");
   window.addEventListener("pagehide", () => void cgProgress.flush());
   // Galerie sonore (HUD-16, #209) : lecteur indépendant des canaux du jeu.
   const soundEngine = createSoundEngine();
@@ -125,7 +130,6 @@ async function main() {
   );
 
   const chain = await loadChain(resolver);
-  const envEffects = await loadEnvColors();
 
   // Instancie le player avec les vraies factories. L'écran titre propose Start, Load,
   // « Continuer » (autosave), Flowchart, Config et Extra (liste des chapitres).

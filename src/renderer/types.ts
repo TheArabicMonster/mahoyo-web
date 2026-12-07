@@ -256,7 +256,10 @@ export interface StageRenderer {
    * Prépare une image (lookahead) : décodage mutualisé, cache LRU alimenté seulement au succès
    * (#386). `decode:false` se contente de charger/référencer.
    */
-  prepare?(url: string, opts?: { decode?: boolean }): Promise<void>;
+  prepare?(
+    url: string,
+    opts?: { decode?: boolean; fetchPriority?: "high" | "low" | "auto"; signal?: AbortSignal; pin?: boolean },
+  ): Promise<void>;
 
   /** Capture de l'écran courant pour les vignettes de sauvegarde. */
   captureThumbnail(maxWidth: number): Promise<Blob | null>;

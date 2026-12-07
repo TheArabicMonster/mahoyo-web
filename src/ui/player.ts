@@ -41,6 +41,7 @@ import type {
   Step,
   StopReason,
 } from "@/kag/events.js";
+import { getPerfProbe } from "@/core/perf-probe.js";
 import { runTimelineClock, type TimelineClockHandle } from "@/core/timeline-clock.js";
 import type { ParsedScript } from "@/kag/types.js";
 import type {
@@ -80,10 +81,12 @@ export interface RuntimeLike {
   /** Libère un canal SE du pool à la fin de lecture (callback audio, #358). */
   releaseSeChannel?(channel: AudioChannel): void;
   /** Assets visuels/audio à venir depuis la position courante (#367, lookahead). */
-  peekAssets?(budget?: number, nextScript?: ParsedScript): {
+  peekAssets?(budget?: number, nextScript?: ParsedScript, nextScriptName?: string): {
     assets: { kind: "bg" | "image"; storage: string }[];
     audio: { kind: "bgm" | "se"; storage: string }[];
     atEnd: boolean;
+    remainingPages?: number;
+    totalPages?: number;
   };
 }
 
@@ -305,6 +308,8 @@ export class Player implements PlayerCommands {
   private readonly audioPreloads = new Map<string, HTMLAudioElement>();
   private scriptFile = "";
   private scriptCache = new Map<string, ParsedScript>();
+  /** Promesses en vol pour dédupliquer les chargements concurrents de scripts (lookahead vs chain). */
+  private scriptInflight = new Map<string, Promise<ParsedScript | null>>();
   private stageSnap: StageSnapshot = { scene: { bg: null, sprites: [], effect: null }, textbox: { visible: true, frame: true }, text: [], staffroll: null };
   private audioSnap: AudioSnapshot = { loops: [] };
   private history: HistoryEntry[] = [];
@@ -721,6 +726,9 @@ export class Player implements PlayerCommands {
 
   private async beginScript(file: string, label?: string): Promise<void> {
     if (this.state === "loading") return;
+    const perf = getPerfProbe();
+    const switchStartedAt = typeof performance !== "undefined" ? performance.now() : this.deps.now();
+    const scriptCached = this.hasCachedScript(file);
     // Le fondu au noir démarre avec le préchargement (HUD-14, #205) : de là vient l'absence de noir
     // prolongé quand les assets sont prêts. Depuis le titre c'est « titre → jeu », sinon « chargement → scène ».
     const kind: TransitionKind = this.state === "title" ? "title-to-game" : "loading-to-scene";
@@ -729,7 +737,8 @@ export class Player implements PlayerCommands {
       await this.endSession();
       this.setState("loading");
       this.ui.setInputEnabled(false);
-      // Préchargement pendant le fondu : seul le script est lu, rien n'est encore affiché.
+      // Préchargement pendant le fondu : script + pré-décodage du premier écran (BG/sprites/audio)
+      // en parallèle du rideau noir (400–1 400 ms gratuits).
       const script = await this.getScript(file);
       if (!script) {
         // Erreur : on ne réaffiche le titre qu'une fois l'écran noirci, jamais pendant le fondu.
@@ -742,6 +751,7 @@ export class Player implements PlayerCommands {
       }
       const runtime = this.makeRuntime(script, file);
       if (label && !runtime.jump(label)) console.warn(`label introuvable : ${label}`);
+      const openingWarmup = this.predecodeOpeningFrame(runtime, this.abort.signal);
       this.runtime = runtime;
       this.scriptFile = file;
       this.progress.enter(scriptIdOf(file));
@@ -751,6 +761,8 @@ export class Player implements PlayerCommands {
       this.autoPaused = false;
       // Échange des écrans une fois le noir complet : le titre reste visible pendant tout le fondu.
       await transition.black;
+      // Laisse au plus 400 ms supplémentaires si un asset d'ouverture réseau est encore en cours.
+      await this.waitCapped(openingWarmup, Player.CURTAIN_WARMUP_CAP_MS, this.abort.signal);
       this.resetStageState();
       this.stage.clear();
       this.audio.stopAll();
@@ -758,6 +770,12 @@ export class Player implements PlayerCommands {
       // #367 : premier lookahead dès que le runtime est prêt (avant le premier changement de scène).
       this.scheduleLookahead();
       this.startLoop();
+      perf.markScriptSwitch(
+        file,
+        "start",
+        (typeof performance !== "undefined" ? performance.now() : this.deps.now()) - switchStartedAt,
+        scriptCached,
+      );
       // L'écran de chargement cède la place au rideau avant l'apparition de la scène.
       this.ui.setInputEnabled(true);
       await transition.reveal();
@@ -879,9 +897,18 @@ export class Player implements PlayerCommands {
       this.ui.toast(t("toast.saveEmpty"));
       return;
     }
+    const perf = getPerfProbe();
+    const loadStartedAt = typeof performance !== "undefined" ? performance.now() : this.deps.now();
+    const scriptCached = this.hasCachedScript(record.scriptFile);
     // « Chargement → scène » (HUD-14, #205) : le noir couvre la restauration des assets, puis la scène
     // apparaît en `--mh-dur-scene-in`. Le rollback (`restoreEntry` sans transition) n'est pas concerné.
     const transition = this.transitions.start("loading-to-scene");
+    // Lance script + pré-décodage du fond/sprites pendant les 400 ms du fondu au noir.
+    const callStackNames = record.runtime?.callStack?.map((c) => c.scriptName) ?? [];
+    const warmup = Promise.all([
+      ...[record.scriptFile, ...callStackNames].map((name) => this.getScript(name).catch(() => null)),
+      this.predecodeSceneSnapshot(record.stage.scene),
+    ]);
     this.scriptFile = record.scriptFile;
     this.history = [
       {
@@ -900,7 +927,16 @@ export class Player implements PlayerCommands {
     try {
       // Le noir couvre la restauration ; l'écran de chargement stylé n'apparaît qu'après le fondu.
       await transition.black;
-      if (await this.restoreEntry(this.history[0])) this.overlays = [];
+      await this.waitCapped(warmup, Player.CURTAIN_WARMUP_CAP_MS);
+      if (await this.restoreEntry(this.history[0])) {
+        this.overlays = [];
+        perf.markScriptSwitch(
+          record.scriptFile,
+          "load",
+          (typeof performance !== "undefined" ? performance.now() : this.deps.now()) - loadStartedAt,
+          scriptCached,
+        );
+      }
     } catch (err) {
       transition.cancel();
       throw err;
@@ -1271,6 +1307,8 @@ export class Player implements PlayerCommands {
         if (this.mode === "skip") this.setMode("normal");
         this.setState("waiting-choice");
         this.ui.showChoices(next.options.map((o) => o.label));
+        // Profite du temps de décision du joueur (2–5 s) pour précharger toutes les branches.
+        this.prefetchChoiceOptions(next.options.map((o) => o.file), signal);
         const index = await new Promise<number>((resolve) => {
           this.pendingChoice = resolve;
           signal.addEventListener("abort", () => resolve(-1), { once: true });
@@ -1286,6 +1324,9 @@ export class Player implements PlayerCommands {
     }
     if (file === undefined) return false;
 
+    const perf = getPerfProbe();
+    const switchStartedAt = typeof performance !== "undefined" ? performance.now() : this.deps.now();
+    const scriptCached = this.hasCachedScript(file);
     this.setState("loading");
     const ok = await this.runtime!.loadScript(file, undefined, false);
     if (signal.aborted) return false;
@@ -1295,6 +1336,12 @@ export class Player implements PlayerCommands {
     }
     this.scriptFile = file;
     this.progress.enter(scriptIdOf(file));
+    perf.markScriptSwitch(
+      file,
+      "chain",
+      (typeof performance !== "undefined" ? performance.now() : this.deps.now()) - switchStartedAt,
+      scriptCached,
+    );
     return true;
   }
 
@@ -1473,10 +1520,10 @@ export class Player implements PlayerCommands {
     this.ui.setInputEnabled(false);
     try {
       const data = entry.runtime;
-      const names = [data.scriptName, ...data.callStack.map((c) => c.scriptName)];
+      const names = [...new Set([data.scriptName, ...data.callStack.map((c) => c.scriptName)])];
+      const loaded = await Promise.all(names.map(async (name) => [name, await this.getScript(name)] as const));
       const scripts = new Map<string, ParsedScript>();
-      for (const name of names) {
-        const script = await this.getScript(name);
+      for (const [name, script] of loaded) {
         if (!script) throw new Error(`Script introuvable : ${name}`);
         scripts.set(name, script);
       }
@@ -1498,6 +1545,7 @@ export class Player implements PlayerCommands {
       await this.stage.restore(entry.stage, signal);
       if (signal.aborted) return false;
       this.enterGame();
+      this.scheduleLookahead();
       this.startLoop({ step: { position: entry.position, events: [], stop: entry.stop }, record: false });
       return true;
     } catch (err) {
@@ -1520,24 +1568,47 @@ export class Player implements PlayerCommands {
 
   // ── Scripts ──
 
+  private scriptCacheKey(file: string): string {
+    return `${this.settings.language}:${file}`;
+  }
+
+  private hasCachedScript(file: string): boolean {
+    return this.scriptCache.has(this.scriptCacheKey(file));
+  }
+
   private async getScript(file: string): Promise<ParsedScript | null> {
     const language = this.settings.language;
     const cacheKey = `${language}:${file}`;
     const cached = this.scriptCache.get(cacheKey);
     if (cached) return cached;
 
-    let script: ParsedScript | null = null;
-    if (language !== "ja") {
-      const index = this.languageIndexes.get(language);
-      if (index && hasTranslation(index, file)) {
-        script = await this.deps.loadScript(file, language);
+    // Déduplication des chargements en vol (lookahead vs chainToNext / prédiction UI).
+    const existing = this.scriptInflight.get(cacheKey);
+    if (existing) return existing;
+
+    const promise = (async (): Promise<ParsedScript | null> => {
+      let script: ParsedScript | null = null;
+      if (language !== "ja") {
+        const index = this.languageIndexes.get(language);
+        if (index && hasTranslation(index, file)) {
+          script = await this.deps.loadScript(file, language);
+        }
+      }
+      if (!script) {
+        script = await this.deps.loadScript(file);
+      }
+      if (script) this.scriptCache.set(cacheKey, script);
+      return script;
+    })();
+
+    this.scriptInflight.set(cacheKey, promise);
+    try {
+      return await promise;
+    } finally {
+      if (this.scriptInflight.get(cacheKey) === promise) {
+        this.scriptInflight.delete(cacheKey);
       }
     }
-    if (!script) {
-      script = await this.deps.loadScript(file);
-    }
-    if (script) this.scriptCache.set(cacheKey, script);
-    return script;
   }
 
   /** Budget du lookahead (#367) : commandes parcourues, images et audio conservés. */
@@ -1545,6 +1616,139 @@ export class Player implements PlayerCommands {
   private static readonly LOOKAHEAD_MAX_IMAGES = 16;
   private static readonly LOOKAHEAD_MAX_AUDIO = 8;
   private static readonly LOOKAHEAD_CONCURRENCY = 2;
+  /** Plafond d'attente supplémentaire après la fin du fondu au noir pour le pré-décodage d'ouverture (ms). */
+  private static readonly CURTAIN_WARMUP_CAP_MS = 400;
+  /** Pages restantes sous lesquelles le script suivant est préchargé même sans `atEnd`. */
+  private static readonly NEXT_SCRIPT_REMAINING_PAGES = 8;
+  /** Un script court (≤ N pages) déclenche le préchargement de N+1 dès son entrée. */
+  private static readonly SHORT_SCRIPT_PAGES = 15;
+
+  private isSaveDataEnabled(): boolean {
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    return Boolean(connection?.saveData);
+  }
+
+  /** Attend une promesse de préchauffage sans dépasser `capMs` (et annulable via `signal`). */
+  private async waitCapped(task: Promise<unknown>, capMs: number, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        task.catch(() => {}),
+        new Promise<void>((resolve) => {
+          const onAbort = () => resolve();
+          signal?.addEventListener("abort", onAbort, { once: true });
+          timer = setTimeout(() => {
+            signal?.removeEventListener("abort", onAbort);
+            resolve();
+          }, capMs);
+        }),
+      ]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  }
+
+  /** Résout la/les prochaine(s) cible(s) de script (interlude en file, enchaînement linéaire ou choix). */
+  private resolveUpcomingScripts(runtime: RuntimeLike | null): string[] {
+    if (this.chainQueue.length > 0) return [this.chainQueue[0]!];
+    if (!this.chain || !this.scriptFile) return [];
+    const evalCondition = runtime?.evaluateCondition
+      ? (expr: string) => runtime.evaluateCondition!(expr)
+      : undefined;
+    const next = resolveNext(this.chain, this.scriptFile, evalCondition);
+    if (next.kind === "script") return [next.file];
+    if (next.kind === "choice") return [...new Set(next.options.map((o) => o.file))];
+    return [];
+  }
+
+  /** Pré-décode les premiers visuels et l'audio d'ouverture d'un runtime prêt (pendant le rideau noir). */
+  private async predecodeOpeningFrame(runtime: RuntimeLike, signal?: AbortSignal): Promise<void> {
+    if (this.isSaveDataEnabled() || !runtime.peekAssets || signal?.aborted) return;
+    const peek = runtime.peekAssets(16);
+    this.preloadAudio(peek.audio);
+    const urls = this.resolveAssetUrls(peek.assets, 6);
+    if (urls.length === 0 || !this.stage.prepare) return;
+    await Promise.all(
+      urls.map((url) => this.stage.prepare!(url, { decode: true, fetchPriority: "high", signal }).catch(() => {})),
+    );
+  }
+
+  /** Pré-décode le fond et les sprites d'un snapshot de sauvegarde (pendant le rideau noir). */
+  private async predecodeSceneSnapshot(scene: StageSnapshot["scene"], signal?: AbortSignal): Promise<void> {
+    if (this.isSaveDataEnabled() || !this.stage.prepare || signal?.aborted) return;
+    const urls: string[] = [];
+    const seen = new Set<string>();
+    const add = (url: string) => {
+      if (url && !seen.has(url)) {
+        seen.add(url);
+        urls.push(url);
+      }
+    };
+    if (scene.bg && scene.bg !== "black" && scene.bg !== "white" && scene.bg !== "void") {
+      add(this.deps.resolver.background(scene.bg));
+    }
+    for (const sprite of scene.sprites ?? []) {
+      if (sprite.storage && sprite.storage !== "black" && sprite.storage !== "white" && sprite.storage !== "void") {
+        add(this.deps.resolver.image(sprite.storage));
+      }
+      if (sprite.crop?.bgStorage) {
+        add(this.deps.resolver.background(sprite.crop.bgStorage));
+      }
+    }
+    if (urls.length === 0) return;
+    await Promise.all(
+      urls.map((url) => this.stage.prepare!(url, { decode: true, fetchPriority: "high", signal }).catch(() => {})),
+    );
+  }
+
+  /** Précharge les scripts et premiers visuels de toutes les branches d'un choix affiché. */
+  private prefetchChoiceOptions(files: readonly string[], signal: AbortSignal): void {
+    if (this.isSaveDataEnabled() || files.length === 0) return;
+    const unique = [...new Set(files)];
+    void (async () => {
+      for (const file of unique) {
+        if (signal.aborted) return;
+        const script = await this.getScript(file).catch(() => null);
+        if (!script || signal.aborted) continue;
+        const tempRuntime = this.makeTempPeekRuntime(script, file);
+        const peek = tempRuntime?.peekAssets?.(16);
+        if (!peek) continue;
+        this.preloadAudio(peek.audio);
+        const urls = this.resolveAssetUrls(peek.assets, 4);
+        await Promise.all(
+          urls.map((url) => this.stage.prepare?.(url, { decode: true, fetchPriority: "low", signal }).catch(() => {})),
+        );
+      }
+    })();
+  }
+
+  /** Instancie un runtime éphémère sans effets de bord audio uniquement pour `peekAssets` sur un script cible. */
+  private makeTempPeekRuntime(script: ParsedScript, name: string): RuntimeLike | null {
+    try {
+      const rt = this.deps.createRuntime(script, name);
+      rt.timelines = this.timelines;
+      return rt;
+    } catch {
+      return null;
+    }
+  }
+
+  private resolveAssetUrls(
+    assets: readonly { kind: "bg" | "image"; storage: string }[],
+    limit: number,
+  ): string[] {
+    const urls: string[] = [];
+    const seen = new Set<string>();
+    for (const asset of assets) {
+      const url = asset.kind === "bg" ? this.deps.resolver.background(asset.storage) : this.deps.resolver.image(asset.storage);
+      if (seen.has(url)) continue;
+      seen.add(url);
+      urls.push(url);
+      if (urls.length >= limit) break;
+    }
+    return urls;
+  }
 
   /** Annule le préchargement lookahead (skip, chargement, saut de flowchart, fin de session). */
   private cancelLookahead(): void {
@@ -1559,8 +1763,7 @@ export class Player implements PlayerCommands {
   private scheduleLookahead(): void {
     if (this.lookaheadRunning || this.lookaheadController) return;
     if (!this.runtime?.peekAssets) return;
-    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
-    if (connection?.saveData) return;
+    if (this.isSaveDataEnabled()) return;
     const controller = new AbortController();
     this.lookaheadController = controller;
     void this.runLookahead(controller);
@@ -1574,38 +1777,41 @@ export class Player implements PlayerCommands {
       const runtime = this.runtime;
       if (!runtime?.peekAssets || signal.aborted) return;
       const peek = runtime.peekAssets(Player.LOOKAHEAD_BUDGET);
-      let images = peek.assets;
-      if (peek.atEnd && this.chain) {
-        const evalCondition = runtime.evaluateCondition
-          ? (expr: string) => runtime.evaluateCondition!(expr)
-          : undefined;
-        const next = resolveNext(this.chain, this.scriptFile, evalCondition);
-        if (next.kind === "script") {
-          const script = await this.getScript(next.file);
+      let images = [...peek.assets];
+      let audio = [...peek.audio];
+
+      const shouldWarmNext =
+        peek.atEnd ||
+        (peek.remainingPages !== undefined && peek.remainingPages <= Player.NEXT_SCRIPT_REMAINING_PAGES) ||
+        (peek.totalPages !== undefined && peek.totalPages <= Player.SHORT_SCRIPT_PAGES);
+
+      if (shouldWarmNext) {
+        const upcoming = this.resolveUpcomingScripts(runtime);
+        for (const nextFile of upcoming) {
+          if (signal.aborted) return;
+          const script = await this.getScript(nextFile);
           if (script && !signal.aborted) {
-            images = images.concat(runtime.peekAssets(Player.LOOKAHEAD_BUDGET, script).assets);
+            const nextPeek = peek.atEnd
+              ? runtime.peekAssets(Player.LOOKAHEAD_BUDGET, script, nextFile)
+              : this.makeTempPeekRuntime(script, nextFile)?.peekAssets?.(24);
+            if (nextPeek) {
+              images = images.concat(nextPeek.assets);
+              audio = audio.concat(nextPeek.audio);
+            }
           }
         }
       }
       if (signal.aborted) return;
 
-      this.preloadAudio(peek.audio);
-      const urls: string[] = [];
-      const seen = new Set<string>();
-      for (const asset of images) {
-        const url = asset.kind === "bg" ? this.deps.resolver.background(asset.storage) : this.deps.resolver.image(asset.storage);
-        if (seen.has(url)) continue;
-        seen.add(url);
-        urls.push(url);
-        if (urls.length >= Player.LOOKAHEAD_MAX_IMAGES) break;
-      }
+      this.preloadAudio(audio);
+      const urls = this.resolveAssetUrls(images, Player.LOOKAHEAD_MAX_IMAGES);
 
       let cursor = 0;
       const worker = async (): Promise<void> => {
         while (!signal.aborted && cursor < urls.length) {
           const url = urls[cursor++]!;
           // #386 : passer par le cache décodé du renderer, pas par une Map séparée.
-          await this.stage.prepare?.(url, { decode: true });
+          await this.stage.prepare?.(url, { decode: true, signal });
         }
       };
       await Promise.all(Array.from({ length: Player.LOOKAHEAD_CONCURRENCY }, worker));
