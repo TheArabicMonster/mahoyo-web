@@ -271,14 +271,31 @@ const BENCH_HOOKS_JS = String.raw`
       for (const entry of list.getEntries()) bench.events.push({ startTime: entry.startTime, duration: entry.duration, interactionId: entry.interactionId || 0 });
     }).observe({ type: "event", buffered: true, durationThreshold: 16 });
   } catch {}
+  const currentBgSrc = () => {
+    const front = document.querySelector('#stage-bg .mh-stage-bg-layer[data-front="true"]');
+    if (front && getComputedStyle(front).display !== "none") {
+      const src = front.getAttribute("src") || "";
+      if (src) return src;
+    }
+    const transformed = document.querySelector("#stage-bg .mh-stage-bg-img");
+    if (transformed && getComputedStyle(transformed).display !== "none") {
+      const src = transformed.getAttribute("src") || "";
+      if (src) return src;
+    }
+    const layers = document.querySelectorAll("#stage-bg .mh-stage-bg-layer");
+    for (const img of layers) {
+      if (getComputedStyle(img).display === "none") continue;
+      const src = img.getAttribute("src") || "";
+      if (src) return src;
+    }
+    const element = document.querySelector("#stage-bg");
+    return element ? getComputedStyle(element).backgroundImage : "";
+  };
   const watchBg = () => {
-    const element = document.querySelector(".mh-stage-bg");
-    if (element) {
-      const bg = getComputedStyle(element).backgroundImage;
-      if (bg !== bench.lastBg) {
-        if (bench.lastBg !== "") bench.bgChanges.push({ at: Math.round(performance.now() * 100) / 100, bg });
-        bench.lastBg = bg;
-      }
+    const bg = currentBgSrc();
+    if (bg && bg !== "none" && bg !== bench.lastBg) {
+      if (bench.lastBg !== "") bench.bgChanges.push({ at: Math.round(performance.now() * 100) / 100, bg });
+      bench.lastBg = bg;
     }
     requestAnimationFrame(watchBg);
   };
@@ -346,12 +363,13 @@ async function captureSceneChanges(
       const paintMs = await page.evaluate(
         () => new Promise<number>((resolvePaint) => requestAnimationFrame(() => requestAnimationFrame(() => resolvePaint(performance.now())))),
       );
-      // Les storages réels contiennent des parenthèses (`-(曇).png`) : découper explicitement url("…").
+      // Les storages réels contiennent des parenthèses (`-(曇).png`) : découper explicitement url("…"),
+      // ou accepter directement l'attribut `src` des calques `<img>` double tampon (#373).
       const rawUrl =
         change.bg.match(/url\("([^"]*)"\)/)?.[1] ??
         change.bg.match(/url\('([^']*)'\)/)?.[1] ??
         change.bg.match(/url\((.*)\)$/)?.[1] ??
-        "";
+        change.bg;
       const storage = decodeURIComponent(rawUrl.split("/").pop() ?? "").replace(/\.(png|jpg|jpeg|webp)$/i, "");
       const resources = await page.evaluate(() =>
         performance.getEntriesByType("resource").map((entry) => ({
