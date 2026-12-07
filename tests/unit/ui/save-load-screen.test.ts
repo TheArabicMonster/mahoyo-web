@@ -163,7 +163,7 @@ describe("SaveLoadScreen", () => {
       q("[data-slot='1'] .mh-sl-load")!.click();
       await vi.waitFor(() => expect(commands.load).toHaveBeenCalledWith(1));
       expect(confirm).toHaveBeenCalledTimes(1);
-      expect(confirm.mock.calls[0]![0]).toBe("Charger « Slot 1 » ?");
+      expect(confirm.mock.calls[0]![0]).toBe("Charger «\u00a0Slot 1\u00a0»\u00a0?");
       expect(confirm.mock.calls[0]![1]).toEqual({ defaultButton: "yes" });
     });
 
