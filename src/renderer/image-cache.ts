@@ -75,6 +75,8 @@ export class DecodedImageCache {
   private readonly limitBytes: number;
   private readonly estimateBytes: (url: string) => number | null;
   private readonly entries = new Map<string, DecodedCacheEntry>();
+  /** URLs prioritaires (scène N+1 / P0) protégées contre l'éviction tant que d'autres entrées existent. */
+  private readonly pinned = new Set<string>();
   private bytes = 0;
   private hits = 0;
   private misses = 0;
@@ -157,9 +159,26 @@ export class DecodedImageCache {
     this.knownCosts.set(url, cost);
   }
 
+  /** Remplace l'ensemble d'URLs épinglées (protégées en priorité contre l'éviction LRU). */
+  setPinned(urls: Iterable<string>): void {
+    this.pinned.clear();
+    for (const url of urls) if (url) this.pinned.add(url);
+  }
+
+  /** Épingle une URL (la protège tant que des entrées non épinglées peuvent être évincées). */
+  pin(url: string): void {
+    if (url) this.pinned.add(url);
+  }
+
+  /** Lève l'épinglage d'une URL. */
+  unpin(url: string): void {
+    this.pinned.delete(url);
+  }
+
   clear(): void {
     this.entries.clear();
     this.knownCosts.clear();
+    this.pinned.clear();
     this.bytes = 0;
   }
 
@@ -182,10 +201,19 @@ export class DecodedImageCache {
   private knownCosts = new Map<string, number>();
 
   private evictOldest(): void {
-    const oldest = this.entries.keys().next().value;
-    if (oldest === undefined) return;
-    const entry = this.entries.get(oldest);
-    this.entries.delete(oldest);
+    // Évince d'abord la plus ancienne entrée non épinglée ; si tout est épinglé, respecte
+    // quand même strictement le plafond mémoire en évinçant la plus ancienne.
+    let victim: string | undefined;
+    for (const key of this.entries.keys()) {
+      if (!this.pinned.has(key)) {
+        victim = key;
+        break;
+      }
+    }
+    if (victim === undefined) victim = this.entries.keys().next().value;
+    if (victim === undefined) return;
+    const entry = this.entries.get(victim);
+    this.entries.delete(victim);
     if (entry) this.bytes -= entry.bytes;
     this.evictions += 1;
   }

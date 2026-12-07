@@ -567,6 +567,8 @@ export class DomUIManager implements UIManager {
         load: () => run((c) => c.openScreen("load")),
         flowchart: () => run((c) => c.openScreen("flowchart")),
         config: () => run((c) => c.openScreen("settings")),
+        prefetchStart: (file) => this.commands?.prefetchTarget?.({ file }),
+        prefetchContinue: () => this.commands?.prefetchTarget?.({ slot: "auto" }),
         // HUD-15 (#208) : la galerie n'est proposée que si le manifeste contient des CG.
         ...(cgCatalogSize(this.cgCatalogFor()) > 0 ? { cgMode: () => run(() => this.openCgMode()) } : {}),
         // HUD-16 (#209) : Sound mode n'est proposé que si le manifeste contient des BGM.
@@ -661,6 +663,9 @@ export class DomUIManager implements UIManager {
         },
         onToggleRevealAll: (revealAll) => {
           if (this.inputEnabled) this.commands?.updateSettings({ flowchartRevealAll: revealAll });
+        },
+        onPrefetch: (node) => {
+          this.commands?.prefetchTarget?.({ file: node.file });
         },
       },
       () => {

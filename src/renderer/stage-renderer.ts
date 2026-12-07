@@ -834,6 +834,7 @@ export class DomStageRenderer implements StageRenderer {
     opts: { decode?: boolean; fetchPriority?: "high" | "low" | "auto"; signal?: AbortSignal; pin?: boolean } = {},
   ): Promise<void> {
     if (!url || opts.signal?.aborted) return;
+    if (opts.pin) this.decodedImages.pin(url);
     await ensureDecoded(url, opts.signal, {
       cache: this.decodedImages,
       inflight: this.decodeInflight,
@@ -841,6 +842,10 @@ export class DomStageRenderer implements StageRenderer {
       timeoutMs: 5000,
     });
     if (opts.decode === false) return;
+  }
+
+  pinLookahead(urls: readonly string[]): void {
+    this.decodedImages.setPinned(urls);
   }
 
   async preload(assets: readonly AssetRef[], signal?: AbortSignal): Promise<void> {

@@ -109,4 +109,23 @@ describe("DecodedImageCache — dimensions et statistiques", () => {
     expect(cache.stats()).toMatchObject({ entries: 0, bytes: 0 });
     expect(cache.size).toBe(0);
   });
+
+  it("l'épinglage protège les URLs P0 de l'éviction tout en respectant le plafond", () => {
+    const cache = new DecodedImageCache({ limitBytes: 300 });
+    cache.set("p0", img("p0"), 100);
+    cache.set("old1", img("old1"), 100);
+    cache.set("old2", img("old2"), 100);
+    cache.setPinned(["p0"]);
+    // Ajout d'une 4e entrée : `old1` (plus ancienne non épinglée) doit partir, pas `p0`.
+    cache.set("new1", img("new1"), 100);
+    expect(cache.has("p0")).toBe(true);
+    expect(cache.has("old1")).toBe(false);
+    expect(cache.stats().bytes).toBeLessThanOrEqual(300);
+
+    // Si tout est épinglé, le plafond mémoire reste strictement respecté.
+    cache.setPinned(["p0", "old2", "new1"]);
+    cache.set("new2", img("new2"), 100);
+    expect(cache.stats().bytes).toBeLessThanOrEqual(300);
+    expect(cache.has("new2")).toBe(true);
+  });
 });

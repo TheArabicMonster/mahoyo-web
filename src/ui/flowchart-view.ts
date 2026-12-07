@@ -72,6 +72,8 @@ export type FlowchartData = {
   replay?: ReplayDeps["replay"];
   /** Bascule de l'option `flowchartRevealAll` directement depuis l'écran Flowchart. */
   onToggleRevealAll?: (revealAll: boolean) => void;
+  /** Préchargement opportuniste d'un nœud inspecté ou survolé dans le flowchart. */
+  onPrefetch?: (node: { id: string; file: string }) => void;
 };
 
 // ---------------------------------------------------------------------------
@@ -1287,6 +1289,8 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
   const openDetail = (target: HTMLElement, nodeId: string): void => {
     const details = describeNode(graph, nodeId, states.get(nodeId), data.story, layout.endings, data.chapters, data.thumbnail);
     if (!details) return;
+    // Précharge le script et son premier écran dès l'ouverture du volet de détail.
+    data.onPrefetch?.({ id: details.id, file: details.file });
     closeDetail(false);
     selected = target;
     target.dataset.selected = "true";
@@ -1315,6 +1319,29 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
     if (!node) return;
     openDetail(target, node.id);
   });
+  if (data.onPrefetch) {
+    let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+    let lastHoveredId: string | null = null;
+    scroller.addEventListener("pointerover", (ev) => {
+      const target = ev.target instanceof Element ? ev.target.closest<HTMLElement>(".mh-flow-node[data-n]") : null;
+      if (!target) return;
+      const node = graph.nodes[Number(target.dataset.n)];
+      if (!node || node.id === lastHoveredId || !isInteractive(states.get(node.id))) return;
+      lastHoveredId = node.id;
+      if (hoverTimer !== undefined) clearTimeout(hoverTimer);
+      hoverTimer = setTimeout(() => {
+        hoverTimer = undefined;
+        data.onPrefetch?.({ id: node.id, file: node.file });
+      }, 150);
+    });
+    scroller.addEventListener("pointerleave", () => {
+      if (hoverTimer !== undefined) {
+        clearTimeout(hoverTimer);
+        hoverTimer = undefined;
+      }
+      lastHoveredId = null;
+    });
+  }
 
   // ── Clavier par nœud (FLOW-07, #206) : flèches = voisin par arête, Entrée = volet, Home/End, Échap ──
   const live = renderLiveRegion();

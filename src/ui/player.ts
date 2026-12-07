@@ -4,6 +4,7 @@ import { Runtime, type RuntimeSaveData } from "@/kag/runtime.js";
 import { applyStageSnapshot, reduceAudio } from "@/kag/stage-state.js";
 import type { ReviewSnapshot } from "./review-mode.js";
 import { audioPreloadPolicy, WebAudioPlayer } from "@/renderer/audio-manager.js";
+import { detectIos } from "@/renderer/image-cache.js";
 import { createAssetResolver, type AssetResolver } from "@/core/asset-resolver.js";
 import { applyViewportLayout, computeViewportLayout } from "@/core/display.js";
 import { defaultShortcuts } from "@/core/shortcuts.js";
@@ -57,6 +58,7 @@ import type {
   OverlayScreen,
   PlayMode,
   PlayerCommands,
+  PrefetchTarget,
   SaveMetaUpdate,
   SaveSlot,
   ScriptSummary,
@@ -304,6 +306,8 @@ export class Player implements PlayerCommands {
   /** Préchargement lookahead (#367) : contrôleur d'annulation et références bornées. */
   private lookaheadController: AbortController | null = null;
   private lookaheadRunning = false;
+  /** Préchargement prédictif sur intention UI (Titre, Flowchart, Charger). */
+  private prefetchController: AbortController | null = null;
   /** Médias préchargés partagés avec l'AudioManager (#394) : un élément par URL. */
   private readonly audioPreloads = new Map<string, HTMLAudioElement>();
   private scriptFile = "";
@@ -546,7 +550,10 @@ export class Player implements PlayerCommands {
   setMode(mode: PlayMode): void {
     if (this.state === "title" || this.state === "loading") return;
     this.mode = mode;
-    if (mode === "skip") this.cancelLookahead();
+    if (mode === "skip") {
+      this.cancelLookahead();
+      this.scheduleSkipLookahead();
+    }
     if (mode === "skip" && this.applying) this.stage.hurry();
     this.pushStatus();
     this.rearm?.();
@@ -1048,6 +1055,8 @@ export class Player implements PlayerCommands {
   /** Annule la session courante et attend la fin de la boucle avant de toucher aux renderers. */
   private async endSession(): Promise<void> {
     this.cancelLookahead();
+    this.prefetchController?.abort();
+    this.prefetchController = null;
     this.abort.abort();
     this.pendingChoice?.(-1);
     this.ui.hideChoices();
@@ -1566,6 +1575,51 @@ export class Player implements PlayerCommands {
     }
   }
 
+  /**
+   * Préchargement prédictif sur intention UI (survol Titre, ouverture volet Flowchart, survol slot Charger).
+   * Annulable, dédupliqué, respecte `saveData`.
+   */
+  prefetchTarget(target: PrefetchTarget): void {
+    if (this.isSaveDataEnabled()) return;
+    this.prefetchController?.abort();
+    const controller = new AbortController();
+    this.prefetchController = controller;
+    const signal = controller.signal;
+    void (async () => {
+      try {
+        if ("slot" in target) {
+          const record = await this.deps.saveStore.get(target.slot);
+          if (!record || signal.aborted) return;
+          const names = [...new Set([record.scriptFile, ...(record.runtime?.callStack?.map((c) => c.scriptName) ?? [])])];
+          await Promise.all([
+            ...names.map((name) => this.getScript(name).catch(() => null)),
+            this.predecodeSceneSnapshot(record.stage.scene, signal),
+          ]);
+          return;
+        }
+        const script = await this.getScript(target.file);
+        if (!script || signal.aborted) return;
+        if (target.scene) {
+          await this.predecodeSceneSnapshot(target.scene, signal);
+          return;
+        }
+        const tempRuntime = this.makeTempPeekRuntime(script, target.file);
+        if (target.label) tempRuntime?.jump(target.label);
+        const peek = tempRuntime?.peekAssets?.(16);
+        if (!peek || signal.aborted) return;
+        this.preloadAudio(peek.audio);
+        const urls = this.resolveAssetUrls(peek.assets, 4);
+        await Promise.all(
+          urls.map((url) => this.stage.prepare?.(url, { decode: true, fetchPriority: "low", signal }).catch(() => {})),
+        );
+      } catch {
+        // Préchargement opportuniste : jamais bloquant.
+      } finally {
+        if (this.prefetchController === controller) this.prefetchController = null;
+      }
+    })();
+  }
+
   // ── Scripts ──
 
   private scriptCacheKey(file: string): string {
@@ -1611,17 +1665,24 @@ export class Player implements PlayerCommands {
     }
   }
 
-  /** Budget du lookahead (#367) : commandes parcourues, images et audio conservés. */
-  private static readonly LOOKAHEAD_BUDGET = 40;
-  private static readonly LOOKAHEAD_MAX_IMAGES = 16;
-  private static readonly LOOKAHEAD_MAX_AUDIO = 8;
-  private static readonly LOOKAHEAD_CONCURRENCY = 2;
+  /** Budget du lookahead (#367 + Phase 2) : commandes parcourues, images et audio conservés. */
+  private static readonly LOOKAHEAD_BUDGET = 120;
+  private static readonly LOOKAHEAD_MAX_IMAGES = 24;
+  private static readonly LOOKAHEAD_MAX_AUDIO = 12;
+  private static readonly LOOKAHEAD_P0_COUNT = 3;
   /** Plafond d'attente supplémentaire après la fin du fondu au noir pour le pré-décodage d'ouverture (ms). */
   private static readonly CURTAIN_WARMUP_CAP_MS = 400;
   /** Pages restantes sous lesquelles le script suivant est préchargé même sans `atEnd`. */
   private static readonly NEXT_SCRIPT_REMAINING_PAGES = 8;
   /** Un script court (≤ N pages) déclenche le préchargement de N+1 dès son entrée. */
   private static readonly SHORT_SCRIPT_PAGES = 15;
+
+  private lookaheadConcurrency(): number {
+    const nav = typeof navigator !== "undefined" ? (navigator as Navigator & { deviceMemory?: number }) : null;
+    const memory = typeof nav?.deviceMemory === "number" ? nav.deviceMemory : undefined;
+    const isMobile = detectIos() || (memory !== undefined && memory <= 4);
+    return isMobile ? 2 : 4;
+  }
 
   private isSaveDataEnabled(): boolean {
     const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
@@ -1750,17 +1811,23 @@ export class Player implements PlayerCommands {
     return urls;
   }
 
-  /** Annule le préchargement lookahead (skip, chargement, saut de flowchart, fin de session). */
+  /** Annule le préchargement lookahead (chargement, saut de flowchart, fin de session). */
   private cancelLookahead(): void {
     this.lookaheadController?.abort();
     this.lookaheadController = null;
   }
 
   /**
-   * Précharge en temps mort les assets à venir (#367, PERF-04) : au plus 2 images à la fois,
-   * priorités basses, références conservées ; respecte `navigator.connection.saveData`.
+   * Précharge les assets à venir (#367, PERF-04, Phase 2) en deux niveaux :
+   * - P0 (prochain fond / sprites imminents + ouverture N+1) immédiatement en priorité haute et épinglés ;
+   * - P1 (reste du budget 120 commandes) en temps mort à priorité basse ;
+   * respecte `navigator.connection.saveData`.
    */
   private scheduleLookahead(): void {
+    if (this.mode === "skip") {
+      this.scheduleSkipLookahead();
+      return;
+    }
     if (this.lookaheadRunning || this.lookaheadController) return;
     if (!this.runtime?.peekAssets) return;
     if (this.isSaveDataEnabled()) return;
@@ -1769,14 +1836,89 @@ export class Player implements PlayerCommands {
     void this.runLookahead(controller);
   }
 
+  /**
+   * Lookahead dédié au mode `skip` / avance rapide : saute `whenIdle()` et les SE/voix,
+   * précharge uniquement le script suivant et les prochains fonds (`bg`) en haute priorité.
+   */
+  private scheduleSkipLookahead(): void {
+    if (this.lookaheadRunning || this.lookaheadController) return;
+    if (!this.runtime?.peekAssets) return;
+    if (this.isSaveDataEnabled()) return;
+    const controller = new AbortController();
+    this.lookaheadController = controller;
+    void this.runSkipLookahead(controller);
+  }
+
+  private async runSkipLookahead(controller: AbortController): Promise<void> {
+    this.lookaheadRunning = true;
+    const signal = controller.signal;
+    try {
+      const runtime = this.runtime;
+      if (!runtime?.peekAssets || signal.aborted) return;
+      const peek = runtime.peekAssets(Player.LOOKAHEAD_BUDGET);
+      let bgs = peek.assets.filter((a) => a.kind === "bg");
+      const upcoming = this.resolveUpcomingScripts(runtime);
+      for (const nextFile of upcoming) {
+        if (signal.aborted) return;
+        const script = await this.getScript(nextFile);
+        if (script && !signal.aborted) {
+          const nextPeek = this.makeTempPeekRuntime(script, nextFile)?.peekAssets?.(32);
+          if (nextPeek) bgs = bgs.concat(nextPeek.assets.filter((a) => a.kind === "bg"));
+        }
+      }
+      if (signal.aborted) return;
+      const urls = this.resolveAssetUrls(bgs, 10);
+      this.stage.pinLookahead?.(urls.slice(0, Player.LOOKAHEAD_P0_COUNT));
+      await this.runImagePool(urls, this.lookaheadConcurrency(), "high", signal, true);
+    } catch {
+      // Préchargement opportuniste : jamais bloquant.
+    } finally {
+      if (this.lookaheadController === controller) this.lookaheadController = null;
+      this.lookaheadRunning = false;
+    }
+  }
+
+  private async runImagePool(
+    urls: readonly string[],
+    concurrency: number,
+    fetchPriority: "high" | "low",
+    signal: AbortSignal,
+    pin = false,
+  ): Promise<void> {
+    if (urls.length === 0 || !this.stage.prepare) return;
+    let cursor = 0;
+    const worker = async (): Promise<void> => {
+      while (!signal.aborted && cursor < urls.length) {
+        const url = urls[cursor++]!;
+        // #386 : passer par le cache décodé du renderer, pas par une Map séparée.
+        await this.stage.prepare?.(url, { decode: true, fetchPriority, signal, pin });
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(concurrency, urls.length) }, worker));
+  }
+
   private async runLookahead(controller: AbortController): Promise<void> {
     this.lookaheadRunning = true;
     const signal = controller.signal;
     try {
-      await this.whenIdle();
       const runtime = this.runtime;
       if (!runtime?.peekAssets || signal.aborted) return;
       const peek = runtime.peekAssets(Player.LOOKAHEAD_BUDGET);
+
+      // File P0 (immédiate, sans attendre requestIdleCallback) : prochains visuels immédiats.
+      const immediateUrls = this.resolveAssetUrls(peek.assets, Player.LOOKAHEAD_P0_COUNT);
+      const p0Set = new Set(immediateUrls);
+      this.stage.pinLookahead?.(immediateUrls);
+      this.preloadAudio(peek.audio.slice(0, 4));
+      if (immediateUrls.length > 0) {
+        await this.runImagePool(immediateUrls, Math.min(2, this.lookaheadConcurrency()), "high", signal, true);
+      }
+      if (signal.aborted) return;
+
+      // File P1 (temps mort) : suite de la scène + script suivant / interludes / choix.
+      await this.whenIdle();
+      if (signal.aborted || this.runtime !== runtime) return;
+
       let images = [...peek.assets];
       let audio = [...peek.audio];
 
@@ -1785,6 +1927,7 @@ export class Player implements PlayerCommands {
         (peek.remainingPages !== undefined && peek.remainingPages <= Player.NEXT_SCRIPT_REMAINING_PAGES) ||
         (peek.totalPages !== undefined && peek.totalPages <= Player.SHORT_SCRIPT_PAGES);
 
+      const nextP0Urls: string[] = [];
       if (shouldWarmNext) {
         const upcoming = this.resolveUpcomingScripts(runtime);
         for (const nextFile of upcoming) {
@@ -1797,6 +1940,13 @@ export class Player implements PlayerCommands {
             if (nextPeek) {
               images = images.concat(nextPeek.assets);
               audio = audio.concat(nextPeek.audio);
+              const firstNext = this.resolveAssetUrls(nextPeek.assets, 2);
+              for (const u of firstNext) {
+                if (!p0Set.has(u)) {
+                  p0Set.add(u);
+                  nextP0Urls.push(u);
+                }
+              }
             }
           }
         }
@@ -1804,17 +1954,14 @@ export class Player implements PlayerCommands {
       if (signal.aborted) return;
 
       this.preloadAudio(audio);
-      const urls = this.resolveAssetUrls(images, Player.LOOKAHEAD_MAX_IMAGES);
+      if (nextP0Urls.length > 0) {
+        this.stage.pinLookahead?.([...p0Set]);
+        await this.runImagePool(nextP0Urls, 2, "high", signal, true);
+        if (signal.aborted) return;
+      }
 
-      let cursor = 0;
-      const worker = async (): Promise<void> => {
-        while (!signal.aborted && cursor < urls.length) {
-          const url = urls[cursor++]!;
-          // #386 : passer par le cache décodé du renderer, pas par une Map séparée.
-          await this.stage.prepare?.(url, { decode: true, signal });
-        }
-      };
-      await Promise.all(Array.from({ length: Player.LOOKAHEAD_CONCURRENCY }, worker));
+      const p1Urls = this.resolveAssetUrls(images, Player.LOOKAHEAD_MAX_IMAGES).filter((u) => !p0Set.has(u));
+      await this.runImagePool(p1Urls, this.lookaheadConcurrency(), "low", signal, false);
     } catch {
       // Préchargement opportuniste : jamais bloquant pour la lecture.
     } finally {

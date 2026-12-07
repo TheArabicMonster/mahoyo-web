@@ -261,6 +261,9 @@ export interface StageRenderer {
     opts?: { decode?: boolean; fetchPriority?: "high" | "low" | "auto"; signal?: AbortSignal; pin?: boolean },
   ): Promise<void>;
 
+  /** Épingle les URLs P0 du lookahead dans le cache décodé pour éviter leur éviction prématurée. */
+  pinLookahead?(urls: readonly string[]): void;
+
   /** Capture de l'écran courant pour les vignettes de sauvegarde. */
   captureThumbnail(maxWidth: number): Promise<Blob | null>;
 

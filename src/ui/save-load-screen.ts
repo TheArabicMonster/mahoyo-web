@@ -306,6 +306,25 @@ export class SaveLoadScreen {
     info.append(head, date, this.makeComment(slot, index));
 
     card.append(thumb, info, this.makeLock(slot, index), this.makeActions(slot, index));
+    if (this.mode === "load" && this.deps.commands.prefetchTarget) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const arm = () => {
+        if (timer !== undefined) clearTimeout(timer);
+        timer = setTimeout(() => {
+          timer = undefined;
+          this.deps.commands.prefetchTarget?.({ file: d.scriptFile, scene: d.stage.scene });
+        }, 120);
+      };
+      const cancel = () => {
+        if (timer !== undefined) {
+          clearTimeout(timer);
+          timer = undefined;
+        }
+      };
+      card.addEventListener("pointerenter", arm);
+      card.addEventListener("focusin", arm);
+      card.addEventListener("pointerleave", cancel);
+    }
     return card;
   }
 

@@ -46,6 +46,10 @@ export type TitleActions = {
   cgMode?(): void;
   /** Écran Sound (HUD-16, #209). Absent : l'entrée Soundmode est grisée. */
   soundMode?(): void;
+  /** Précharge le premier script sur survol/focus de Start (optionnel). */
+  prefetchStart?(file: string): void;
+  /** Précharge l'autosave sur survol/focus de Continuer (optionnel). */
+  prefetchContinue?(): void;
 };
 
 export type TitleScreenOptions = {
@@ -136,11 +140,40 @@ export function createTitleScreen(options: TitleScreenOptions): TitleScreen {
   nav.setAttribute("aria-label", t("title.menu"));
   nav.tabIndex = -1;
 
+  const bindHoverPrefetch = (btn: HTMLButtonElement, fn?: () => void): void => {
+    if (!fn) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const arm = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = undefined;
+        fn();
+      }, 120);
+    };
+    const cancel = () => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+    };
+    btn.addEventListener("pointerenter", arm);
+    btn.addEventListener("focus", arm);
+    btn.addEventListener("pointerleave", cancel);
+  };
+
   const first = scripts[0];
   const buttons: HTMLButtonElement[] = [];
-  if (first) buttons.push(entry(t("title.entry.start"), "start", () => actions.start(first.file), "mh-ui-new-game"));
+  if (first) {
+    const startBtn = entry(t("title.entry.start"), "start", () => actions.start(first.file), "mh-ui-new-game");
+    bindHoverPrefetch(startBtn, actions.prefetchStart ? () => actions.prefetchStart!(first.file) : undefined);
+    buttons.push(startBtn);
+  }
   buttons.push(entry(t("title.entry.load"), "load", () => actions.load()));
-  if (hasContinue) buttons.push(entry(t("title.continue"), "continue", () => actions.continueGame(), "mh-ui-continue"));
+  if (hasContinue) {
+    const continueBtn = entry(t("title.continue"), "continue", () => actions.continueGame(), "mh-ui-continue");
+    bindHoverPrefetch(continueBtn, actions.prefetchContinue);
+    buttons.push(continueBtn);
+  }
   buttons.push(entry(t("title.flowchart"), "flowchart", () => actions.flowchart()));
   buttons.push(entry(t("title.entry.config"), "config", () => actions.config()));
   const extraButton = entry(t("title.entry.extra"), "extra", () => openExtra());

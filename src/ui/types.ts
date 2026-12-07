@@ -64,6 +64,11 @@ export type SlotId = number | "quick" | "auto";
  * Le player DOIT appeler `audio.unlock()` de façon synchrone dans les handlers
  * `advance`, `startScript` et `load` pour respecter la politique autoplay.
  */
+/** Cible de préchargement prédictif sur intention UI (survol Titre, Flowchart, Charger). */
+export type PrefetchTarget =
+  | { file: string; label?: string; scene?: StageSnapshot["scene"] }
+  | { slot: SlotId };
+
 export interface PlayerCommands {
   /** Clic, Espace, Entrée. Le player décide : hurry, avancer, ou rien. */
   advance(): void;
@@ -96,6 +101,8 @@ export interface PlayerCommands {
   toggleFullscreen(): void;
   /** Joue un bip de test au volume SE courant. */
   testSe(): void;
+  /** Préchargement opportuniste sur intention UI (survol / focus Titre, Flowchart, Charger). */
+  prefetchTarget?(target: PrefetchTarget): void;
 }
 
 // ── Données affichées ──
