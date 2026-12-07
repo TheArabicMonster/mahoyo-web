@@ -52,4 +52,12 @@ describe("config-screen.css", () => {
     expect(code).toMatch(/\.mh-cfg-col-right \{ left: 42\.19%; width: 53\.91%/); // x 540-1230
     expect(code).toMatch(/left: 80\.47%;[\s\S]*?width: 15\.62%/); // « Réglages par défaut » 1030-1230
   });
+
+  it("les onglets ne coupent pas les mots et adaptent leur gabarit au japonais (:lang(ja))", () => {
+    const tab = code.match(/\.mh-cfg-tab\s*\{([^}]*)\}/);
+    expect(tab).not.toBeNull();
+    expect(tab![1]).toMatch(/white-space: nowrap/);
+    expect(code).toMatch(/\.mh-cfg:lang\(ja\)\s+\.mh-cfg-tabs\s*\{[^}]*gap:/);
+    expect(code).toMatch(/\.mh-cfg:lang\(ja\)\s+\.mh-cfg-tab\s*\{[^}]*font-size:/);
+  });
 });

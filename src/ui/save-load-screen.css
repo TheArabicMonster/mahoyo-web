@@ -132,6 +132,7 @@
   border: 1px solid var(--mh-teal-on-border, #447671);
   color: var(--mh-text-ui, #eef4f5);
   letter-spacing: 0.04em;
+  white-space: nowrap;
 }
 
 /* ── Contenu d'une fiche pleine ── */
@@ -221,6 +222,7 @@
   gap: 0.4rem;
   font-size: 0.9375rem;
   color: var(--mh-text-menu, #a9c8cc);
+  white-space: nowrap;
   cursor: pointer;
 }
 .mh-sl-lock input {
@@ -349,6 +351,7 @@
   font: inherit;
   font-size: var(--mh-back-size, 1.8rem);
   line-height: 1.1;
+  white-space: nowrap;
   color: #c7dfe1;
   background: none;
   border: 0;

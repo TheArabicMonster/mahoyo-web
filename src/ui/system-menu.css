@@ -141,6 +141,12 @@
   color: var(--mh-sysmenu-head);
 }
 
+/* Ajustement japonais : « フローチャート » garde une marge confortable au bord droit. */
+.mh-sysmenu:lang(ja) .mh-sysmenu-head { left: 82.5%; }
+.mh-sysmenu:lang(ja) .mh-sysmenu-list { left: 82.9%; }
+.mh-sysmenu:lang(ja) .mh-sysmenu-back { left: 82.9%; }
+.mh-sysmenu:lang(ja) .mh-sysmenu-entry { font-size: 1.45rem; }
+
 /* ── Portrait (#210, WEB-02) : menu en colonne centrée (référence Tsukiweb), cibles ≥ 48 px ── */
 @media (orientation: portrait) {
   .mh-sysmenu {
@@ -166,7 +172,8 @@
   .mh-sysmenu-title { font-size: 1.15rem; }
   .mh-sysmenu-deco { font-size: 0.8rem; }
   .mh-sysmenu-item { height: 3rem; }
-  .mh-sysmenu-entry {
+  .mh-sysmenu-entry,
+  .mh-sysmenu:lang(ja) .mh-sysmenu-entry {
     height: 3rem;
     line-height: 3rem;
     font-size: 1.1rem;

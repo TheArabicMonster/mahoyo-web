@@ -87,6 +87,7 @@
   font-size: var(--mh-screen-title-size);
   font-weight: 400;
   line-height: 1.1;
+  white-space: nowrap;
   color: var(--mh-text-title);
   text-shadow: 0 0 12px rgba(0, 192, 192, 0.45);
 }
@@ -94,6 +95,7 @@
 .mh-flow-title-deco {
   font-family: var(--mh-font-ja);
   font-size: var(--mh-screen-subtitle-size, 0.8rem);
+  white-space: nowrap;
   color: var(--mh-text-menu);
 }
 
@@ -682,6 +684,12 @@
   font-size: 0.8rem;
   line-height: 1.4;
   color: var(--mh-text-menu);
+}
+
+.mh-flow-screen:lang(ja) .mh-flow-detail-note,
+.mh-flow-screen:lang(ja) .mh-flow-empty {
+  line-break: strict;
+  word-break: auto-phrase;
 }
 
 /* Nœud ouvert : cliquable ; sélectionné : contour clair. Silhouettes et nœuds révélés : inertes. */
@@ -1307,6 +1315,7 @@ button.mh-flow-hub-pill:focus-visible {
   font-family: var(--mh-font-title);
   font-size: var(--mh-back-size, 1.8rem);
   line-height: 1;
+  white-space: nowrap;
   color: #c7dfe1;
   background: none;
   border: 0;

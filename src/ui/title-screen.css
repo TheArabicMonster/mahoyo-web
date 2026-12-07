@@ -170,6 +170,7 @@
   line-height: 1;
   letter-spacing: 0.25em;
   text-align: center;
+  white-space: nowrap;
   cursor: pointer;
   transition: color var(--mh-dur-fast) var(--mh-ease);
 }
@@ -210,6 +211,10 @@
   font-size: var(--mh-title-legal-size);
   line-height: 1.3;
   color: var(--mh-title-legal);
+}
+.mh-ui-title-screen:lang(ja) .mh-ui-title-legal {
+  line-break: strict;
+  word-break: auto-phrase;
 }
 
 @keyframes mh-ui-title-fade-in {

@@ -71,6 +71,7 @@
 }
 .mh-cfg-tab {
   appearance: none;
+  flex: none;
   margin: 0;
   padding: 0.1rem 0.15rem 0.2rem;
   background: none;
@@ -82,6 +83,7 @@
   font-stretch: condensed;
   line-height: 1.15;
   letter-spacing: 0.02em;
+  white-space: nowrap;
   color: var(--mh-text-ui, #eef4f5);
   text-shadow: 0 0 6px rgba(0, 192, 192, 0.3);
   cursor: pointer;
@@ -183,6 +185,7 @@
   color: var(--mh-select, #c0f790);
   font-size: 0.9em;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .mh-cfg-value::before { content: "·"; margin-right: 0.4rem; color: var(--mh-cyan-rail, #3f889c); }
 .mh-cfg-row-action { justify-content: flex-start; }
@@ -201,6 +204,7 @@
   color: #d3dad8;
   font: inherit;
   font-size: 0.95rem;
+  white-space: nowrap;
   cursor: pointer;
   transition: filter var(--mh-dur-fast, 150ms) var(--mh-ease, linear);
 }
@@ -266,7 +270,7 @@
   cursor: pointer;
 }
 .mh-cfg-radio input:checked { background: radial-gradient(circle, #cbcbcb 0 38%, #000 42%); }
-.mh-cfg-radio-text { font-size: 0.95rem; }
+.mh-cfg-radio-text { font-size: 0.95rem; white-space: nowrap; }
 
 /* ── Curseurs : piste noire à 5 repères, pastille sphérique argent ── */
 .mh-cfg-row-slider .mh-cfg-label { flex-basis: 11rem; }
@@ -664,6 +668,7 @@
   font-size: 0.75rem;
   font-weight: 600;
   line-height: 1;
+  white-space: nowrap;
   box-shadow:
     0 1px 2px rgba(0, 0, 0, 0.55),
     inset 0 1px 0 rgba(255, 255, 255, 0.16);
@@ -720,6 +725,7 @@
   font-family: var(--mh-font-title, Georgia, serif);
   font-size: 1.5rem;
   line-height: 1.2;
+  white-space: nowrap;
   color: #c7dfe1;
   text-shadow: 0 0 6px rgba(0, 192, 192, 0.3);
   cursor: pointer;
@@ -741,9 +747,29 @@
   color: var(--mh-panel-label, #c0d6d6);
   font: inherit;
   font-size: 1rem;
+  white-space: nowrap;
   cursor: pointer;
 }
 .mh-cfg-reset:hover { color: #fff; background: #1b2735; }
+
+/* ── Ajustements japonais : 4 onglets sur une ligne sans chevaucher l'en-tête, césure par syntagmes ── */
+.mh-cfg:lang(ja) .mh-cfg-tabs {
+  right: 3.906%;
+  gap: 1.9rem;
+}
+.mh-cfg:lang(ja) .mh-cfg-tab {
+  font-size: 1.45rem;
+}
+.mh-cfg:lang(ja) .mh-cfg-label,
+.mh-cfg:lang(ja) .mh-cfg-hint,
+.mh-cfg:lang(ja) .mh-kbd-inspector {
+  line-break: strict;
+  word-break: auto-phrase;
+  overflow-wrap: anywhere;
+}
+.mh-cfg:lang(ja) .mh-cfg-key {
+  width: 6rem;
+}
 
 /* ── Focus clavier visible (DESIGN §10) ── */
 .mh-cfg button:focus-visible,
@@ -791,7 +817,9 @@
     white-space: nowrap;
     -webkit-overflow-scrolling: touch;
   }
-  .mh-cfg-tab { min-height: 44px; font-size: 1.15rem; flex: none; }
+  .mh-cfg:lang(ja) .mh-cfg-tabs { right: 0; gap: 1.25rem; }
+  .mh-cfg-tab,
+  .mh-cfg:lang(ja) .mh-cfg-tab { min-height: 44px; font-size: 1.15rem; flex: none; }
   .mh-cfg-heading { left: 4%; right: 4%; top: 13%; }
   .mh-cfg-body {
     position: absolute;
@@ -823,8 +851,28 @@
   }
   .mh-cfg-row { min-height: 44px; }
   .mh-cfg-keygrid { grid-template-columns: 1fr; grid-auto-flow: row; grid-template-rows: auto; }
+  .mh-cfg-keyrow { flex-wrap: wrap; gap: 0.25rem 0.5rem; padding: 0.25rem 4px; }
+  .mh-cfg-keys { margin-left: auto; }
   .mh-kbd { overflow-x: auto; max-width: none; }
   .mh-kbd-plate { min-width: 640px; }
+  .mh-cfg-footer {
+    position: absolute;
+    left: 4%;
+    right: 4%;
+    bottom: 1.5%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
   .mh-cfg-back,
-  .mh-cfg-reset { min-height: 44px; }
+  .mh-cfg-reset {
+    position: static;
+    width: auto;
+    height: auto;
+    min-height: 44px;
+    padding: 0.35rem 0.9rem;
+    font-size: 1rem;
+  }
+  .mh-cfg-back { font-size: 1.25rem; }
 }

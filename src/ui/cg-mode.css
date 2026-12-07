@@ -275,6 +275,12 @@
   display: none;
 }
 
+.mh-cg-screen:lang(ja) .mh-cg-tile-locked,
+.mh-cg-screen:lang(ja) .mh-cg-empty {
+  line-break: strict;
+  word-break: auto-phrase;
+}
+
 /* ── Pied : « Retour » en bas à droite (bord droit à 90,7 % -> encre jusqu'à x = 1161 @720) ── */
 .mh-cg-footer {
   flex: none;

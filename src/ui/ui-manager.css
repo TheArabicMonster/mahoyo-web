@@ -12,6 +12,10 @@
   color: var(--mh-ui-text);
   user-select: none;
 }
+/* Typographie japonaise : césure stricte (kinsoku shori) sur toute l'interface. */
+.mh-ui-overlay:lang(ja) {
+  line-break: strict;
+}
 .mh-ui-overlay > div { position: absolute; inset: 0; pointer-events: none; }
 .mh-ui-panel, .mh-ui-choice, .mh-ui-button { pointer-events: auto; }
 

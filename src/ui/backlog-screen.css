@@ -37,12 +37,14 @@
   font-weight: 400;
   font-size: var(--mh-screen-title-size, 2.4rem);
   line-height: 1.1;
+  white-space: nowrap;
   color: var(--mh-text-title, #f2fbff);
   text-shadow: 0 0 12px rgba(0, 192, 192, 0.45);
 }
 .mh-bl-deco {
   font-family: var(--mh-font-ja, sans-serif);
   font-size: var(--mh-screen-subtitle-size, 0.8rem);
+  white-space: nowrap;
   color: var(--mh-text-menu, #a9c8cc);
 }
 
