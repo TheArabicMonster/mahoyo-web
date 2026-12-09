@@ -591,7 +591,7 @@ describe("DomUIManager", () => {
     it("par défaut, les écrans sont en français", () => {
       ui.show({ screen: "pause" });
       expect(qa(".mh-sysmenu-entry").map((b) => b.textContent)).toEqual([
-        "Sauvegarder", "Charger", "Config", "Auto", "Skip", "Historique", "Flowchart", "Masquer", "Titre",
+        "Sauvegarder", "Charger", "Config", "Auto", "Skip", "Historique", "Flowchart", "Masquer", "Plein écran", "Titre",
       ]);
       expect(q(".mh-sysmenu-back")!.textContent).toBe("Retour");
       ui.show({ screen: "title", scripts, hasContinue: true });

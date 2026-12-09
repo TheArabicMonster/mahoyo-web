@@ -36,11 +36,11 @@ test.describe("Menu système (HUD-06)", () => {
     await expect(menu(page)).toHaveCount(0);
   });
 
-  test("9 entrées dans l'ordre d'origine, sans exitgame ; le focus clavier est visible et piégé", async ({ page }) => {
+  test("10 entrées dans l'ordre attendu, sans exitgame ; le focus clavier est visible et piégé", async ({ page }) => {
     await startGame(page);
     await page.keyboard.press("Escape");
     const ids = await page.locator(".mh-sysmenu-entry").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.entry));
-    expect(ids).toEqual(["save", "load", "config", "auto", "skip", "backlog", "flowchart", "graphic", "title"]);
+    expect(ids).toEqual(["save", "load", "config", "auto", "skip", "backlog", "flowchart", "graphic", "fullscreen", "title"]);
 
     // Focus initial sur la première entrée, anneau visible (clavier).
     await expect(page.locator('[data-entry="save"]')).toBeFocused();

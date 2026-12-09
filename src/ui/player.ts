@@ -373,6 +373,11 @@ export class Player implements PlayerCommands {
 
   private readonly onViewportChange = () => this.applyViewportScale();
 
+  private readonly onFullscreenChange = () => {
+    this.applyViewportScale();
+    this.pushStatus();
+  };
+
   private readonly onVisibility = () => {
     if (document.visibilityState === "hidden") {
       this.audio.suspend();
@@ -417,7 +422,7 @@ export class Player implements PlayerCommands {
     this.transitions = deps.transitions ?? createScreenTransitions({ host: this.deps.root });
     document.addEventListener("visibilitychange", this.onVisibility);
     window.addEventListener("resize", this.onViewportChange);
-    document.addEventListener("fullscreenchange", this.onViewportChange);
+    document.addEventListener("fullscreenchange", this.onFullscreenChange);
     this.applyViewportScale();
 
     this.ready = this.init();
@@ -1049,7 +1054,7 @@ export class Player implements PlayerCommands {
   async dispose(): Promise<void> {
     document.removeEventListener("visibilitychange", this.onVisibility);
     window.removeEventListener("resize", this.onViewportChange);
-    document.removeEventListener("fullscreenchange", this.onViewportChange);
+    document.removeEventListener("fullscreenchange", this.onFullscreenChange);
     this.stopRouter?.();
     this.stopRouter = null;
     await this.endSession();

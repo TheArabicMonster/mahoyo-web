@@ -146,7 +146,7 @@ test.describe("Flowchart : intégration (FLOW-08)", () => {
 
     // Entrée présente à sa place (HUD-06) et branchée sur la nouvelle vue.
     const ids = await page.locator(".mh-sysmenu-entry").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.entry));
-    expect(ids).toEqual(["save", "load", "config", "auto", "skip", "backlog", "flowchart", "graphic", "title"]);
+    expect(ids).toEqual(["save", "load", "config", "auto", "skip", "backlog", "flowchart", "graphic", "fullscreen", "title"]);
     await page.locator('[data-entry="flowchart"]').click();
     await expect(overlay(page)).toHaveAttribute("data-screen", "flowchart");
     await expect(page.locator(".mh-flow-screen")).toBeVisible();

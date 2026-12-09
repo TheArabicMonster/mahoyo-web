@@ -30,9 +30,9 @@ const status = (p: Partial<PlayerStatus> = {}): PlayerStatus => ({
 });
 
 describe("entrées du menu système (données)", () => {
-  it("l'ordre et les clés suivent ANALYSE_HUD_ORIGINAL §2.5, sans exitgame, avec flowchart avant graphic", () => {
+  it("l'ordre et les clés suivent ANALYSE_HUD_ORIGINAL §2.5, sans exitgame, avec flowchart et fullscreen", () => {
     expect(SYSTEM_MENU_ENTRIES.map((e) => e.id)).toEqual([
-      "save", "load", "config", "auto", "skip", "backlog", "flowchart", "graphic", "title",
+      "save", "load", "config", "auto", "skip", "backlog", "flowchart", "graphic", "fullscreen", "title",
     ]);
     expect(SYSTEM_MENU_ENTRIES.map((e) => e.id as string)).not.toContain("exitgame");
   });
@@ -73,13 +73,13 @@ describe("renderSystemMenu", () => {
     document.body.appendChild(menu);
   });
 
-  it("énumère les boutons dans l'ordre : 9 entrées puis « Back » en dernier", () => {
+  it("énumère les boutons dans l'ordre : 10 entrées puis « Back » en dernier", () => {
     const buttons = [...menu.querySelectorAll<HTMLButtonElement>("button")];
     expect(buttons.map((b) => b.dataset.entry)).toEqual([
-      "save", "load", "config", "auto", "skip", "backlog", "flowchart", "graphic", "title", "back",
+      "save", "load", "config", "auto", "skip", "backlog", "flowchart", "graphic", "fullscreen", "title", "back",
     ]);
     expect(buttons.map((b) => b.textContent)).toEqual([
-      "Sauvegarder", "Charger", "Config", "Auto", "Skip", "Historique", "Flowchart", "Masquer", "Titre", "Retour",
+      "Sauvegarder", "Charger", "Config", "Auto", "Skip", "Historique", "Flowchart", "Masquer", "Plein écran", "Titre", "Retour",
     ]);
     expect(buttons.every((b) => b.type === "button")).toBe(true);
   });
@@ -100,7 +100,7 @@ describe("renderSystemMenu", () => {
     expect(entry("save").disabled).toBe(true);
     expect(entry("load").disabled).toBe(true);
     expect(entry("save").title).not.toBe("");
-    for (const id of ["config", "auto", "skip", "backlog", "flowchart", "graphic", "title", "back"]) {
+    for (const id of ["config", "auto", "skip", "backlog", "flowchart", "graphic", "fullscreen", "title", "back"]) {
       expect(entry(id).disabled).toBe(false);
     }
     entry("save").click();
@@ -117,7 +117,7 @@ describe("renderSystemMenu", () => {
     expect(entry("save").disabled).toBe(true);
     expect(entry("load").disabled).toBe(true);
     expect(entry("save").title).toBe("Sauvegarde et chargement désactivés par le script");
-    for (const id of ["config", "auto", "skip", "backlog", "flowchart", "graphic", "title", "back"]) {
+    for (const id of ["config", "auto", "skip", "backlog", "flowchart", "graphic", "fullscreen", "title", "back"]) {
       expect(entry(id).disabled).toBe(false);
     }
     entry("save").click();
@@ -160,6 +160,24 @@ describe("renderSystemMenu", () => {
     entry("graphic").click();
     expect(cmd.toggleUserHide).toHaveBeenCalledTimes(1);
     expect(cmd.closeScreen).toHaveBeenCalledTimes(1);
+  });
+
+  it("fullscreen bascule le plein écran sans refermer le menu et reflète l'état via aria-pressed", () => {
+    expect(entry("fullscreen").getAttribute("aria-pressed")).toBe("false");
+    entry("fullscreen").click();
+    expect(cmd.toggleFullscreen).toHaveBeenCalledTimes(1);
+    expect(cmd.closeScreen).not.toHaveBeenCalled();
+
+    const desc = Object.getOwnPropertyDescriptor(document, "fullscreenElement");
+    Object.defineProperty(document, "fullscreenElement", { configurable: true, get: () => document.documentElement });
+    try {
+      syncSystemMenu(menu, current);
+      expect(entry("fullscreen").getAttribute("aria-pressed")).toBe("true");
+      expect(entry("fullscreen").classList.contains("is-active")).toBe(true);
+    } finally {
+      if (desc) Object.defineProperty(document, "fullscreenElement", desc);
+      else delete (document as { fullscreenElement?: Element | null }).fullscreenElement;
+    }
   });
 
   it("title délègue à la confirmation, sans retourner au titre directement", () => {

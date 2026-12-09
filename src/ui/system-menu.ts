@@ -25,6 +25,7 @@ export type SystemMenuEntryId =
   | "backlog"
   | "flowchart"
   | "graphic"
+  | "fullscreen"
   | "title";
 
 /** Ce que les actions peuvent faire : commandes du player, état courant, confirmation du retour au titre. */
@@ -77,6 +78,12 @@ export const SYSTEM_MENU_ENTRIES: readonly SystemMenuEntry[] = [
   { id: "backlog", labelKey: "systemMenu.entry.backlog", run: (c) => c.commands.openScreen("backlog") },
   { id: "flowchart", labelKey: "systemMenu.entry.flowchart", run: (c) => c.commands.openScreen("flowchart") },
   { id: "graphic", labelKey: "systemMenu.entry.graphic", run: (c) => thenResume(c, () => c.commands.toggleUserHide()) },
+  {
+    id: "fullscreen",
+    labelKey: "systemMenu.entry.fullscreen",
+    pressed: () => typeof document !== "undefined" && Boolean(document.fullscreenElement),
+    run: (c) => c.commands.toggleFullscreen(),
+  },
   { id: "title", labelKey: "systemMenu.entry.title", run: (c) => c.confirmReturnToTitle() },
 ];
 

@@ -85,6 +85,7 @@ export const fr = {
   "systemMenu.entry.backlog": "Historique",
   "systemMenu.entry.flowchart": "Flowchart",
   "systemMenu.entry.graphic": "Masquer",
+  "systemMenu.entry.fullscreen": "Plein écran",
   "systemMenu.entry.title": "Titre",
   "systemMenu.quickMenuLocked": "Indisponible pendant cette séquence",
   "systemMenu.saveLoadDisabled": "Sauvegarde et chargement désactivés par le script",

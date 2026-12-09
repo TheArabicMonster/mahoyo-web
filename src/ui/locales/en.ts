@@ -78,6 +78,7 @@ export const en: Readonly<Record<keyof typeof fr, string>> = {
   "systemMenu.entry.backlog": "History",
   "systemMenu.entry.flowchart": "Flowchart",
   "systemMenu.entry.graphic": "Hide",
+  "systemMenu.entry.fullscreen": "Fullscreen",
   "systemMenu.entry.title": "Title",
   "systemMenu.quickMenuLocked": "Unavailable during this sequence",
   "systemMenu.saveLoadDisabled": "Saving and loading are disabled by the script",

@@ -78,6 +78,7 @@ export const ja: Readonly<Record<keyof typeof fr, string>> = {
   "systemMenu.entry.backlog": "履歴",
   "systemMenu.entry.flowchart": "フローチャート",
   "systemMenu.entry.graphic": "非表示",
+  "systemMenu.entry.fullscreen": "全画面",
   "systemMenu.entry.title": "タイトル",
   "systemMenu.quickMenuLocked": "この場面では使用できません",
   "systemMenu.saveLoadDisabled": "スクリプトによりセーブ・ロードが無効です",
