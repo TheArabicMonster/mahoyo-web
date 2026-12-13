@@ -64,6 +64,7 @@ type Cli = {
   maxTimeSec: number;
   startHintSec: number;
   endHintSec: number | null;
+  alignFromSec: number | null;
 };
 
 function parseArgs(argv: readonly string[]): Cli {
@@ -76,6 +77,7 @@ function parseArgs(argv: readonly string[]): Cli {
     maxTimeSec: 180,
     startHintSec: 0,
     endHintSec: null,
+    alignFromSec: null,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -87,6 +89,7 @@ function parseArgs(argv: readonly string[]): Cli {
     else if (a === "--max-time") cli.maxTimeSec = Math.max(10, Number.parseInt(argv[++i] ?? "180", 10) || 180);
     else if (a === "--start-sec") cli.startHintSec = Math.max(0, Number.parseFloat(argv[++i] ?? "0") || 0);
     else if (a === "--end-sec") cli.endHintSec = Number.parseFloat(argv[++i] ?? "") || null;
+    else if (a === "--align-from") cli.alignFromSec = Number.parseFloat(argv[++i] ?? "") || null;
   }
   if (!cli.video) throw new Error("Option --video <fichier.webm|mp4> obligatoire");
   return cli;
@@ -899,17 +902,27 @@ async function main(): Promise<void> {
   console.log(`[compare-motion] ${segments.length} clip(s) dynamique(s) détecté(s)`);
 
   const clips: DynamicClip[] = [];
-  let cursorRefF = 0;
+  let cursorRefF =
+    cli.alignFromSec !== null
+      ? Math.max(0, Math.round((cli.alignFromSec - cli.startHintSec) * INDEX_FPS))
+      : 0;
+  let anchored = cli.alignFromSec !== null;
 
   for (let i = 0; i < segments.length; i++) {
     const seg = segments[i]!;
     const subFrames = webIndex.frames.slice(seg.startF, seg.endF + 1);
-    // Fenêtre de recherche monotone : avance progressivement, tolère un saut jusqu'à +6 min
-    const searchFrom = Math.max(0, cursorRefF - 25);
-    const searchTo = Math.min(refIndex.frames.length - 1, cursorRefF + 360 * INDEX_FPS);
+    const meanLuma = subFrames.reduce((acc, f) => acc + f.luma, 0) / Math.max(1, subFrames.length);
+    const isSolidClip = meanLuma < 12 || meanLuma > 243;
+    // Avant le premier ancrage sur une scène non-unie, on balaie toute la vidéo de référence
+    // afin qu'un script en milieu de vidéo (ex. 1-4.ks, 1-5.ks) s'ancre à la bonne minute.
+    const searchFrom = anchored ? Math.max(0, cursorRefF - 25) : cursorRefF;
+    const searchTo = anchored
+      ? Math.min(refIndex.frames.length - 1, cursorRefF + 360 * INDEX_FPS)
+      : refIndex.frames.length - 1;
     const match = alignClipToReference(subFrames, refIndex.frames, searchFrom, searchTo);
-    if (match.overallScore >= 60) {
+    if (!isSolidClip && match.overallScore >= 60) {
       cursorRefF = Math.max(cursorRefF, match.refStartF);
+      anchored = true;
     }
 
     const cat = seg.ev.transition
