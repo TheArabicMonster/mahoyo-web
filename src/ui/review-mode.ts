@@ -325,6 +325,8 @@ export type ReviewModeDeps = {
 export type ReviewModeHandle = {
   dispose: () => void;
   dump: () => Promise<ReviewSessionExport>;
+  /** Instantané courant du player en lecture seule (utilisé par les outils QA locaux). */
+  snapshot: () => ReviewSnapshot;
 };
 
 const HUD_ID = "mh-review-hud";
@@ -773,6 +775,7 @@ export function mountReviewMode(deps: ReviewModeDeps): ReviewModeHandle {
       toast.remove();
     },
     dump: () => exportSession(),
+    snapshot: () => deps.snapshot(),
   };
   (window as unknown as { __mhReview?: ReviewModeHandle }).__mhReview = handle;
   return handle;
