@@ -72,7 +72,7 @@ describe("compileAction", () => {
     expect(last).toBeDefined();
     expect(last!.transform).toContain("translate(-50%, -50%)");
     expect(last!.transform).toContain("scale(1, 1)");
-    expect(last!.transform).toContain("rotate(45deg)");
+    expect(last!.transform).toContain("rotate(-45deg)");
   });
 
   it("extrait les changements discrets (storage/effect/contrast/absolute)", () => {
@@ -178,12 +178,12 @@ describe("compileAction", () => {
     expect(first.transform).toContain("scale(2, 2)");
     expect(first.transform).toContain("rotate(0deg)");
     expect(last.transform).toContain("scale(2, 2)");
-    expect(last.transform).toContain("rotate(45deg)");
+    expect(last.transform).toContain("rotate(-45deg)");
   });
 
   it("émet le transform neutre sur offset 0 si zoom/rotate n'apparaissent qu'aux keyframes suivantes", () => {
     // Cas réel 1-0.ks:203 : kf0 omet rotate/zoomx/zoomy, kf1 passe à zoom=5%, kf2 à rotate=150.
-    // Sans transform explicite à t=0, WAAPI hériterait de l'état final pré-appliqué (rotate 150°).
+    // Sans transform explicite à t=0, WAAPI hériterait de l'état final pré-appliqué (rotate -150°).
     const def = defFrom(
       "(0,0,l,512,288,0,,,)(2500,0,,,,255,,5,5)(5000,0,,,,0,150,100,100)",
       "center,vcenter,opacity,rotate,zoomx,zoomy",
@@ -193,7 +193,13 @@ describe("compileAction", () => {
     expect(kfs[0]!.offset).toBe(0);
     expect(kfs[0]!.transform).toBe("translate(-50%, -50%) rotate(0deg) scale(1, 1)");
     expect(kfs[1]!.transform).toBe("translate(-50%, -50%) rotate(0deg) scale(0.05, 0.05)");
-    expect(kfs[2]!.transform).toBe("translate(-50%, -50%) rotate(150deg) scale(1, 1)");
+    expect(kfs[2]!.transform).toBe("translate(-50%, -50%) rotate(-150deg) scale(1, 1)");
+  });
+
+  it("respecte aorder=rm (rotation avant mise à l'échelle : scale() rotate() en CSS)", () => {
+    const def = defFrom("(0,0,l,-29,-140,80)(1000,0,l,-29,-140,80)", "rotate,zoomx,zoomy", { aorder: "rm" });
+    const compiled = compileAction(def)!;
+    expect(compiled.keyframes.wrapper[0]!.transform).toBe("translate(-50%, -50%) scale(-1.4, 0.8) rotate(29deg)");
   });
 
   it("émet opacity=1 sur offset 0 si opacity n'apparaît qu'aux keyframes suivantes (1-3.ks:413)", () => {

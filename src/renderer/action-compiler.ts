@@ -146,6 +146,7 @@ export function compileAction(
         zoomx: kf.zoomx ?? 1,
         zoomy: kf.zoomy ?? 1,
         rotate: kf.rotate,
+        aorder: def.aorder,
       });
     }
 

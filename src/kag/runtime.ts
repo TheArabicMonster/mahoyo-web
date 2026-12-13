@@ -87,7 +87,7 @@ export type PageState = {
 };
 
 /** Zoom (%) et rotation (degrés) qui s'appliquent à un fond ou un calque. */
-type TransformValues = { zoomx?: number; zoomy?: number; rotate?: number; afx?: number; afy?: number };
+type TransformValues = { zoomx?: number; zoomy?: number; rotate?: number; aorder?: "rm"; afx?: number; afy?: number };
 
 /** Valeurs neutres : un zoom de 100 % ou une rotation de 0° ne s'écrivent pas dans l'état. */
 /** Noms des images de l'horloge in-game (macro.tjs, tagHandlers.dispclock). */
@@ -116,7 +116,7 @@ const NEUTRAL_ROTATE = 0;
  * changent rien). Une valeur neutre retire le champ : l'état ne porte que ce qui modifie l'image.
  */
 function patchTransform(
-  target: { zoomx?: number; zoomy?: number; rotate?: number; afx?: number; afy?: number },
+  target: { zoomx?: number; zoomy?: number; rotate?: number; aorder?: "rm"; afx?: number; afy?: number },
   patch: TransformValues,
 ): void {
   if (patch.zoomx !== undefined) {
@@ -131,6 +131,7 @@ function patchTransform(
     if (patch.rotate === NEUTRAL_ROTATE) delete target.rotate;
     else target.rotate = patch.rotate;
   }
+  if (patch.aorder !== undefined) target.aorder = patch.aorder;
   if (patch.afx !== undefined) target.afx = patch.afx;
   if (patch.afy !== undefined) target.afy = patch.afy;
 }
@@ -1153,6 +1154,7 @@ export class Runtime {
     if (layer.zoomx !== undefined) sprite.zoomx = layer.zoomx;
     if (layer.zoomy !== undefined) sprite.zoomy = layer.zoomy;
     if (layer.rotate !== undefined) sprite.rotate = layer.rotate;
+    if (layer.aorder !== undefined) sprite.aorder = layer.aorder;
     if (layer.afx !== undefined) sprite.afx = layer.afx;
     if (layer.afy !== undefined) sprite.afy = layer.afy;
     if (layer.type !== undefined) sprite.type = layer.type;
@@ -2093,6 +2095,7 @@ export class Runtime {
       zoomx: existing?.zoomx,
       zoomy: existing?.zoomy,
       rotate: existing?.rotate,
+      aorder: def.aorder ?? existing?.aorder,
     };
     if (lastFrame?.zoomx !== undefined) endTransform.zoomx = lastFrame.zoomx * 100;
     if (lastFrame?.zoomy !== undefined) endTransform.zoomy = lastFrame.zoomy * 100;

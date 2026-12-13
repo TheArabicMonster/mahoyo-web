@@ -55,6 +55,8 @@ export type SpriteState = {
   zoomx?: number;
   zoomy?: number;
   rotate?: number;
+  /** Ordre affine KiriKiri (`aorder=rm` = rotation avant mise à l'échelle). */
+  aorder?: "rm";
   /** Point d'ancrage du zoom/rotation (px dans l'image) ; absent = centre de l'image. */
   afx?: number;
   afy?: number;

@@ -2391,6 +2391,7 @@ export class DomStageRenderer implements StageRenderer {
             zoomx: (s.zoomx ?? 100) / 100,
             zoomy: (s.zoomy ?? 100) / 100,
             rotate: s.rotate ?? 0,
+            aorder: s.aorder,
           });
         } else {
           img.style.removeProperty("transform");
@@ -3277,8 +3278,10 @@ export class DomStageRenderer implements StageRenderer {
       ? this.partbgChildOpacityTargets(partbgId, partbgSprite?.storage ?? def.storage)
       : [];
     const offset = this.partbgOffsetForAnimation(target, def);
+    const spriteAorder = def.aorder ?? this.currentScene.sprites.find((s) => s.id === target)?.aorder;
+    const effectiveDef = spriteAorder && !def.aorder ? { ...def, aorder: spriteAorder } : def;
     const ctrl = new AnimationController(
-      def,
+      effectiveDef,
       target,
       el,
       this.resolver,

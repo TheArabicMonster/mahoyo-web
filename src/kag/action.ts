@@ -154,7 +154,8 @@ function coerceProp(
     }
     case "rotate": {
       const n = parseFloat(raw);
-      return Number.isNaN(n) ? null : { value: n, field: "rotate" };
+      // KiriKiri tourne en sens anti-horaire ; conversion en degrés CSS horaires.
+      return Number.isNaN(n) ? null : { value: n === 0 ? 0 : -n, field: "rotate" };
     }
     case "left":
     case "top":

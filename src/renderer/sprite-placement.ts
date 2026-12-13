@@ -62,6 +62,8 @@ export type PlacementParams = {
   zoomy?: number;
   /** Rotation en degrés. */
   rotate?: number;
+  /** Ordre affine KiriKiri (`aorder=rm` = rotation avant mise à l'échelle). */
+  aorder?: "rm";
   /** Pivot absolu du zoom/rotation (moteur `afx`/`afy`) ; sinon centre de la boîte. */
   afx?: number;
   afy?: number;
@@ -146,8 +148,13 @@ export function resolvePlacement(
   const zy = scale(params.zoomy);
   const rotate = params.rotate ?? 0;
   const parts: string[] = [];
-  if (rotate !== 0) parts.push(`rotate(${rotate}deg)`);
-  if (zx !== 1 || zy !== 1) parts.push(`scale(${zx}, ${zy})`);
+  if (params.aorder === "rm") {
+    if (zx !== 1 || zy !== 1) parts.push(`scale(${zx}, ${zy})`);
+    if (rotate !== 0) parts.push(`rotate(${rotate}deg)`);
+  } else {
+    if (rotate !== 0) parts.push(`rotate(${rotate}deg)`);
+    if (zx !== 1 || zy !== 1) parts.push(`scale(${zx}, ${zy})`);
+  }
 
   // Pivot : `afx`/`afy` du moteur sont des coordonnées absolues du calque ; sinon centre de la boîte.
   const origin = params.afx !== undefined && params.afy !== undefined

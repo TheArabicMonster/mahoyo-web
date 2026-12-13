@@ -7,13 +7,24 @@
  * document de sémantique §4.
  */
 
-/** Transform d'un sprite simple ou d'un wrapper partbg (centrage + rotation + zoom). */
+/**
+ * Transform d'un sprite simple ou d'un wrapper partbg (centrage + rotation + zoom).
+ *
+ * Par défaut (`aorder=mr` de KiriKiri), la mise à l'échelle s'applique avant la rotation
+ * (`rotate() scale()` en CSS, lu de droite à gauche). Avec `aorder="rm"`, la rotation s'applique
+ * avant la mise à l'échelle (`scale() rotate()` en CSS) : critique dès que `zoomx < 0` ou
+ * `zoomx !== zoomy` (ex. `2-2.ks:636-640`).
+ */
 export function spriteTransform(props: {
   zoomx?: number;
   zoomy?: number;
   rotate?: number;
+  aorder?: "rm";
 }): string {
-  const { zoomx = 1, zoomy = 1, rotate = 0 } = props;
+  const { zoomx = 1, zoomy = 1, rotate = 0, aorder } = props;
+  if (aorder === "rm") {
+    return `translate(-50%, -50%) scale(${zoomx}, ${zoomy}) rotate(${rotate}deg)`;
+  }
   return `translate(-50%, -50%) rotate(${rotate}deg) scale(${zoomx}, ${zoomy})`;
 }
 

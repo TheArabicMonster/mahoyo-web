@@ -11,9 +11,9 @@ function first(source: string): Instruction {
 
 /** Zoom et rotation (#164) : `zoom=`, `zoomx=`, `zoomy=`, `rotate=` sur @bg, @fg et @chgfg. */
 describe("parser — zoom et rotation de @bg / @fg / @chgfg", () => {
-  it("@bg zoom=… rotate=… : zoom des deux axes et rotation", () => {
+  it("@bg zoom=… rotate=… : zoom des deux axes et rotation (KiriKiri anti-horaire → CSS horaire)", () => {
     const i = first("@bg storage=fond left=853 top=198 zoom=200 rotate=6");
-    expect(i).toMatchObject({ kind: "bg", storage: "fond", left: 853, top: 198, zoomx: 200, zoomy: 200, rotate: 6 });
+    expect(i).toMatchObject({ kind: "bg", storage: "fond", left: 853, top: 198, zoomx: 200, zoomy: 200, rotate: -6 });
   });
 
   it("zoomx / zoomy l'emportent sur zoom, un axe absent reste absent", () => {
@@ -24,8 +24,12 @@ describe("parser — zoom et rotation de @bg / @fg / @chgfg", () => {
     expect((onlyX as { zoomy?: number }).zoomy).toBeUndefined();
   });
 
-  it("rotation décimale et négative", () => {
-    expect(first("@fg storage=a center=1 vcenter=2 rotate=-2.694")).toMatchObject({ kind: "fg", rotate: -2.694 });
+  it("rotation décimale et négative (inversée en degrés CSS horaires) + aorder=rm", () => {
+    expect(first("@fg storage=a center=1 vcenter=2 rotate=-2.694 aorder=rm")).toMatchObject({
+      kind: "fg",
+      rotate: 2.694,
+      aorder: "rm",
+    });
   });
 
   it("sans attribut : aucun champ de zoom ni de rotation", () => {
@@ -37,7 +41,7 @@ describe("parser — zoom et rotation de @bg / @fg / @chgfg", () => {
 
   it("une valeur illisible (expression) est ignorée sans invalider le reste", () => {
     const i = first("@fg storage=a center=7 vcenter=8 zoom=&f.zoom rotate=3");
-    expect(i).toMatchObject({ kind: "fg", center: 7, vcenter: 8, rotate: 3 });
+    expect(i).toMatchObject({ kind: "fg", center: 7, vcenter: 8, rotate: -3 });
     expect((i as { zoomx?: number }).zoomx).toBeUndefined();
   });
 

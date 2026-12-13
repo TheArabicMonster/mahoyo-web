@@ -128,11 +128,13 @@ function parseTransformArgs(args: Record<string, string>): TransformArgs {
   const zoomx = numArg(args.zoomx) ?? zoom;
   // KAG3 / Mahoyo : `zoom=-N` est un miroir horizontal (zoomx=-N, zoomy=+N), pas un retournement vertical.
   const zoomy = numArg(args.zoomy) ?? (zoom !== undefined ? Math.abs(zoom) : undefined);
-  const rotate = numArg(args.rotate);
+  const rawRotate = numArg(args.rotate);
   const out: TransformArgs = {};
   if (zoomx !== undefined) out.zoomx = zoomx;
   if (zoomy !== undefined) out.zoomy = zoomy;
-  if (rotate !== undefined) out.rotate = rotate;
+  // KiriKiri / AffineLayer tourne en sens anti-horaire ; le port stocke des degrés CSS horaires.
+  if (rawRotate !== undefined) out.rotate = rawRotate === 0 ? 0 : -rawRotate;
+  if (args.aorder === "rm") out.aorder = "rm";
   const afx = numArg(args.afx);
   const afy = numArg(args.afy);
   if (afx !== undefined) out.afx = afx;

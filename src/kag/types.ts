@@ -90,6 +90,8 @@ export type Layer = {
   zoomx?: number;
   zoomy?: number;
   rotate?: number;
+  /** Ordre affine KiriKiri : `"rm"` = rotation avant mise à l'échelle (`scale() rotate()`). */
+  aorder?: "rm";
   /** Point d'ancrage du zoom/rotation (px dans l'image) ; absent = centre de l'image. */
   afx?: number;
   afy?: number;
@@ -173,6 +175,8 @@ export type AnimationDef = {
   isPartbg?: boolean;
   /** Si true, c'est un @movefg/@movepartbg (cible fore, écrit aussi sur back). */
   isMove?: boolean;
+  /** Ordre affine KiriKiri (`aorder=rm` = rotation avant mise à l'échelle). */
+  aorder?: "rm";
 };
 
 /**
@@ -183,6 +187,7 @@ export type TransformArgs = {
   zoomx?: number;
   zoomy?: number;
   rotate?: number;
+  aorder?: "rm";
   afx?: number;
   afy?: number;
 };

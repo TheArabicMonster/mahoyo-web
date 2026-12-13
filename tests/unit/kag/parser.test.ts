@@ -722,7 +722,7 @@ describe("parse — commandes visuelles secondaires (#85)", () => {
       kind: "fg",
       afx: 69,
       afy: 621,
-      rotate: 45,
+      rotate: -45,
     });
   });
 });

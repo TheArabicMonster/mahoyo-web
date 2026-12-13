@@ -23,7 +23,7 @@ describe("Runtime — zoom et rotation de @bg / @fg / @chgfg", () => {
 texte inventé
 `);
     expect(scene.bg).toBe("fond");
-    expect(scene).toMatchObject({ bgLeft: 853, bgTop: 198, bgZoomX: 200, bgZoomY: 200, bgRotate: 6 });
+    expect(scene).toMatchObject({ bgLeft: 853, bgTop: 198, bgZoomX: 200, bgZoomY: 200, bgRotate: -6 });
   });
 
   it("@bg avec transition implicite (time + rule) garde le zoom", () => {
@@ -70,7 +70,7 @@ texte inventé
     const byId = Object.fromEntries(scene.sprites.map((s) => [s.id, s]));
     expect(byId.grand).toMatchObject({ x: 429, y: 86, zoomx: 200, zoomy: 200 });
     expect(byId.grand?.rotate).toBeUndefined();
-    expect(byId.miroir).toMatchObject({ zoomx: -100, zoomy: 80, rotate: -2.5 });
+    expect(byId.miroir).toMatchObject({ zoomx: -100, zoomy: 80, rotate: 2.5 });
     const simple = byId.simple as Record<string, unknown>;
     expect("zoomx" in simple || "zoomy" in simple || "rotate" in simple).toBe(false);
   });
@@ -86,7 +86,7 @@ texte inventé
 texte inventé
 `);
     const byId = Object.fromEntries(scene.sprites.map((s) => [s.id, s]));
-    expect(byId.x).toMatchObject({ storage: "b", zoomx: 160, zoomy: 160, rotate: 5 });
+    expect(byId.x).toMatchObject({ storage: "b", zoomx: 160, zoomy: 160, rotate: -5 });
     expect(byId.y?.storage).toBe("d");
     const reset = byId.y as Record<string, unknown>;
     expect("zoomx" in reset || "zoomy" in reset || "rotate" in reset).toBe(false);
@@ -101,7 +101,7 @@ texte inventé
 @trans time=0 nowait=1
 texte inventé
 `);
-    expect(scene).toMatchObject({ bg: "fond", bgLeft: 10, bgTop: 20, bgZoomX: 130, bgRotate: 4 });
+    expect(scene).toMatchObject({ bg: "fond", bgLeft: 10, bgTop: 20, bgZoomX: 130, bgRotate: -4 });
   });
 });
 

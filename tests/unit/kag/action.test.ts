@@ -90,9 +90,10 @@ describe("parseActionKeys", () => {
     expect(kfs[1].opacity).toBeCloseTo(1, 2);
   });
 
-  it("parse rotate (float, degrés)", () => {
+  it("parse rotate (float, degrés KiriKiri anti-horaires → CSS horaires)", () => {
     const kfs = parseActionKeys("(0,0,l,0)(1000,0,l,45)", "rotate");
-    expect(kfs[1].rotate).toBe(45);
+    expect(kfs[0].rotate).toBe(0);
+    expect(kfs[1].rotate).toBe(-45);
   });
 
   it("preserve le storage intact sur l'échantillon nested-paren", () => {
