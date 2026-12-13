@@ -1868,6 +1868,56 @@ export class DomStageRenderer implements StageRenderer {
   }
 
   /**
+   * Calcule le z-index effectif d'un sprite `partbgid` : toujours au-dessus de son `@partbg`
+   * parent tout en préservant strictement l'ordre relatif de tous les enfants dont l'index local
+   * est inférieur à celui du parent (ex. `1-3.ks:395-398` : `1200 < 1600 < 2000` dans `pb2` 3000).
+   */
+  private partbgChildEffectiveZ(
+    sprite: { z: number; partbgId?: string },
+    parent: NonNullable<ReturnType<DomStageRenderer["partbgParentFor"]>> | null,
+  ): number {
+    if (!parent || sprite.z >= parent.z) return sprite.z;
+    const lowerZs = Array.from(
+      new Set(
+        this.currentScene.sprites
+          .filter(
+            (cand) =>
+              !cand.crop &&
+              (cand.partbgId === parent.sprite.id || cand.partbgId === parent.sprite.storage) &&
+              cand.z < parent.z,
+          )
+          .map((cand) => cand.z),
+      ),
+    ).sort((a, b) => a - b);
+    const rank = lowerZs.indexOf(sprite.z);
+    return parent.z + 1 + Math.max(0, rank);
+  }
+
+  /**
+   * Retourne les éléments hôtes (`.mh-stage-partbg-clip` ou `<img>`) et l'opacité propre des
+   * sprites enfants `partbgid` rattachés à un `@partbg` donné, pour propager les fondus d'opacité.
+   */
+  private partbgChildOpacityTargets(
+    partbgId: string,
+    partbgStorage?: string,
+  ): Array<{ el: HTMLElement; baseOpacity: number }> {
+    const out: Array<{ el: HTMLElement; baseOpacity: number }> = [];
+    for (const s of this.currentScene.sprites) {
+      if (s.crop || !s.partbgId) continue;
+      if (s.partbgId !== partbgId && (!partbgStorage || s.partbgId !== partbgStorage)) continue;
+      const img = this.spriteEls.get(s.id);
+      if (!img) continue;
+      const wrap = img.parentElement?.classList.contains("mh-stage-partbg-clip")
+        ? (img.parentElement as HTMLElement)
+        : null;
+      // Sur le wrapper de clip, l'opacité du parent est appliquée directement (CSS la multiplie
+      // avec `img.style.opacity`) ; sur un `<img>` nu, on multiplie par l'opacité propre du sprite.
+      out.push(wrap ? { el: wrap, baseOpacity: 1 } : { el: img, baseOpacity: s.opacity });
+    }
+    return out;
+  }
+
+  /**
    * Rectangle de clip, bordure et métadonnées du partbg parent d'un sprite `partbgid`/`partbg=` (#315).
    */
   private partbgParentFor(sprite: { partbgId?: string }): {
@@ -2329,10 +2379,9 @@ export class DomStageRenderer implements StageRenderer {
         // sur la taille native de l'image, donc left/top = center/vcenter directement.
         img.style.left = `${stageX}px`;
         img.style.top = `${stageY}px`;
-        img.style.opacity = String(s.opacity);
-        // Un sprite `partbgid` est un calque enfant de son `@partbg` : il se dessine toujours
-        // au-dessus de l'image parente même si son index local est inférieur (ex. `1-0.ks:198-199`).
-        const effectiveZ = parentPartbg && s.z < parentPartbg.z ? parentPartbg.z + 1 : s.z;
+        const parentOpacity = parentPartbg ? parentPartbg.sprite.opacity : 1;
+        img.style.opacity = String(useClipWrapper ? s.opacity : s.opacity * parentOpacity);
+        const effectiveZ = this.partbgChildEffectiveZ(s, parentPartbg);
         img.style.zIndex = String(effectiveZ);
         img.style.visibility = s.visible === false ? "hidden" : "";
         applyAppearance(img, this.appearanceWithWarning(s), this.filterRegistry, this.envEffects);
@@ -2379,6 +2428,7 @@ export class DomStageRenderer implements StageRenderer {
             }
           }
           clipWrap.style.zIndex = String(effectiveZ);
+          clipWrap.style.opacity = String(parentOpacity);
           // Remonter mix-blend-mode sur le wrapper (clip-path isole sinon le stacking context).
           const blend = img.style.mixBlendMode;
           if (blend) {
@@ -3222,6 +3272,10 @@ export class DomStageRenderer implements StageRenderer {
     const innerEl = def.isPartbg ? el.querySelector<HTMLElement>(".mh-stage-partbg-img") : null;
     const partbgId = def.isPartbg ? el.dataset.spriteId : undefined;
     const maskImgEl = partbgId ? (this.partbgMasks.get(partbgId)?.imgEl ?? null) : null;
+    const partbgSprite = partbgId ? this.currentScene.sprites.find((s) => s.id === partbgId) : undefined;
+    const childOpacityTargets = partbgId
+      ? this.partbgChildOpacityTargets(partbgId, partbgSprite?.storage ?? def.storage)
+      : [];
     const offset = this.partbgOffsetForAnimation(target, def);
     const ctrl = new AnimationController(
       def,
@@ -3234,6 +3288,7 @@ export class DomStageRenderer implements StageRenderer {
       (element, appearance) => applyAppearance(element, appearance, this.filterRegistry, this.envEffects),
       offset,
       maskImgEl,
+      childOpacityTargets,
     );
     this.animations.set(target, ctrl);
   }
@@ -3261,6 +3316,12 @@ export class DomStageRenderer implements StageRenderer {
       this.applyKeyframeToElement(last, el, false);
       const inner = el.querySelector<HTMLElement>(".mh-stage-partbg-img");
       if (inner) this.applyKeyframeToElement(last, inner, true);
+      if (last.opacity !== undefined && el.dataset.spriteId) {
+        const partbgSprite = this.currentScene.sprites.find((s) => s.id === el.dataset.spriteId);
+        for (const child of this.partbgChildOpacityTargets(el.dataset.spriteId, partbgSprite?.storage ?? def.storage)) {
+          child.el.style.opacity = String(child.baseOpacity * last.opacity);
+        }
+      }
     } else {
       const offset = this.partbgOffsetForAnimation(resolvedTarget, def);
       this.applyKeyframeToElement(last, el, false, offset);
@@ -4187,6 +4248,7 @@ class AnimationController {
   private animation: Animation | null = null;
   private innerAnimation: Animation | null = null;
   private maskInnerAnimation: Animation | null = null;
+  private childOpacityAnimations: Animation[] = [];
   private discreteTimers: ReturnType<typeof setTimeout>[] = [];
   private fallbackTimer: ReturnType<typeof setTimeout> | null = null;
   private finished = false;
@@ -4203,6 +4265,8 @@ class AnimationController {
     private applyAppearanceSink?: (el: HTMLElement, appearance: Appearance) => void,
     private offset?: { x: number; y: number },
     private maskInnerEl?: SVGImageElement | null,
+    /** Enfants `partbgid` qui suivent les fondus d'opacité de leur `@partbg` parent (`1-3.ks:413`). */
+    private childOpacityTargets: Array<{ el: HTMLElement; baseOpacity: number }> = [],
   ) {
     this.isLoop = !!def.loop;
     this.promise = new Promise((resolve) => {
@@ -4232,6 +4296,31 @@ class AnimationController {
           iterations: compiled.iterations,
           fill: "forwards",
         });
+        // Propage l'opacité animée d'un `@partbgact` aux sprites enfants `partbgid` (`1-3.ks:413`).
+        if (
+          this.childOpacityTargets.length > 0 &&
+          compiled.keyframes.wrapper.some((k) => k.opacity !== undefined)
+        ) {
+          for (const child of this.childOpacityTargets) {
+            if (typeof child.el.animate !== "function") continue;
+            const childKfs: Keyframe[] = compiled.keyframes.wrapper
+              .filter((k) => k.opacity !== undefined)
+              .map((k) => ({
+                offset: k.offset,
+                easing: k.easing,
+                opacity: Number(k.opacity) * child.baseOpacity,
+              }));
+            if (childKfs.length > 0) {
+              this.childOpacityAnimations.push(
+                child.el.animate(childKfs, {
+                  duration: compiled.duration,
+                  iterations: compiled.iterations,
+                  fill: "forwards",
+                }),
+              );
+            }
+          }
+        }
       }
       // WAAPI : animation image interne (partbg) + masque alpha SVG miroir si présent.
       if (this.innerEl && compiled.keyframes.inner.length > 0) {
@@ -4340,6 +4429,21 @@ class AnimationController {
     if (this.finished) return;
     this.finished = true;
     this.clearTimers();
+    for (const anim of this.childOpacityAnimations) {
+      try {
+        if (typeof (anim as Animation & { commitStyles?: () => void }).commitStyles === "function") {
+          (anim as Animation & { commitStyles: () => void }).commitStyles();
+        }
+      } catch {
+        // ignore
+      }
+      try {
+        anim.cancel();
+      } catch {
+        // ignore
+      }
+    }
+    this.childOpacityAnimations = [];
     if (this.maskInnerAnimation) {
       try {
         this.maskInnerAnimation.cancel();
@@ -4361,7 +4465,22 @@ class AnimationController {
     this.clearTimers();
     if (this.isLoop) {
       // Loop : on résout le promise sans arrêter l'animation.
-      if (this.maskInnerAnimation) {
+      for (const anim of this.childOpacityAnimations) {
+      try {
+        if (typeof (anim as Animation & { commitStyles?: () => void }).commitStyles === "function") {
+          (anim as Animation & { commitStyles: () => void }).commitStyles();
+        }
+      } catch {
+        // ignore
+      }
+      try {
+        anim.cancel();
+      } catch {
+        // ignore
+      }
+    }
+    this.childOpacityAnimations = [];
+    if (this.maskInnerAnimation) {
       try {
         this.maskInnerAnimation.cancel();
       } catch {
@@ -4375,6 +4494,13 @@ class AnimationController {
       // L'inner est terminé avant le wrapper : le finish du wrapper déclenche
       // onfinish -> finish() -> onDone, ce qui annule le contrôleur et
       // empêcherait d'atteindre l'inner si on le faisait après.
+      for (const anim of this.childOpacityAnimations) {
+        try {
+          anim.finish();
+        } catch {
+          anim.cancel();
+        }
+      }
       if (this.maskInnerAnimation) {
         try {
           this.maskInnerAnimation.finish();
@@ -4408,6 +4534,7 @@ class AnimationController {
     this.animation?.pause();
     this.innerAnimation?.pause();
     this.maskInnerAnimation?.pause();
+    for (const anim of this.childOpacityAnimations) anim.pause();
   }
 
   /** Relance (@resumeaction) une animation suspendue par `pause()`. */
@@ -4415,6 +4542,7 @@ class AnimationController {
     this.animation?.play();
     this.innerAnimation?.play();
     this.maskInnerAnimation?.play();
+    for (const anim of this.childOpacityAnimations) anim.play();
   }
 
   /** Cancel (@stopaction/@removeaction) : annule tout (loops y compris), conserve l'état courant. */
@@ -4449,6 +4577,21 @@ class AnimationController {
       }
       this.innerAnimation = null;
     }
+    for (const anim of this.childOpacityAnimations) {
+      try {
+        if (typeof (anim as Animation & { commitStyles?: () => void }).commitStyles === "function") {
+          (anim as Animation & { commitStyles: () => void }).commitStyles();
+        }
+      } catch {
+        // ignore
+      }
+      try {
+        anim.cancel();
+      } catch {
+        // ignore
+      }
+    }
+    this.childOpacityAnimations = [];
     if (this.maskInnerAnimation) {
       try {
         this.maskInnerAnimation.cancel();

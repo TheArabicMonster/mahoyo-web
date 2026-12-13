@@ -112,12 +112,13 @@ export function compileAction(
   const discrete: DiscreteChange[] = [];
 
   const resolved = resolveKeyframes(kfs);
-  // Si une keyframe ultérieure anime le transform (zoom/rotate), les keyframes initiales
-  // qui omettent ces colonnes doivent quand même émettre le transform neutre : sinon WAAPI
+  // Si une keyframe ultérieure anime le transform (zoom/rotate) ou l'opacité, les keyframes
+  // initiales qui omettent ces colonnes doivent quand même émettre la valeur neutre : sinon WAAPI
   // hérite du style inline de l'élément, où le runtime a déjà pré-appliqué l'état FINAL.
   const animatesWrapperTransform = resolved.some(
     (kf) => kf.zoomx !== undefined || kf.zoomy !== undefined || kf.rotate !== undefined,
   );
+  const animatesWrapperOpacity = resolved.some((kf) => kf.opacity !== undefined);
   const animatesInnerTransform = resolved.some(
     (kf) =>
       kf.srcleft !== undefined ||
@@ -137,7 +138,7 @@ export function compileAction(
     if (kf.vcenter !== undefined) wrapperFrame.top = `${kf.vcenter + oy}px`;
     if (kf.width !== undefined) wrapperFrame.width = `${kf.width}px`;
     if (kf.height !== undefined) wrapperFrame.height = `${kf.height}px`;
-    if (kf.opacity !== undefined) wrapperFrame.opacity = kf.opacity;
+    if (animatesWrapperOpacity) wrapperFrame.opacity = kf.opacity ?? 1;
     // `bordersize` animé : variable CSS enregistrée (`--mh-feather`) lue par le masque de fondu.
     if (kf.bordersize !== undefined) wrapperFrame[FEATHER_VAR] = `${Math.max(0, kf.bordersize)}px`;
     if (animatesWrapperTransform) {

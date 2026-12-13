@@ -1969,6 +1969,54 @@ describe("Sprites — dimensions réservées et clip partbgid (#315)", () => {
     expect(composites[0]!.getAttribute("in2")).toBe("SourceAlpha");
   });
 
+  it("préserve l'ordre relatif des enfants partbgid < parent.z et propage le fondu d'opacité du @partbg (1-3.ks:395-413)", async () => {
+    await applyScene([
+      {
+        id: "pb2",
+        storage: "bgwin",
+        x: 512,
+        y: 293,
+        z: 3000,
+        opacity: 1,
+        crop: { width: 1024, height: 388, srcLeft: 0, srcTop: 0, srcZoomX: 100, srcZoomY: 100, borderSize: 20 },
+      },
+      // Déclarés volontairement dans le désordre : z=2000, z=1200, z=1600 (tous < 3000).
+      { id: "front", storage: "grand", x: 737, y: 334, z: 2000, opacity: 1, zoomx: 120, zoomy: 120, partbgId: "pb2" },
+      { id: "back", storage: "grand", x: 534, y: 491, z: 1200, opacity: 0.8, partbgId: "pb2" },
+      { id: "mid", storage: "grand", x: 283, y: 370, z: 1600, opacity: 1, zoomx: 126, zoomy: 126, partbgId: "pb2" },
+    ]);
+    const back = root.querySelector<HTMLImageElement>('[data-sprite-id="back"]')!;
+    const midWrap = root.querySelector<HTMLImageElement>('[data-sprite-id="mid"]')!.parentElement!;
+    const frontWrap = root.querySelector<HTMLImageElement>('[data-sprite-id="front"]')!.parentElement!;
+
+    expect(Number(back.style.zIndex)).toBe(3001);
+    expect(Number(midWrap.style.zIndex)).toBe(3002);
+    expect(Number(frontWrap.style.zIndex)).toBe(3003);
+
+    // @partbgact mode instant qui passe pb2 à opacity=0 → les 3 enfants passent aussi à 0.
+    await renderer.apply(
+      [
+        {
+          kind: "animate",
+          target: "pb2",
+          def: {
+            storage: "bgwin",
+            id: "pb2",
+            isPartbg: true,
+            keyframes: [
+              { time: 0, duration: 0, interp: "l", easing: "linear", accel: 0, opacity: 1 },
+              { time: 2000, duration: 2000, interp: "l", easing: "linear", accel: 0, opacity: 0 },
+            ],
+          },
+        },
+      ],
+      { instant: true, signal: new AbortController().signal },
+    );
+    expect(back.style.opacity).toBe("0");
+    expect(midWrap.style.opacity).toBe("0");
+    expect(frontWrap.style.opacity).toBe("0");
+  });
+
   it("positionne un sprite partbgid et son @fgact dans le repère local du @partbg (1-1.ks:115, 1-2.ks:1710)", async () => {
     await applyScene([
       {

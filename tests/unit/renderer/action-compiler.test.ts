@@ -196,6 +196,16 @@ describe("compileAction", () => {
     expect(kfs[2]!.transform).toBe("translate(-50%, -50%) rotate(150deg) scale(1, 1)");
   });
 
+  it("émet opacity=1 sur offset 0 si opacity n'apparaît qu'aux keyframes suivantes (1-3.ks:413)", () => {
+    const def = defFrom("(0,0,l,512,)(2000,0,l,,0)", "center,opacity");
+    const compiled = compileAction(def)!;
+    const kfs = compiled.keyframes.wrapper;
+    expect(kfs[0]!.offset).toBe(0);
+    expect(kfs[0]!.opacity).toBe(1);
+    expect(kfs[1]!.offset).toBe(1);
+    expect(kfs[1]!.opacity).toBe(0);
+  });
+
   it("compile une anim partbg mixte : wrapper + inner", () => {
     // center + srcleft animés simultanément.
     const def = defFrom(
