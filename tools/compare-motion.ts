@@ -624,9 +624,9 @@ function alignClipToReference(
   for (let s = lo; s <= hi; s += 2) {
     const m = Math.min(refFrames.length - 1, s + Math.floor(len / 2));
     const e = Math.min(refFrames.length - 1, s + len - 1);
-    // Légère pénalité temporelle (+6 unités RGB / 2 min d'avance) pour éviter les sauts
-    // accidentels sur des écrans blancs/noirs vers un chapitre ultérieur.
-    const timePenalty = ((s - lo) / (INDEX_FPS * 120)) * 6;
+    // Légère pénalité temporelle plafonnée (+4 unités RGB / 3 min, max +12) uniquement
+    // après le premier ancrage (lo > 0) pour éviter les sauts sur écrans blancs/noirs.
+    const timePenalty = lo > 0 ? Math.min(12, ((s - lo) / (INDEX_FPS * 180)) * 4) : 0;
     const d =
       visualDistance(startWeb.sig, refFrames[s]!.sig) * 0.3 +
       visualDistance(midWeb.sig, refFrames[m]!.sig) * 0.4 +
