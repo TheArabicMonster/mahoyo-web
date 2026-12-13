@@ -397,6 +397,7 @@ export class DomStageRenderer implements StageRenderer {
     }
 
     effect.blends.forEach((blend, index) => {
+      const backdrop = previous ?? "SourceGraphic";
       const flood = document.createElementNS(SVG_NS, "feFlood");
       flood.setAttribute("flood-color", `rgb(${blend.r}, ${blend.g}, ${blend.b})`);
       flood.setAttribute("flood-opacity", String(blend.alpha / 255));
@@ -404,12 +405,50 @@ export class DomStageRenderer implements StageRenderer {
       flood.setAttribute("result", floodResult);
       filter.appendChild(flood);
 
-      const blended = document.createElementNS(SVG_NS, "feBlend");
-      // Source = couleur du calque, backdrop = image déjà corrigée (sémantique vérifiée de feBlend).
-      blended.setAttribute("in", floodResult);
-      blended.setAttribute("in2", previous ?? "SourceGraphic");
-      blended.setAttribute("mode", feBlendModeForLayerType(blend.layerType));
-      append(blended, `env-blend-${index}`);
+      const isAdditive = blend.layerType === 3 || blend.layerType === 12 || blend.layerType === 14;
+      const mode = feBlendModeForLayerType(blend.layerType);
+      const blendResult = `env-blend-${index}`;
+      if (!isAdditive && mode === "normal") {
+        // `atop` conserve exactement l'alpha du sprite (0→0, α→α) et calcule (1-a_s)*C_b + a_s*C_s.
+        const composite = document.createElementNS(SVG_NS, "feComposite");
+        composite.setAttribute("operator", "atop");
+        composite.setAttribute("in", floodResult);
+        composite.setAttribute("in2", backdrop);
+        composite.setAttribute("result", blendResult);
+        filter.appendChild(composite);
+      } else {
+        // Masque le calque de couleur par SourceAlpha pour ne pas peindre la boîte transparente.
+        const masked = document.createElementNS(SVG_NS, "feComposite");
+        masked.setAttribute("operator", "in");
+        masked.setAttribute("in", floodResult);
+        masked.setAttribute("in2", "SourceAlpha");
+        const maskedResult = `env-color-mask-${index}`;
+        masked.setAttribute("result", maskedResult);
+        filter.appendChild(masked);
+
+        if (isAdditive) {
+          // Modes additifs KiriKiri (ltAdditive, ltAddAlpha, ltPsAdditive) : addition saturée.
+          const add = document.createElementNS(SVG_NS, "feComposite");
+          add.setAttribute("operator", "arithmetic");
+          add.setAttribute("k1", "0");
+          add.setAttribute("k2", "1");
+          add.setAttribute("k3", "1");
+          add.setAttribute("k4", "0");
+          add.setAttribute("in", maskedResult);
+          add.setAttribute("in2", backdrop);
+          add.setAttribute("result", blendResult);
+          filter.appendChild(add);
+        } else {
+          const blended = document.createElementNS(SVG_NS, "feBlend");
+          // Source = couleur masquée par SourceAlpha, backdrop = image déjà corrigée.
+          blended.setAttribute("in", maskedResult);
+          blended.setAttribute("in2", backdrop);
+          blended.setAttribute("mode", mode);
+          blended.setAttribute("result", blendResult);
+          filter.appendChild(blended);
+        }
+      }
+      previous = blendResult;
     });
 
     // Aucune correction : filtre identité (une primitive est requise par <filter>).

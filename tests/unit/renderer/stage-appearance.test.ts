@@ -169,7 +169,26 @@ describe("DomStageRenderer — apparence des calques (#252)", () => {
           bFloor: 0,
           bCeil: 255,
           grayscale: false,
-          blends: [{ r: 22, g: 75, b: 90, alpha: 31, layerType: 2 }],
+          blends: [
+            { r: 22, g: 75, b: 90, alpha: 31, layerType: 2 },
+            { r: 42, g: 33, b: 68, alpha: 31, layerType: 5 },
+          ],
+        },
+      ],
+      [
+        "屋内朝",
+        {
+          rGamma: 1,
+          rFloor: 0,
+          rCeil: 255,
+          gGamma: 1,
+          gFloor: 0,
+          gCeil: 255,
+          bGamma: 1,
+          bFloor: 0,
+          bCeil: 255,
+          grayscale: false,
+          blends: [{ r: 64, g: 44, b: 84, alpha: 53, layerType: 3 }],
         },
       ],
     ]);
@@ -186,26 +205,51 @@ describe("DomStageRenderer — apparence des calques (#252)", () => {
             scene: {
               bg: null,
               effect: null,
-              sprites: [{ id: "l1", storage: "a", x: 1, y: 2, z: 10, opacity: 1, effect: "屋外深夜" }],
+              sprites: [
+                { id: "l1", storage: "a", x: 1, y: 2, z: 10, opacity: 1, effect: "屋外深夜" },
+                { id: "l2", storage: "b", x: 3, y: 4, z: 20, opacity: 1, effect: "屋内朝" },
+              ],
             },
             transition: { method: "none" },
           } as RenderEvent,
         ],
         { instant: true, signal: sig() },
       );
-      const img = envRoot.querySelector(".mh-stage-sprite") as HTMLImageElement;
-      expect(img.style.filter).toContain("#mh-filter-");
+      const imgs = [...envRoot.querySelectorAll(".mh-stage-sprite")] as HTMLImageElement[];
+      expect(imgs[0]!.style.filter).toContain("#mh-filter-");
+      const filters = [...envRoot.querySelectorAll("filter")];
+      const nightFilter = filters[0]!;
       // Gamma par canal : feFuncR amplitude (255-0)/255 = 1, exposant 1/0.74.
-      const funcR = envRoot.querySelector("feFuncR") as SVGFEFuncRElement;
+      const funcR = nightFilter.querySelector("feFuncR") as SVGFEFuncRElement;
       expect(funcR.getAttribute("type")).toBe("gamma");
       expect(funcR.getAttribute("amplitude")).toBe("1");
       expect(Number(funcR.getAttribute("exponent"))).toBeCloseTo(1 / 0.74, 6);
-      // Calque de couleur : flood rgb(22,75,90) à 31/255, mélangé en normal.
-      const flood = envRoot.querySelector("feFlood") as SVGFEFloodElement;
-      expect(flood.getAttribute("flood-color")).toBe("rgb(22, 75, 90)");
-      expect(Number(flood.getAttribute("flood-opacity"))).toBeCloseTo(31 / 255, 6);
-      const blend = envRoot.querySelector("feBlend") as SVGFEBlendElement;
-      expect(blend.getAttribute("mode")).toBe("normal");
+      // Calque 0 (normal) : feComposite atop de env-color-0 sur env-gamma (ne réécrit pas `in`).
+      const floods = [...nightFilter.querySelectorAll("feFlood")];
+      expect(floods[0]!.getAttribute("flood-color")).toBe("rgb(22, 75, 90)");
+      expect(Number(floods[0]!.getAttribute("flood-opacity"))).toBeCloseTo(31 / 255, 6);
+      const composites = [...nightFilter.querySelectorAll("feComposite")];
+      expect(composites[0]!.getAttribute("operator")).toBe("atop");
+      expect(composites[0]!.getAttribute("in")).toBe("env-color-0");
+      expect(composites[0]!.getAttribute("in2")).toBe("env-gamma");
+      // Calque 1 (multiply) : flood masqué par SourceAlpha puis feBlend(env-color-mask-1, env-blend-0).
+      expect(composites[1]!.getAttribute("operator")).toBe("in");
+      expect(composites[1]!.getAttribute("in")).toBe("env-color-1");
+      expect(composites[1]!.getAttribute("in2")).toBe("SourceAlpha");
+      const blend = nightFilter.querySelector("feBlend") as SVGFEBlendElement;
+      expect(blend.getAttribute("mode")).toBe("multiply");
+      expect(blend.getAttribute("in")).toBe("env-color-mask-1");
+      expect(blend.getAttribute("in2")).toBe("env-blend-0");
+      // Effet additif (layerType 3) : masque SourceAlpha puis feComposite arithmetic (addition).
+      const morningFilter = filters[1]!;
+      const morningComposites = [...morningFilter.querySelectorAll("feComposite")];
+      expect(morningComposites[0]!.getAttribute("operator")).toBe("in");
+      expect(morningComposites[0]!.getAttribute("in2")).toBe("SourceAlpha");
+      expect(morningComposites[1]!.getAttribute("operator")).toBe("arithmetic");
+      expect(morningComposites[1]!.getAttribute("k2")).toBe("1");
+      expect(morningComposites[1]!.getAttribute("k3")).toBe("1");
+      expect(morningComposites[1]!.getAttribute("in")).toBe("env-color-mask-0");
+      expect(morningComposites[1]!.getAttribute("in2")).toBe("SourceGraphic");
       expect(warn).not.toHaveBeenCalled();
     } finally {
       envRenderer.dispose();
