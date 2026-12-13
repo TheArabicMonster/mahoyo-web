@@ -292,6 +292,8 @@ export class DomStageRenderer implements StageRenderer {
   private svgFilters: SVGSVGElement | null = null;
   private filterIds = new Map<string, string>();
   private filterCounter = 0;
+  /** Masques alpha SVG des `@partbg` référencés par des sprites `partbgid` (ex. `1-0.ks:198-199`). */
+  private partbgMasks = new Map<string, { id: string; maskEl: SVGMaskElement; groupEl: SVGGElement; imgEl: SVGImageElement }>();
   /** Effets non appliqués déjà signalés (un avertissement par nom). */
   private warnedEffects = new Set<string>();
   private readonly filterRegistry: SvgFilterRegistry;
@@ -309,18 +311,12 @@ export class DomStageRenderer implements StageRenderer {
       monoFilter: (color) => this.svgFilter(`mono:${color}`, (filter) => {
         const flood = document.createElementNS(SVG_NS, "feFlood");
         flood.setAttribute("flood-color", color);
+        flood.setAttribute("result", "flood");
         const composite = document.createElementNS(SVG_NS, "feComposite");
         composite.setAttribute("in", "flood");
         composite.setAttribute("in2", "SourceAlpha");
         composite.setAttribute("operator", "in");
-        // Conserve l'alpha multiplicatif de la source.
-        const merge = document.createElementNS(SVG_NS, "feComposite");
-        merge.setAttribute("operator", "arithmetic");
-        merge.setAttribute("k1", "0");
-        merge.setAttribute("k2", "1");
-        merge.setAttribute("k3", "1");
-        merge.setAttribute("k4", "0");
-        filter.append(flood, composite, merge);
+        filter.append(flood, composite);
       }),
       channelFilter: (channel) => this.svgFilter(`channel:${channel}`, (filter) => {
         const matrix = document.createElementNS(SVG_NS, "feColorMatrix");
@@ -425,10 +421,7 @@ export class DomStageRenderer implements StageRenderer {
     }
   }
 
-  /** Crée (une fois par clé) un filtre SVG et retourne `url(#id)`. */
-  private svgFilter(key: string, build: (filter: SVGFilterElement) => void): string {
-    const existing = this.filterIds.get(key);
-    if (existing) return `url(#${existing})`;
+  private ensureSvgDefs(): SVGDefsElement {
     if (!this.svgFilters) {
       const svg = document.createElementNS(SVG_NS, "svg");
       svg.setAttribute("aria-hidden", "true");
@@ -440,7 +433,14 @@ export class DomStageRenderer implements StageRenderer {
       (this.container ?? this.root)?.appendChild(svg);
       this.svgFilters = svg;
     }
-    const defs = this.svgFilters.firstElementChild as SVGDefsElement;
+    return this.svgFilters.firstElementChild as SVGDefsElement;
+  }
+
+  /** Crée (une fois par clé) un filtre SVG et retourne `url(#id)`. */
+  private svgFilter(key: string, build: (filter: SVGFilterElement) => void): string {
+    const existing = this.filterIds.get(key);
+    if (existing) return `url(#${existing})`;
+    const defs = this.ensureSvgDefs();
     const id = `mh-filter-${++this.filterCounter}`;
     const filter = document.createElementNS(SVG_NS, "filter") as SVGFilterElement;
     filter.setAttribute("id", id);
@@ -453,6 +453,54 @@ export class DomStageRenderer implements StageRenderer {
     defs.appendChild(filter);
     this.filterIds.set(key, id);
     return `url(#${id})`;
+  }
+
+  /**
+   * Crée ou met à jour un `<mask>` SVG alpha miroir d'un `@partbg`, permettant aux sprites enfants
+   * `partbgid` d'être découpés sur l'alpha réel de l'image parente (ex. rayonnement `1-0.ks:198`).
+   */
+  private ensurePartbgAlphaMask(
+    parent: NonNullable<ReturnType<DomStageRenderer["partbgParentFor"]>>,
+  ): string | null {
+    const crop = parent.sprite.crop;
+    if (!crop || crop.bgStorage) return null;
+    const size = this.imageSizeOf(parent.sprite.storage);
+    if (!size) return null;
+    const defs = this.ensureSvgDefs();
+    let entry = this.partbgMasks.get(parent.sprite.id);
+    if (!entry) {
+      const id = `mh-pbmask-${++this.filterCounter}`;
+      const maskEl = document.createElementNS(SVG_NS, "mask") as SVGMaskElement;
+      maskEl.setAttribute("id", id);
+      maskEl.setAttribute("maskUnits", "userSpaceOnUse");
+      maskEl.setAttribute("maskContentUnits", "userSpaceOnUse");
+      maskEl.setAttribute("x", "0");
+      maskEl.setAttribute("y", "0");
+      maskEl.setAttribute("width", String(STAGE_WIDTH));
+      maskEl.setAttribute("height", String(STAGE_HEIGHT));
+      maskEl.style.setProperty("mask-type", "alpha");
+      const groupEl = document.createElementNS(SVG_NS, "g") as SVGGElement;
+      const imgEl = document.createElementNS(SVG_NS, "image") as SVGImageElement;
+      imgEl.style.setProperty("transform-box", "fill-box");
+      imgEl.style.transformOrigin = PARTBG_INNER_ORIGIN;
+      groupEl.appendChild(imgEl);
+      maskEl.appendChild(groupEl);
+      defs.appendChild(maskEl);
+      entry = { id, maskEl, groupEl, imgEl };
+      this.partbgMasks.set(parent.sprite.id, entry);
+    }
+    const src = this.resolver.image(parent.sprite.storage);
+    entry.groupEl.setAttribute("transform", `translate(${parent.rect.x}, ${parent.rect.y})`);
+    entry.imgEl.setAttribute("href", src);
+    entry.imgEl.setAttribute("width", String(size.width));
+    entry.imgEl.setAttribute("height", String(size.height));
+    entry.imgEl.style.transform = partbgInnerTransform({
+      srcleft: crop.srcLeft,
+      srctop: crop.srcTop,
+      srczoomx: crop.srcZoomX,
+      srczoomy: crop.srcZoomY,
+    });
+    return `url(#${entry.id})`;
   }
 
   /** Apparence d'un calque (undefined = défauts : aucun filtre, pas de blend). Signale une fois
@@ -1097,6 +1145,7 @@ export class DomStageRenderer implements StageRenderer {
     this.svgFilters?.remove();
     this.svgFilters = null;
     this.filterIds.clear();
+    this.partbgMasks.clear();
     window.removeEventListener("resize", this.onViewportResize);
     window.removeEventListener("orientationchange", this.onViewportResize);
     if (this.container && this.root) {
@@ -1819,9 +1868,14 @@ export class DomStageRenderer implements StageRenderer {
   }
 
   /**
-   * Rectangle de clip et bordure d'un sprite `partbgid`/`partbg=` : ceux de son partbg parent (#315).
+   * Rectangle de clip, bordure et métadonnées du partbg parent d'un sprite `partbgid`/`partbg=` (#315).
    */
-  private partbgParentFor(sprite: { partbgId?: string }): { rect: Rect; borderSize?: number } | null {
+  private partbgParentFor(sprite: { partbgId?: string }): {
+    rect: Rect;
+    borderSize?: number;
+    z: number;
+    sprite: SceneState["sprites"][number];
+  } | null {
     if (!sprite.partbgId) return null;
     const parent = this.currentScene.sprites.find(
       (candidate) => candidate.crop && (candidate.id === sprite.partbgId || candidate.storage === sprite.partbgId),
@@ -1830,6 +1884,8 @@ export class DomStageRenderer implements StageRenderer {
     return {
       rect: partbgClipRect({ center: parent.x, vcenter: parent.y, crop: parent.crop }),
       borderSize: parent.crop.borderSize,
+      z: parent.z,
+      sprite: parent,
     };
   }
 
@@ -2124,6 +2180,18 @@ export class DomStageRenderer implements StageRenderer {
           wrapper.appendChild(innerImg);
           this.spriteEls.set(s.id, wrapper);
           el = wrapper;
+          if (
+            this.currentScene.sprites.some(
+              (child) => child.partbgId === s.id || child.partbgId === s.storage,
+            )
+          ) {
+            this.ensurePartbgAlphaMask({
+              rect: partbgClipRect({ center: s.x, vcenter: s.y, crop: s.crop! }),
+              borderSize: s.crop!.borderSize,
+              z: s.z,
+              sprite: s,
+            });
+          }
           this.maybeStartPending(s.id, wrapper);
         }
         const crop = s.crop!;
@@ -2262,7 +2330,10 @@ export class DomStageRenderer implements StageRenderer {
         img.style.left = `${stageX}px`;
         img.style.top = `${stageY}px`;
         img.style.opacity = String(s.opacity);
-        img.style.zIndex = String(s.z);
+        // Un sprite `partbgid` est un calque enfant de son `@partbg` : il se dessine toujours
+        // au-dessus de l'image parente même si son index local est inférieur (ex. `1-0.ks:198-199`).
+        const effectiveZ = parentPartbg && s.z < parentPartbg.z ? parentPartbg.z + 1 : s.z;
+        img.style.zIndex = String(effectiveZ);
         img.style.visibility = s.visible === false ? "hidden" : "";
         applyAppearance(img, this.appearanceWithWarning(s), this.filterRegistry, this.envEffects);
         // Zoom et rotation autour du centre (`@fg zoom=… rotate=…`) ; neutre : le CSS de la classe suffit.
@@ -2300,7 +2371,14 @@ export class DomStageRenderer implements StageRenderer {
           const cBottom = Math.max(0, STAGE_HEIGHT - (clipRect.y + clipRect.height));
           clipWrap.style.clipPath = `inset(${cTop}px ${cRight}px ${cBottom}px ${cLeft}px)`;
           this.applyClipFeather(clipWrap, clipRect, parentPartbg?.borderSize, 0, 0);
-          clipWrap.style.zIndex = String(s.z);
+          if (!clipWrap.style.maskImage && parentPartbg) {
+            const alphaMask = this.ensurePartbgAlphaMask(parentPartbg);
+            if (alphaMask) {
+              clipWrap.style.maskImage = alphaMask;
+              clipWrap.style.setProperty("-webkit-mask-image", alphaMask);
+            }
+          }
+          clipWrap.style.zIndex = String(effectiveZ);
           // Remonter mix-blend-mode sur le wrapper (clip-path isole sinon le stacking context).
           const blend = img.style.mixBlendMode;
           if (blend) {
@@ -2325,6 +2403,11 @@ export class DomStageRenderer implements StageRenderer {
         const host = el.parentElement?.classList.contains("mh-stage-partbg-clip") ? el.parentElement : el;
         host.remove();
         this.spriteEls.delete(id);
+        const maskEntry = this.partbgMasks.get(id);
+        if (maskEntry) {
+          maskEntry.maskEl.remove();
+          this.partbgMasks.delete(id);
+        }
         this.stopAnimation(id);
         this.pendingAnimations.delete(id);
       }
@@ -3137,6 +3220,8 @@ export class DomStageRenderer implements StageRenderer {
       return;
     }
     const innerEl = def.isPartbg ? el.querySelector<HTMLElement>(".mh-stage-partbg-img") : null;
+    const partbgId = def.isPartbg ? el.dataset.spriteId : undefined;
+    const maskImgEl = partbgId ? (this.partbgMasks.get(partbgId)?.imgEl ?? null) : null;
     const offset = this.partbgOffsetForAnimation(target, def);
     const ctrl = new AnimationController(
       def,
@@ -3148,6 +3233,7 @@ export class DomStageRenderer implements StageRenderer {
       this.currentAnimationAppearance(target),
       (element, appearance) => applyAppearance(element, appearance, this.filterRegistry, this.envEffects),
       offset,
+      maskImgEl,
     );
     this.animations.set(target, ctrl);
   }
@@ -4100,6 +4186,7 @@ class AnimationController {
   private resolveFn: () => void = () => {};
   private animation: Animation | null = null;
   private innerAnimation: Animation | null = null;
+  private maskInnerAnimation: Animation | null = null;
   private discreteTimers: ReturnType<typeof setTimeout>[] = [];
   private fallbackTimer: ReturnType<typeof setTimeout> | null = null;
   private finished = false;
@@ -4115,6 +4202,7 @@ class AnimationController {
     private appearance: Appearance = {},
     private applyAppearanceSink?: (el: HTMLElement, appearance: Appearance) => void,
     private offset?: { x: number; y: number },
+    private maskInnerEl?: SVGImageElement | null,
   ) {
     this.isLoop = !!def.loop;
     this.promise = new Promise((resolve) => {
@@ -4145,13 +4233,20 @@ class AnimationController {
           fill: "forwards",
         });
       }
-      // WAAPI : animation image interne (partbg).
+      // WAAPI : animation image interne (partbg) + masque alpha SVG miroir si présent.
       if (this.innerEl && compiled.keyframes.inner.length > 0) {
         this.innerAnimation = this.innerEl.animate(compiled.keyframes.inner, {
           duration: compiled.duration,
           iterations: compiled.iterations,
           fill: "forwards",
         });
+        if (this.maskInnerEl && typeof this.maskInnerEl.animate === "function") {
+          this.maskInnerAnimation = this.maskInnerEl.animate(compiled.keyframes.inner, {
+            duration: compiled.duration,
+            iterations: compiled.iterations,
+            fill: "forwards",
+          });
+        }
       }
       if (!this.isLoop) {
         // Le promise doit se résoudre même si aucun keyframe WAAPI n'a été
@@ -4245,6 +4340,14 @@ class AnimationController {
     if (this.finished) return;
     this.finished = true;
     this.clearTimers();
+    if (this.maskInnerAnimation) {
+      try {
+        this.maskInnerAnimation.cancel();
+      } catch {
+        // ignore
+      }
+      this.maskInnerAnimation = null;
+    }
     this.resolveFn();
     this.onDone();
   }
@@ -4258,12 +4361,27 @@ class AnimationController {
     this.clearTimers();
     if (this.isLoop) {
       // Loop : on résout le promise sans arrêter l'animation.
-      this.resolveFn();
+      if (this.maskInnerAnimation) {
+      try {
+        this.maskInnerAnimation.cancel();
+      } catch {
+        // ignore
+      }
+      this.maskInnerAnimation = null;
+    }
+    this.resolveFn();
     } else {
       // Non-loop : termine immédiatement (jump à la fin).
       // L'inner est terminé avant le wrapper : le finish du wrapper déclenche
       // onfinish -> finish() -> onDone, ce qui annule le contrôleur et
       // empêcherait d'atteindre l'inner si on le faisait après.
+      if (this.maskInnerAnimation) {
+        try {
+          this.maskInnerAnimation.finish();
+        } catch {
+          this.maskInnerAnimation.cancel();
+        }
+      }
       if (this.innerAnimation) {
         try {
           this.innerAnimation.finish();
@@ -4289,12 +4407,14 @@ class AnimationController {
   pause(): void {
     this.animation?.pause();
     this.innerAnimation?.pause();
+    this.maskInnerAnimation?.pause();
   }
 
   /** Relance (@resumeaction) une animation suspendue par `pause()`. */
   resume(): void {
     this.animation?.play();
     this.innerAnimation?.play();
+    this.maskInnerAnimation?.play();
   }
 
   /** Cancel (@stopaction/@removeaction) : annule tout (loops y compris), conserve l'état courant. */
@@ -4328,6 +4448,14 @@ class AnimationController {
         // ignore
       }
       this.innerAnimation = null;
+    }
+    if (this.maskInnerAnimation) {
+      try {
+        this.maskInnerAnimation.cancel();
+      } catch {
+        // ignore
+      }
+      this.maskInnerAnimation = null;
     }
     this.resolveFn();
   }

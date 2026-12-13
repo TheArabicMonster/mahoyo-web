@@ -181,6 +181,21 @@ describe("compileAction", () => {
     expect(last.transform).toContain("rotate(45deg)");
   });
 
+  it("émet le transform neutre sur offset 0 si zoom/rotate n'apparaissent qu'aux keyframes suivantes", () => {
+    // Cas réel 1-0.ks:203 : kf0 omet rotate/zoomx/zoomy, kf1 passe à zoom=5%, kf2 à rotate=150.
+    // Sans transform explicite à t=0, WAAPI hériterait de l'état final pré-appliqué (rotate 150°).
+    const def = defFrom(
+      "(0,0,l,512,288,0,,,)(2500,0,,,,255,,5,5)(5000,0,,,,0,150,100,100)",
+      "center,vcenter,opacity,rotate,zoomx,zoomy",
+    );
+    const compiled = compileAction(def)!;
+    const kfs = compiled.keyframes.wrapper;
+    expect(kfs[0]!.offset).toBe(0);
+    expect(kfs[0]!.transform).toBe("translate(-50%, -50%) rotate(0deg) scale(1, 1)");
+    expect(kfs[1]!.transform).toBe("translate(-50%, -50%) rotate(0deg) scale(0.05, 0.05)");
+    expect(kfs[2]!.transform).toBe("translate(-50%, -50%) rotate(150deg) scale(1, 1)");
+  });
+
   it("compile une anim partbg mixte : wrapper + inner", () => {
     // center + srcleft animés simultanément.
     const def = defFrom(

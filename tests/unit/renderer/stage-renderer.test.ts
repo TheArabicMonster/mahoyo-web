@@ -1931,6 +1931,44 @@ describe("Sprites — dimensions réservées et clip partbgid (#315)", () => {
     expect(flash.style.getPropertyValue("-webkit-mask-image")).toContain("linear-gradient(to right");
   });
 
+  it("place un sprite partbgid au-dessus de son @partbg même si son index est inférieur et crée un masque alpha SVG", async () => {
+    await applyScene([
+      {
+        id: "pb1",
+        storage: "bgwin",
+        x: 512,
+        y: 288,
+        z: 2000,
+        opacity: 1,
+        crop: { width: 1024, height: 576, srcLeft: 0, srcTop: 0, srcZoomX: 100, srcZoomY: 100 },
+      },
+      { id: "inner", storage: "grand", x: 512, y: 288, z: 1000, opacity: 1, rotate: 45, partbgId: "pb1" },
+    ]);
+    const inner = root.querySelector<HTMLImageElement>('[data-sprite-id="inner"]')!;
+    const wrap = inner.parentElement!;
+    expect(wrap.className).toBe("mh-stage-partbg-clip");
+    expect(Number(wrap.style.zIndex)).toBeGreaterThan(2000);
+    expect(wrap.style.getPropertyValue("-webkit-mask-image")).toMatch(/^url\("?#mh-pbmask-\d+"?\)$/);
+    const maskEl = root.querySelector("mask");
+    expect(maskEl).not.toBeNull();
+  });
+
+  it("monoFilter produit un aplat de couleur strict (feFlood result='flood' + feComposite in) sans additionner la source", async () => {
+    await applyScene([
+      { id: "tint", storage: "bgwin", x: 512, y: 288, z: 6000, opacity: 1, effect: "mono8e0707" },
+    ]);
+    const filter = root.querySelector("filter");
+    expect(filter).not.toBeNull();
+    const flood = filter!.querySelector("feFlood");
+    expect(flood?.getAttribute("flood-color")).toBe("#8e0707");
+    expect(flood?.getAttribute("result")).toBe("flood");
+    const composites = Array.from(filter!.querySelectorAll("feComposite"));
+    expect(composites).toHaveLength(1);
+    expect(composites[0]!.getAttribute("operator")).toBe("in");
+    expect(composites[0]!.getAttribute("in")).toBe("flood");
+    expect(composites[0]!.getAttribute("in2")).toBe("SourceAlpha");
+  });
+
   it("positionne un sprite partbgid et son @fgact dans le repère local du @partbg (1-1.ks:115, 1-2.ks:1710)", async () => {
     await applyScene([
       {
