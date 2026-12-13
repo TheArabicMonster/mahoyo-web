@@ -21,13 +21,20 @@ type TrackValues = {
   zoomx?: number;
   zoomy?: number;
   rotate?: number;
+  afx?: number;
+  afy?: number;
   opacity?: number;
 };
 
-function interpolate(a: number | undefined, b: number | undefined, k: number): number | undefined {
+function interpolate(
+  a: number | undefined,
+  b: number | undefined,
+  k: number,
+  defaultStart?: number,
+): number | undefined {
   if (a === undefined && b === undefined) return undefined;
-  const from = a ?? b ?? 0;
-  const to = b ?? a ?? 0;
+  const from = a ?? defaultStart ?? b ?? 0;
+  const to = b ?? from;
   return from + (to - from) * k;
 }
 
@@ -47,10 +54,12 @@ export function trackValuesAt(track: TrackSpec, time: number): TrackValues {
   return {
     left: interpolate(a.left, b.left, k),
     top: interpolate(a.top, b.top, k),
-    zoomx: interpolate(a.zoomx, b.zoomx, k),
-    zoomy: interpolate(a.zoomy, b.zoomy, k),
-    rotate: interpolate(a.rotate, b.rotate, k),
-    opacity: interpolate(a.opacity, b.opacity, k),
+    zoomx: interpolate(a.zoomx, b.zoomx, k, 100),
+    zoomy: interpolate(a.zoomy, b.zoomy, k, 100),
+    rotate: interpolate(a.rotate, b.rotate, k, 0),
+    afx: interpolate(a.afx, b.afx, k),
+    afy: interpolate(a.afy, b.afy, k),
+    opacity: interpolate(a.opacity, b.opacity, k, 1),
   };
 }
 
@@ -61,6 +70,8 @@ function pick(kf: TrackKeyframe): TrackValues {
     ...(kf.zoomx === undefined ? {} : { zoomx: kf.zoomx }),
     ...(kf.zoomy === undefined ? {} : { zoomy: kf.zoomy }),
     ...(kf.rotate === undefined ? {} : { rotate: kf.rotate }),
+    ...(kf.afx === undefined ? {} : { afx: kf.afx }),
+    ...(kf.afy === undefined ? {} : { afy: kf.afy }),
     ...(kf.opacity === undefined ? {} : { opacity: kf.opacity }),
   };
 }

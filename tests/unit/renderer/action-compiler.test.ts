@@ -202,6 +202,18 @@ describe("compileAction", () => {
     expect(compiled.keyframes.wrapper[0]!.transform).toBe("translate(-50%, -50%) scale(-1.4, 0.8) rotate(29deg)");
   });
 
+  it("compile afx/afy en transformOrigin avec carry-forward (c-13.ks:1029-1059)", () => {
+    const def = defFrom(
+      "(0,0,l,1018,18.5,11.791)(600,0,l,1216,15.5,-35.447)(3200,0,l,,,69.545)",
+      "afx,afy,rotate",
+    );
+    const compiled = compileAction(def)!;
+    const kfs = compiled.keyframes.wrapper;
+    expect(kfs[0]!.transformOrigin).toBe("1018px 18.5px");
+    expect(kfs[1]!.transformOrigin).toBe("1216px 15.5px");
+    expect(kfs[2]!.transformOrigin).toBe("1216px 15.5px");
+  });
+
   it("émet opacity=1 sur offset 0 si opacity n'apparaît qu'aux keyframes suivantes (1-3.ks:413)", () => {
     const def = defFrom("(0,0,l,512,)(2000,0,l,,0)", "center,opacity");
     const compiled = compileAction(def)!;

@@ -2128,9 +2128,11 @@ export class DomStageRenderer implements StageRenderer {
   private renderScene(instant: boolean): void {
     if (!this.bgEl || !this.spritesEl) return;
     const bg = this.currentScene.bg;
-    // Fond zoomé ou tourné : l'image est un <img> enfant (voir `renderTransformedBg`).
-    const { bgZoomX = 100, bgZoomY = 100, bgRotate = 0 } = this.currentScene;
-    const transformedBg = bg !== null && (bgZoomX !== 100 || bgZoomY !== 100 || bgRotate !== 0);
+    // Fond zoomé, tourné ou avec pivot affine explicite : l'image est un <img> enfant (`renderTransformedBg`).
+    const { bgZoomX = 100, bgZoomY = 100, bgRotate = 0, bgAfx, bgAfy } = this.currentScene;
+    const transformedBg =
+      bg !== null &&
+      (bgZoomX !== 100 || bgZoomY !== 100 || bgRotate !== 0 || bgAfx !== undefined || bgAfy !== undefined);
     // Sonde scene-ready (#360) : marqueurs uniquement, aucune modification du chargement/rendu.
     const sceneBgUrl = bg ? this.resolver.background(bg) : null;
     if (this.perf.enabled && sceneBgUrl && sceneBgUrl !== this.perfBgUrl) {
@@ -2179,7 +2181,7 @@ export class DomStageRenderer implements StageRenderer {
       if (transformedBg) {
         // Fonds zoomés/tournés : <img> dédié (placement/transform historique de renderTransformedBg).
         this.hideBgLayers();
-        this.renderTransformedBg(bg, left, top, bgZoomX, bgZoomY, bgRotate);
+        this.renderTransformedBg(bg, left, top, bgZoomX, bgZoomY, bgRotate, bgAfx, bgAfy);
       } else if (sceneBgUrl) {
         this.renderBgLayer(sceneBgUrl, left, top, instant);
       }
@@ -2538,6 +2540,32 @@ export class DomStageRenderer implements StageRenderer {
       return;
     }
     if (track.target === "bg") {
+      const prevBg = this.currentScene.bg;
+      const firstValues = track.keyframes[0];
+      const trackAnimatesTransform = track.keyframes.some(
+        (kf) =>
+          kf.zoomx !== undefined ||
+          kf.zoomy !== undefined ||
+          kf.rotate !== undefined ||
+          kf.afx !== undefined ||
+          kf.afy !== undefined,
+      );
+      // Si un @bgact anime zoom/rotate/afx sur un fond initialement non transformé (ex. c-13.ks:1039-1051),
+      // on promeut le fond vers `renderTransformedBg` (<img> pleine taille) avant d'animer :
+      // sinon WAAPI tournerait le viewport 1024×576 rogné d'activeBgLayer() en laissant des triangles noirs !
+      if (trackAnimatesTransform && !this.bgImgEl && prevBg) {
+        this.hideBgLayers();
+        this.renderTransformedBg(
+          prevBg,
+          firstValues?.left ?? this.currentScene.bgLeft,
+          firstValues?.top ?? this.currentScene.bgTop,
+          firstValues?.zoomx ?? this.currentScene.bgZoomX ?? 100,
+          firstValues?.zoomy ?? this.currentScene.bgZoomY ?? 100,
+          firstValues?.rotate ?? this.currentScene.bgRotate ?? 0,
+          firstValues?.afx ?? this.currentScene.bgAfx,
+          firstValues?.afy ?? this.currentScene.bgAfy,
+        );
+      }
       // État logique : le runtime possède déjà l'état final ; le renderer l'affiche.
       this.currentScene = {
         ...this.currentScene,
@@ -2546,6 +2574,8 @@ export class DomStageRenderer implements StageRenderer {
         ...(lastValues?.zoomx === undefined ? {} : { bgZoomX: lastValues.zoomx }),
         ...(lastValues?.zoomy === undefined ? {} : { bgZoomY: lastValues.zoomy }),
         ...(lastValues?.rotate === undefined ? {} : { bgRotate: lastValues.rotate }),
+        ...(lastValues?.afx === undefined ? {} : { bgAfx: lastValues.afx }),
+        ...(lastValues?.afy === undefined ? {} : { bgAfy: lastValues.afy }),
       };
       // #373 : un fond normal est un calque <img> (object-position) ; un fond transformé est
       // porté par `this.bgImgEl` (left/top/transform, sans double-scale sur le conteneur).
@@ -2561,15 +2591,23 @@ export class DomStageRenderer implements StageRenderer {
             ? undefined
             : `${sample.values.left ?? 0}px ${sample.values.top ?? 0}px`;
         const transform =
-          sample.values.zoomx === undefined && sample.values.zoomy === undefined && sample.values.rotate === undefined
+          !trackAnimatesTransform &&
+          sample.values.zoomx === undefined &&
+          sample.values.zoomy === undefined &&
+          sample.values.rotate === undefined
             ? undefined
             : `rotate(${sample.values.rotate ?? 0}deg) scale(${(sample.values.zoomx ?? 100) / 100}, ${(sample.values.zoomy ?? 100) / 100})`;
+        const origin =
+          sample.values.afx !== undefined && sample.values.afy !== undefined
+            ? `${sample.values.afx}px ${sample.values.afy}px`
+            : undefined;
         return transformedImg
           ? {
               offset: sample.offset,
               ...(sample.values.left === undefined ? {} : { left: `${sample.values.left}px` }),
               ...(sample.values.top === undefined ? {} : { top: `${sample.values.top}px` }),
               ...(transform === undefined ? {} : { transform }),
+              ...(origin === undefined ? {} : { transformOrigin: origin }),
             }
           : { offset: sample.offset, objectPosition: position, transform };
       });
@@ -2884,6 +2922,8 @@ export class DomStageRenderer implements StageRenderer {
     zoomx: number,
     zoomy: number,
     rotate: number,
+    afx?: number,
+    afy?: number,
   ): void {
     if (!this.bgEl) return;
     const img = document.createElement("img");
@@ -2904,7 +2944,7 @@ export class DomStageRenderer implements StageRenderer {
     if (top !== undefined) img.style.top = `${top}px`;
     else img.style.bottom = `-${BG_BOTTOM_MARGIN}px`;
     img.style.transform = centeredX ? `translateX(-50%) ${scale}` : scale;
-    img.style.transformOrigin = "50% 50%";
+    img.style.transformOrigin = afx !== undefined && afy !== undefined ? `${afx}px ${afy}px` : "50% 50%";
     this.bgEl.appendChild(img);
     this.bgImgEl = img;
   }

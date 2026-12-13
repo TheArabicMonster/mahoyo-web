@@ -74,6 +74,8 @@ export type PageState = {
   bgZoomX?: number;
   bgZoomY?: number;
   bgRotate?: number;
+  bgAfx?: number;
+  bgAfy?: number;
   /** Apparence du fond (`@bg type=/effect=/blur/brightness/contrast`) ; absente = défauts. */
   bgType?: number;
   /** `@bindbg enabled=1` : les calques suivent les panoramiques du fond (approximation visuelle). */
@@ -1178,6 +1180,8 @@ export class Runtime {
     if (target.bgZoomX !== undefined) scene.bgZoomX = target.bgZoomX;
     if (target.bgZoomY !== undefined) scene.bgZoomY = target.bgZoomY;
     if (target.bgRotate !== undefined) scene.bgRotate = target.bgRotate;
+    if (target.bgAfx !== undefined) scene.bgAfx = target.bgAfx;
+    if (target.bgAfy !== undefined) scene.bgAfy = target.bgAfy;
     if (target.bgType !== undefined) scene.bgType = target.bgType;
     if (target.bgEffect !== undefined) scene.bgEffect = target.bgEffect;
     if (target.bgBrightness !== undefined) scene.bgBrightness = target.bgBrightness;
@@ -1238,6 +1242,8 @@ export class Runtime {
     delete target.bgZoomX;
     delete target.bgZoomY;
     delete target.bgRotate;
+    delete target.bgAfx;
+    delete target.bgAfy;
     this.patchBgTransform(target, instruction);
     // Le moteur réinitialise effect/brightness/contrast/blur à chaque chargement d'image
     // (`@image` : « .effect = "" if .effect === void »…) : un @bg sans attribut d'apparence
@@ -1370,10 +1376,12 @@ export class Runtime {
    * (`left`, `top`) puis zoomé et tourné autour de son centre.
    */
   private patchBgTransform(target: PageState, patch: TransformValues): void {
-    const values: { zoomx?: number; zoomy?: number; rotate?: number } = {};
+    const values: { zoomx?: number; zoomy?: number; rotate?: number; afx?: number; afy?: number } = {};
     if (target.bgZoomX !== undefined) values.zoomx = target.bgZoomX;
     if (target.bgZoomY !== undefined) values.zoomy = target.bgZoomY;
     if (target.bgRotate !== undefined) values.rotate = target.bgRotate;
+    if (target.bgAfx !== undefined) values.afx = target.bgAfx;
+    if (target.bgAfy !== undefined) values.afy = target.bgAfy;
     patchTransform(values, patch);
     if (values.zoomx !== undefined) target.bgZoomX = values.zoomx;
     else delete target.bgZoomX;
@@ -1381,6 +1389,10 @@ export class Runtime {
     else delete target.bgZoomY;
     if (values.rotate !== undefined) target.bgRotate = values.rotate;
     else delete target.bgRotate;
+    if (values.afx !== undefined) target.bgAfx = values.afx;
+    else delete target.bgAfx;
+    if (values.afy !== undefined) target.bgAfy = values.afy;
+    else delete target.bgAfy;
   }
 
   /**
@@ -1409,6 +1421,8 @@ export class Runtime {
         ...(frame.zoomx === undefined ? {} : { zoomx: frame.zoomx * 100 }),
         ...(frame.zoomy === undefined ? {} : { zoomy: frame.zoomy * 100 }),
         ...(frame.rotate === undefined ? {} : { rotate: frame.rotate }),
+        ...(frame.afx === undefined ? {} : { afx: frame.afx }),
+        ...(frame.afy === undefined ? {} : { afy: frame.afy }),
       })),
     };
     // #408 : la page back prépare l'état initial (affiché pendant @trans) ; la piste est rejouée
@@ -1420,6 +1434,8 @@ export class Runtime {
         zoomx: first.zoomx !== undefined ? first.zoomx * 100 : undefined,
         zoomy: first.zoomy !== undefined ? first.zoomy * 100 : undefined,
         rotate: first.rotate,
+        afx: first.afx,
+        afy: first.afy,
       });
       this.pendingBackBgTracks.push(track);
       return null;
@@ -1433,6 +1449,8 @@ export class Runtime {
       zoomx: last.zoomx !== undefined ? last.zoomx * 100 : undefined,
       zoomy: last.zoomy !== undefined ? last.zoomy * 100 : undefined,
       rotate: last.rotate,
+      afx: last.afx,
+      afy: last.afy,
     });
     return { kind: "track", track };
   }

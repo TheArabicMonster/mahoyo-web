@@ -2017,6 +2017,50 @@ describe("Sprites — dimensions réservées et clip partbgid (#315)", () => {
     expect(frontWrap.style.opacity).toBe("0");
   });
 
+  it("applique bgAfx/bgAfy sur un fond transformé et promeut un fond normal lors d'un @bgact rotatif (c-13.ks:1039-1051)", async () => {
+    await renderer.apply(
+      [
+        {
+          kind: "scene",
+          scene: { bg: "bgwin", bgLeft: -1475, bgTop: -3830, bgAfx: 2069, bgAfy: 4074, sprites: [], effect: null },
+          transition: { method: "none" },
+        },
+      ],
+      { instant: true, signal: new AbortController().signal },
+    );
+    const bgImg = root.querySelector<HTMLImageElement>(".mh-stage-bg-img");
+    expect(bgImg).not.toBeNull();
+    expect(bgImg!.style.transformOrigin).toBe("2069px 4074px");
+
+    // Même si le fond a démarré sans zoom ni pivot, un @bgact multi-keyframes rotatif le promeut en <img> pleine taille.
+    await renderer.apply(
+      [
+        {
+          kind: "scene",
+          scene: { bg: "bgwin", bgLeft: -100, bgTop: -200, sprites: [], effect: null },
+          transition: { method: "none" },
+        },
+        {
+          kind: "track",
+          track: {
+            target: "bg",
+            prop: "transform",
+            duration: 3000,
+            keyframes: [
+              { time: 0, left: -100, top: -200, afx: 500, afy: 600 },
+              { time: 2000, left: -50, top: -100, afx: 400, afy: 500, rotate: 107, zoomx: 70, zoomy: 70 },
+              { time: 3000, left: 10, top: 20, afx: 300, afy: 200, rotate: 164, zoomx: 100, zoomy: 100 },
+            ],
+          },
+        },
+      ],
+      { instant: true, signal: new AbortController().signal },
+    );
+    const promoted = root.querySelector<HTMLImageElement>(".mh-stage-bg-img");
+    expect(promoted).not.toBeNull();
+    expect(promoted!.style.transformOrigin).toBe("300px 200px");
+  });
+
   it("positionne un sprite partbgid et son @fgact dans le repère local du @partbg (1-1.ks:115, 1-2.ks:1710)", async () => {
     await applyScene([
       {

@@ -124,6 +124,8 @@ export type AnimKeyframe = {
   zoomx?: number;     // 1.0 = 100%
   zoomy?: number;
   rotate?: number;    // degrés
+  afx?: number;       // pivot affine X (px dans l'image)
+  afy?: number;       // pivot affine Y (px dans l'image)
   absolute?: number;  // z-index
   // Props continues spécifiques aux partbg (crop interne) :
   srcleft?: number;

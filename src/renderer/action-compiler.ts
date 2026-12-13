@@ -75,6 +75,8 @@ export function resolveKeyframes(kfs: readonly AnimKeyframe[]): AnimKeyframe[] {
     if (kf.zoomx === undefined && prev?.zoomx !== undefined) kf.zoomx = prev.zoomx;
     if (kf.zoomy === undefined && prev?.zoomy !== undefined) kf.zoomy = prev.zoomy;
     if (kf.rotate === undefined && prev?.rotate !== undefined) kf.rotate = prev.rotate;
+    if (kf.afx === undefined && prev?.afx !== undefined) kf.afx = prev.afx;
+    if (kf.afy === undefined && prev?.afy !== undefined) kf.afy = prev.afy;
     if (kf.width === undefined && prev?.width !== undefined) kf.width = prev.width;
     if (kf.height === undefined && prev?.height !== undefined) kf.height = prev.height;
     if (kf.bordersize === undefined && prev?.bordersize !== undefined) kf.bordersize = prev.bordersize;
@@ -148,6 +150,9 @@ export function compileAction(
         rotate: kf.rotate,
         aorder: def.aorder,
       });
+    }
+    if (kf.afx !== undefined && kf.afy !== undefined) {
+      wrapperFrame.transformOrigin = `${kf.afx}px ${kf.afy}px`;
     }
 
     // Props continues spécifiques au crop interne d'un partbg.

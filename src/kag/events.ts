@@ -141,6 +141,8 @@ export type SceneState = {
   bgZoomX?: number;
   bgZoomY?: number;
   bgRotate?: number;
+  bgAfx?: number;
+  bgAfy?: number;
   sprites: readonly SpriteState[];
   /**
    * Apparence du fond (`@bg type=/effect=/blur/brightness/contrast`) ; absente = défauts
@@ -330,6 +332,8 @@ export type TrackKeyframe = {
   zoomx?: number;
   zoomy?: number;
   rotate?: number;
+  afx?: number;
+  afy?: number;
   opacity?: number;
   /** Easing de ce segment (`linear` par défaut) ; `accel` global appliqué sinon. */
   easing?: string;

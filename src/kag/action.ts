@@ -159,6 +159,8 @@ function coerceProp(
     }
     case "left":
     case "top":
+    case "afx":
+    case "afy":
     case "width":
     case "height":
     case "bordersize":
