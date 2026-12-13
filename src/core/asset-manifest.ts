@@ -83,13 +83,9 @@ export function foldKey(key: string): string {
 /** Index replié (clé repliée -> clé du manifest) par section, construit à la première recherche. */
 const foldedIndexes = new WeakMap<object, Map<string, string>>();
 
-function lookupEntry<T extends { url: string }>(
+function getFoldedIndex<T extends { url: string }>(
   section: Record<string, T>,
-  key: string,
-): string | null {
-  const direct = section[key];
-  if (direct?.url) return direct.url;
-
+): Map<string, string> {
   let index = foldedIndexes.get(section);
   if (!index) {
     index = new Map();
@@ -100,22 +96,103 @@ function lookupEntry<T extends { url: string }>(
     }
     foldedIndexes.set(section, index);
   }
+  return index;
+}
+
+function lookupEntry<T extends { url: string }>(
+  section: Record<string, T>,
+  key: string,
+): string | null {
+  const direct = section[key];
+  if (direct?.url) return direct.url;
+
+  const index = getFoldedIndex(section);
   const match = index.get(foldKey(key));
   return match !== undefined ? (section[match]?.url ?? null) : null;
+}
+
+/**
+ * Ordre de proximité visuelle des plans de sprites KiriKiri (`(遠)`/`(中)`/`(大)`/`(近)`/`(全)`).
+ * Utilisé uniquement en dernier recours quand un script issu du Remaster demande une variante
+ * de distance absente de l'édition PC 2012.
+ */
+const DISTANCE_FALLBACKS: Readonly<Record<string, readonly string[]>> = {
+  "(遠)": ["(全)", "(中)", "(近)", "(大)"],
+  "(中)": ["(近)", "(全)", "(大)", "(遠)"],
+  "(大)": ["(近)", "(中)", "(全)", "(遠)"],
+  "(近)": ["(中)", "(全)", "(大)", "(遠)"],
+  "(全)": ["(中)", "(近)", "(遠)", "(大)"],
+};
+
+/**
+ * Génère les clés de repli compatibles Remaster → PC 2012 pour une clé repliée déjà absente du
+ * manifeste :
+ * 1. Bascule du suffixe de préfixe `l` (`imNNl…` ↔ `imNN…`, `bgNNl…` ↔ `bgNN…`) ;
+ * 2. Variante de livre illustré `02` (`im<nom>02<a-z>` → `im<nom><a-z>`) ;
+ * 3. Retrait de lettre de sous-pose avant le cadrage (`…05b(全)` → `…05(全)`) ;
+ * 4. Plan de sprite voisin (`(遠)`/`(中)`/`(大)`/`(近)`/`(全)`), avec et sans lettre de sous-pose.
+ */
+function imageFallbackCandidates(folded: string): string[] {
+  const out: string[] = [];
+
+  // 1. Préfixe imNNl / bgNNl (HD Remaster ↔ PC 2012).
+  const withL = /^(im|bg)(\d+)l(.+)$/.exec(folded);
+  if (withL) {
+    out.push(`${withL[1]}${withL[2]}${withL[3]}`);
+  } else {
+    const withoutL = /^(im|bg)(\d+)(.+)$/.exec(folded);
+    if (withoutL) out.push(`${withoutL[1]}${withoutL[2]}l${withoutL[3]}`);
+  }
+
+  // 2. Suffixe 02 sur illustrations sans chiffre (ex. variante Remaster `im…02a` → `im…a`).
+  const book02 = /^(im[^\d]+)02([a-z])$/.exec(folded);
+  if (book02) out.push(`${book02[1]}${book02[2]}`);
+
+  // 3. Lettre de sous-pose avant parenthèse de cadrage (ex. `…05b(全)` → `…05(全)`).
+  const poseLetter = /^(.+\d)[a-z](\([^()]+\))$/.exec(folded);
+  if (poseLetter) out.push(`${poseLetter[1]}${poseLetter[2]}`);
+
+  // 4. Plan de sprite voisin (`(遠)`, `(中)`, `(大)`, `(近)`, `(全)`).
+  for (const [dist, alts] of Object.entries(DISTANCE_FALLBACKS)) {
+    if (folded.endsWith(dist)) {
+      const stem = folded.slice(0, -dist.length);
+      for (const alt of alts) out.push(`${stem}${alt}`);
+      const strippedStem = /^(.+\d)[a-z]$/.exec(stem);
+      if (strippedStem) {
+        for (const alt of alts) out.push(`${strippedStem[1]}${alt}`);
+      }
+      break;
+    }
+  }
+
+  return out;
 }
 
 /**
  * Recherche un asset dans le manifest par clé normalisée.
  * Retourne l'URL relative, ou null si non trouvé.
  *
- * Une clé absente est cherchée une seconde fois sous sa forme repliée (voir `foldKey`).
+ * Une clé absente est cherchée sous sa forme repliée (voir `foldKey`), puis via les replis
+ * structurels Remaster → PC 2012 si nécessaire. Une correspondance exacte est toujours prioritaire.
  */
 export function lookupImage(
   manifest: AssetManifest | undefined,
   key: string,
 ): string | null {
   if (!manifest) return null;
-  return lookupEntry(manifest.images, key);
+  const exact = lookupEntry(manifest.images, key);
+  if (exact) return exact;
+
+  const index = getFoldedIndex(manifest.images);
+  const folded = foldKey(key);
+  for (const candidate of imageFallbackCandidates(folded)) {
+    const match = index.get(candidate);
+    if (match !== undefined) {
+      const url = manifest.images[match]?.url;
+      if (url) return url;
+    }
+  }
+  return null;
 }
 
 export function lookupAudio(

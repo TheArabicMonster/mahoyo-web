@@ -654,6 +654,12 @@ export class WebAudioPlayer implements AudioPlayer {
       this.stop(channel, channel === "bgm" ? fadeIn : 0);
     }
 
+    // Filtrage optionnel des 404 audio (ex. voix Remaster 2022 absentes du manifeste PC 2012).
+    // Laissé en commentaire pour pouvoir ajouter un pack de voix plus tard sans bloquer la lecture :
+    // décommenter ce bloc si l'on souhaite couper les requêtes réseau 404 des pistes absentes du
+    // manifeste (les voix ajoutées au manifeste seront automatiquement lues dans les deux cas).
+    // if (channel === "voice" && !this.resolver.hasAudio(storage)) return;
+
     const url = this.resolveUrl(channel, storage);
     // #385 : marqueurs mh:audio:* (demande, arrivée, lecture, rejet) — no-op sans ?perf=1.
     const audioKind = channel === "bgm" ? ("bgm" as const) : ("se" as const);
