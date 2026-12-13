@@ -1353,7 +1353,21 @@ export class Runtime {
   private applyFg(instruction: Extract<Instruction, { kind: "fg" }>): { events: RenderEvent[]; stop?: StopReason } {
     const page = this.resolvePage("fg", instruction.page);
     const target = this.getPageState(page);
-    const id = instruction.id ?? instruction.storage;
+    let id = instruction.id;
+    if (id !== undefined) {
+      target.layers = target.layers.filter((l) => l.id !== id);
+    } else {
+      // Moteur (fgplugin.tjs) : sans `id=` explicite, chaque `@fg` crée un calque distinct ;
+      // deux `@fg` partageant le même `storage` (ex. silhouette + halo, cadres de fenêtre…)
+      // s'empilent au lieu de s'écraser. Le premier garde `id = storage` (compat `@fgact`/`@chgfg`),
+      // les suivants reçoivent `storage#2`, `storage#3`…
+      id = instruction.storage;
+      if (target.layers.some((l) => l.id === id)) {
+        let suffix = 2;
+        while (target.layers.some((l) => l.id === `${instruction.storage}#${suffix}`)) suffix += 1;
+        id = `${instruction.storage}#${suffix}`;
+      }
+    }
     const layer: Layer = {
       id,
       storage: instruction.storage,
@@ -1366,7 +1380,6 @@ export class Runtime {
     patchTransform(layer, instruction);
     clearAppearance(layer);
     patchAppearance(layer, instruction);
-    target.layers = target.layers.filter((l) => l.id !== id);
     target.layers.push(layer);
     return this.revealLayerChange(page, instruction);
   }
@@ -1458,14 +1471,21 @@ export class Runtime {
   private applyPartbg(instruction: Extract<Instruction, { kind: "partbg" }>): { events: RenderEvent[]; stop?: StopReason } {
     const page = this.resolvePage("partbg", instruction.page);
     const target = this.getPageState(page);
-    const id = instruction.id ?? instruction.storage;
-    // Sans bgstorage (ou avec noclear=1), les @partbg se cumulent. En revanche, `@partbg
-    // bgstorage=<fond> noclear=0` (ex. 1-1.ks:164-173, 1-2.ks:421-427) remplace le fond ET efface
-    // les calques précédents avant de poser le nouveau panneau (vérifié sur le jeu original).
     const crop = instruction.crop;
     if (crop?.bgStorage) {
       if (!instruction.noclear) target.layers = [];
       target.background = crop.bgStorage;
+    }
+    let id = instruction.id;
+    if (id !== undefined) {
+      target.layers = target.layers.filter((l) => l.id !== id);
+    } else {
+      id = instruction.storage;
+      if (target.layers.some((l) => l.id === id)) {
+        let suffix = 2;
+        while (target.layers.some((l) => l.id === `${instruction.storage}#${suffix}`)) suffix += 1;
+        id = `${instruction.storage}#${suffix}`;
+      }
     }
     const layer: Layer = {
       id,
@@ -1478,7 +1498,6 @@ export class Runtime {
     };
     clearAppearance(layer);
     patchAppearance(layer, instruction);
-    target.layers = target.layers.filter((l) => l.id !== id);
     target.layers.push(layer);
     // Trans implicite : @partbg sans page + time>0 → trans back→fore.
     if (!instruction.page && instruction.time && instruction.time > 0) {

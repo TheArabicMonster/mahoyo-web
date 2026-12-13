@@ -198,3 +198,43 @@ describe("@autocache — no-op justifié (#275/#283)", () => {
     expect(entry?.issue).toContain("#283");
   });
 });
+
+describe("@fg multiples partageant le même storage sans id=", () => {
+  it("empile les calques au lieu de les écraser, tout en remplaçant si id= est explicite", () => {
+    const { events } = runPage(`
+*page0|
+@fg storage=hero center=424 vcenter=1143 index=6100 effect=mono000000
+@fg storage=hero center=423 vcenter=1155 index=6000 effect=monoffffff
+@fg storage=pillar center=60 vcenter=116 index=1800
+@fg storage=pillar center=896 vcenter=115 index=1600
+@fg storage=badge id=b1 center=100 vcenter=100 index=1000
+@fg storage=badge id=b1 center=200 vcenter=200 index=1000
+@trans rule=crossfade time=0
+@pg
+    `);
+    const scene = findEvent(events, "scene");
+    expect(scene?.scene.sprites.map((s) => s.id)).toEqual([
+      "hero",
+      "hero#2",
+      "pillar",
+      "pillar#2",
+      "b1",
+    ]);
+    expect(scene?.scene.sprites.find((s) => s.id === "hero")?.effect).toBe("mono000000");
+    expect(scene?.scene.sprites.find((s) => s.id === "hero#2")?.effect).toBe("monoffffff");
+    expect(scene?.scene.sprites.find((s) => s.id === "b1")?.x).toBe(200);
+  });
+
+  it("@clfg storage= retire tous les calques empilés partageant ce storage", () => {
+    const { events } = runPage(`
+*page0|
+@fg storage=pillar center=60 vcenter=116 index=1800
+@fg storage=pillar center=896 vcenter=115 index=1600
+@clfg storage=pillar
+@trans rule=crossfade time=0
+@pg
+    `);
+    const scene = findEvent(events, "scene");
+    expect(scene?.scene.sprites).toEqual([]);
+  });
+});
