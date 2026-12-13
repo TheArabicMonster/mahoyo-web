@@ -22,7 +22,7 @@
  *
  * Sorties : `reports/qa-walkthrough.json` (ignoré par git). Aucun asset commité.
  */
-import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer, type Server } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
@@ -61,6 +61,7 @@ type Cli = {
   maxStepsPerScript: number;
   timeoutPerScriptMs: number;
   limit: number | null;
+  resume: boolean;
 };
 
 function parseArgs(argv: readonly string[]): Cli {
@@ -72,8 +73,9 @@ function parseArgs(argv: readonly string[]): Cli {
     all: false,
     scripts: null,
     maxStepsPerScript: 2500,
-    timeoutPerScriptMs: 90_000,
+    timeoutPerScriptMs: 120_000,
     limit: null,
+    resume: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -84,7 +86,8 @@ function parseArgs(argv: readonly string[]): Cli {
     else if (a === "--all") cli.all = true;
     else if (a === "--scripts") cli.scripts = (argv[++i] ?? "").split(",").map((s) => s.trim()).filter(Boolean);
     else if (a === "--limit") cli.limit = Number.parseInt(argv[++i] ?? "", 10) || null;
-    else if (a === "--timeout") cli.timeoutPerScriptMs = (Number.parseInt(argv[++i] ?? "90", 10) || 90) * 1000;
+    else if (a === "--timeout") cli.timeoutPerScriptMs = (Number.parseInt(argv[++i] ?? "120", 10) || 120) * 1000;
+    else if (a === "--resume") cli.resume = true;
   }
   if (!cli.all && !cli.scripts && !cli.chapter) cli.chapter = "1";
   return cli;
@@ -484,8 +487,10 @@ async function runScriptCheck(
         if (!skipArmed) {
           await page.keyboard.press("f").catch(() => {});
           skipArmed = true;
+        } else {
+          await page.keyboard.press("Enter").catch(() => {});
         }
-        await page.waitForTimeout(45);
+        await page.waitForTimeout(25);
       } else {
         await page.waitForTimeout(30);
       }
@@ -514,23 +519,49 @@ async function main(): Promise<void> {
 
   const chain = JSON.parse(readFileSync(chainPath, "utf8")) as StoryChainJson;
   const scripts = resolveScriptList(chain, cli);
-  console.log(`[qa-walkthrough] ${scripts.length} script(s) à tester (${cli.workers} workers)`);
+  const checkpointPath = `${cli.out}.jsonl`;
+  mkdirSync(resolve(cli.out, ".."), { recursive: true });
+
+  const cachedByScript = new Map<string, ScriptQaResult>();
+  if (cli.resume && existsSync(checkpointPath)) {
+    for (const line of readFileSync(checkpointPath, "utf8").split("\n")) {
+      if (!line.trim()) continue;
+      try {
+        const parsed = JSON.parse(line) as ScriptQaResult;
+        if (parsed.script) cachedByScript.set(parsed.script, parsed);
+      } catch {
+        // ligne partielle ignorée
+      }
+    }
+    console.log(`[qa-walkthrough] reprise (--resume) : ${cachedByScript.size} script(s) déjà en cache`);
+  } else {
+    writeFileSync(checkpointPath, "");
+  }
+
+  const pendingIndices: number[] = [];
+  const results: ScriptQaResult[] = new Array(scripts.length);
+  for (let i = 0; i < scripts.length; i++) {
+    const hit = cachedByScript.get(scripts[i]!);
+    if (hit) results[i] = hit;
+    else pendingIndices.push(i);
+  }
+  console.log(`[qa-walkthrough] ${scripts.length} script(s) au total, ${pendingIndices.length} à exécuter (${cli.workers} workers)`);
 
   const { server, baseUrl } = await startStaticServer(DIST_DIR, cli.assets);
   const browser = await chromium.launch({ headless: true });
 
-  const results: ScriptQaResult[] = new Array(scripts.length);
   let cursor = 0;
-  let completed = 0;
+  let completed = scripts.length - pendingIndices.length;
 
   const startedAt = Date.now();
   try {
     const worker = async (): Promise<void> => {
-      while (cursor < scripts.length) {
-        const idx = cursor++;
+      while (cursor < pendingIndices.length) {
+        const idx = pendingIndices[cursor++]!;
         const script = scripts[idx]!;
         const res = await runScriptCheck(browser, baseUrl, script, cli);
         results[idx] = res;
+        appendFileSync(checkpointPath, `${JSON.stringify(res)}\n`);
         completed += 1;
         const nonCrit = new Set(["engine-warning", "offscreen-sprite", "voice-404"]);
         const critical = res.issues.filter((i) => !nonCrit.has(i.kind)).length;
@@ -540,7 +571,7 @@ async function main(): Promise<void> {
         );
       }
     };
-    await Promise.all(Array.from({ length: Math.min(cli.workers, scripts.length) }, worker));
+    await Promise.all(Array.from({ length: Math.min(cli.workers, Math.max(1, pendingIndices.length)) }, worker));
   } finally {
     await browser.close();
     server.close();
