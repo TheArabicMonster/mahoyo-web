@@ -73,6 +73,9 @@ describe("lookupImage — replis structurels Remaster → PC 2012", () => {
       "perso01a(近)": entry("image/perso01a_near.webp"),
       "perso01a(全)": entry("image/perso01a_full.webp"),
       "perso02(全)": entry("image/perso02_full.webp"),
+      "perso03c(大)": entry("image/perso03c_large.webp"),
+      "im11oiseau01b": entry("image/im11oiseau01b.webp"),
+      "ev05(obj)a2": entry("image/ev05_a2.webp"),
       "im14exact": entry("image/im14exact.webp"),
       "im14lexact": entry("image/im14lexact.webp"),
     },
@@ -92,10 +95,13 @@ describe("lookupImage — replis structurels Remaster → PC 2012", () => {
 
   it("résout le suffixe 02 des illustrations Remaster", () => {
     expect(lookupImage(remasterManifest, "imconte_02a")).toBe("image/imconte_a.webp");
+    expect(lookupImage(remasterManifest, "im11oiseau02")).toBe("image/im11oiseau01b.webp");
+    expect(lookupImage(remasterManifest, "ev05(obj)a1")).toBe("image/ev05_a2.webp");
   });
 
-  it("retire la lettre de sous-pose avant le cadrage et replie sur un plan voisin", () => {
+  it("retire ou permute la lettre de sous-pose avant le cadrage et replie sur un plan voisin", () => {
     expect(lookupImage(remasterManifest, "perso02b(全)")).toBe("image/perso02_full.webp");
+    expect(lookupImage(remasterManifest, "perso03b(大)")).toBe("image/perso03c_large.webp");
     expect(lookupImage(remasterManifest, "perso01a(中)")).toBe("image/perso01a_near.webp");
     expect(lookupImage(remasterManifest, "perso01a(遠)")).toBe("image/perso01a_full.webp");
     expect(lookupImage(remasterManifest, "perso02b(遠)")).toBe("image/perso02_full.webp");

@@ -148,22 +148,41 @@ function imageFallbackCandidates(folded: string): string[] {
   const book02 = /^(im[^\d]+)02([a-z])$/.exec(folded);
   if (book02) out.push(`${book02[1]}${book02[2]}`);
 
-  // 3. Lettre de sous-pose avant parenthèse de cadrage (ex. `…05b(全)` → `…05(全)`).
-  const poseLetter = /^(.+\d)[a-z](\([^()]+\))$/.exec(folded);
-  if (poseLetter) out.push(`${poseLetter[1]}${poseLetter[2]}`);
+  // 3. Lettre de sous-pose avant parenthèse de cadrage (ex. `…05b(全)` → `…05(全)`, `…02b(大)` → `…02a/c(大)`).
+  const poseLetter = /^(.+\d)([a-z])(\([^()]+\))$/.exec(folded);
+  if (poseLetter) {
+    out.push(`${poseLetter[1]}${poseLetter[3]}`);
+    for (const alt of ["a", "b", "c"]) {
+      if (alt !== poseLetter[2]) out.push(`${poseLetter[1]}${alt}${poseLetter[3]}`);
+    }
+  }
 
   // 4. Plan de sprite voisin (`(遠)`, `(中)`, `(大)`, `(近)`, `(全)`).
   for (const [dist, alts] of Object.entries(DISTANCE_FALLBACKS)) {
     if (folded.endsWith(dist)) {
       const stem = folded.slice(0, -dist.length);
       for (const alt of alts) out.push(`${stem}${alt}`);
-      const strippedStem = /^(.+\d)[a-z]$/.exec(stem);
+      const strippedStem = /^(.+\d)([a-z])$/.exec(stem);
       if (strippedStem) {
         for (const alt of alts) out.push(`${strippedStem[1]}${alt}`);
+        for (const letter of ["a", "b", "c"]) {
+          if (letter === strippedStem[2]) continue;
+          for (const alt of alts) out.push(`${strippedStem[1]}${letter}${alt}`);
+        }
       }
       break;
     }
   }
+
+  // 5. Variante numérotée adjacente (ex. `…02` → `…01`/`…01b`/`…01a`, `…a1` → `…a2`, `…b_e1` → `…_e1`).
+  const num02 = /^(.+\D)02$/.exec(folded);
+  if (num02) {
+    out.push(`${num02[1]}01`, `${num02[1]}01b`, `${num02[1]}01a`);
+  }
+  const suffix1 = /^(.+[a-z])1$/.exec(folded);
+  if (suffix1) out.push(`${suffix1[1]}2`);
+  const beforeUnderscore = /^(.+)[a-z](_[a-z]\d+)$/.exec(folded);
+  if (beforeUnderscore) out.push(`${beforeUnderscore[1]}${beforeUnderscore[2]}`);
 
   return out;
 }

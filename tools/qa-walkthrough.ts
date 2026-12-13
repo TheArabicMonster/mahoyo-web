@@ -106,8 +106,8 @@ type IssueKind =
   | "stalled"
   | "engine-warning";
 
-/** Motif des lignes de voix du remaster 2022 absentes des assets PC 2012 (ex. a10_1_1_0000.ogg). */
-const VOICE_2022_RE = /\/assets\/se\/[a-z]\d{2}_[0-9a-z_]+\.(ogg|opus|wav|mp3)$/i;
+/** Motif des lignes de voix du remaster 2022 absentes des assets PC 2012 (ex. a10_1_1_0000.ogg, ba0_7_ex_0000.ogg). */
+const VOICE_2022_RE = /\/assets\/se\/[a-z]{1,2}\d{1,2}_[0-9a-z_]+\.(ogg|opus|wav|mp3)$/i;
 
 export type QaIssue = {
   script: string;
