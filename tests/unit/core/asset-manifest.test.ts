@@ -3,7 +3,7 @@
  * Les noms ci-dessous sont inventés.
  */
 import { describe, it, expect } from "vitest";
-import { foldKey, listAudio, listImages, lookupAudio, lookupImage, type AssetManifest } from "@/core/asset-manifest.js";
+import { foldKey, listAudio, listImages, lookupAudio, lookupImage, lookupImageThumb, type AssetManifest } from "@/core/asset-manifest.js";
 import { createAssetResolver } from "@/core/asset-resolver.js";
 import { storageKey } from "@/core/storage-key.js";
 
@@ -170,5 +170,27 @@ describe("listAudio — galerie sonore (HUD-16, #209)", () => {
 
   it("sans manifeste : liste vide", () => {
     expect(listAudio(undefined)).toEqual([]);
+  });
+});
+
+describe("lookupImageThumb & resolver.thumbnail — miniatures légères", () => {
+  it("renvoie entry.thumb si présent, sinon repli sur uiImage", () => {
+    const m: AssetManifest = {
+      version: 1,
+      generatedAt: "2026-01-01T00:00:00Z",
+      images: {
+        bg01: { url: "bg/bg01.webp", source: "bg/bg01.tlg", kind: "bg", thumb: "thumbs/abc123.webp" },
+        bg02: { url: "bg/bg02.webp", source: "bg/bg02.tlg", kind: "bg" },
+      },
+      audio: {},
+      scenarios: {},
+    };
+    expect(lookupImageThumb(m, "bg01")).toBe("thumbs/abc123.webp");
+    expect(lookupImageThumb(m, "BG01")).toBe("thumbs/abc123.webp");
+    expect(lookupImageThumb(m, "bg02")).toBeNull();
+    const resolver = createAssetResolver({ baseUrl: "/assets", manifest: m });
+    expect(resolver.thumbnail?.("bg01")).toBe("/assets/thumbs/abc123.webp");
+    expect(resolver.thumbnail?.("bg02")).toBe("/assets/bg/bg02.webp");
+    expect(resolver.thumbnail?.("absent")).toBeNull();
   });
 });

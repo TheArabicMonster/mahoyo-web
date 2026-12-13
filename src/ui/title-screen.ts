@@ -183,6 +183,23 @@ export function createTitleScreen(options: TitleScreenOptions): TitleScreen {
   nav.append(...buttons);
   bindMenuKeys(nav, buttons);
 
+  // Préchargement automatique en temps mort dès l'ouverture du Titre : Continuer si présent, sinon Start.
+  const idlePrefetch = hasContinue && actions.prefetchContinue
+    ? () => actions.prefetchContinue!()
+    : first && actions.prefetchStart
+      ? () => actions.prefetchStart!(first.file)
+      : null;
+  if (idlePrefetch) {
+    const win = typeof window !== "undefined"
+      ? (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number })
+      : null;
+    if (typeof win?.requestIdleCallback === "function") {
+      win.requestIdleCallback(idlePrefetch, { timeout: 400 });
+    } else {
+      setTimeout(idlePrefetch, 120);
+    }
+  }
+
   // ── Sous-menu Extra (HUD-08, #199) : remplace les entrées sur place, fondu croisé ──
 
   const hasUnlocked = unlockedChapters === undefined ? scripts.length > 0 : unlockedChapters.length > 0;

@@ -354,8 +354,9 @@ export async function optimizeImages(
   for (const [key, entry] of Object.entries(manifest.images ?? {})) {
     const url = entry.url;
     const category = categoryOf(url);
-    // `rule/` non converti par défaut (plan v2 §B3) ; uniquement bg/ et image/.
-    if (category !== "bg" && category !== "image") continue;
+    const isRuleEv = category === "rule" && /^ev/i.test(key);
+    // Les masques de transition `rule/` restent en PNG ; les CG `rule/ev*` passent en WebP avec `--webp-lossy`.
+    if (category !== "bg" && category !== "image" && !(options.webpLossy && isRuleEv)) continue;
     if (!/\.png$/i.test(url)) continue;
     const input = join(assetsDir, url);
     if (!existsSync(input)) continue;
@@ -363,8 +364,9 @@ export async function optimizeImages(
     const output = join(assetsDir, outputUrl);
     const before = sizeOf(input);
 
-    // Avec perte : bg/ et image/ev* seulement, q90 + garde-fou SSIM ≥ 0,99.
-    const lossy = Boolean(options.webpLossy) && (category === "bg" || (category === "image" && /^ev/i.test(key)));
+    // Avec perte : bg/, rule/ev* et image/ev* seulement, q90 + garde-fou SSIM ≥ 0,99.
+    const lossy =
+      Boolean(options.webpLossy) && (category === "bg" || isRuleEv || (category === "image" && /^ev/i.test(key)));
     if (options.dryRun) {
       stats.files += 1;
       if (lossy) stats.lossy += 1;

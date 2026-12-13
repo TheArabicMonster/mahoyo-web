@@ -73,14 +73,14 @@ describe("Transitions plein écran (HUD-14)", () => {
   });
 
   it("lit les durées dans les tokens (repli identique aux variables CSS)", () => {
-    expect(transitions.timings("title-to-game")).toEqual({ out: 1200, hold: 200, in: 850 });
-    expect(transitions.timings("game-to-title")).toEqual({ out: 400, hold: 100, in: 800 });
-    expect(transitions.timings("loading-to-scene")).toEqual({ out: 400, hold: 0, in: 850 });
+    expect(transitions.timings("title-to-game")).toEqual({ out: 300, hold: 0, in: 200 });
+    expect(transitions.timings("game-to-title")).toEqual({ out: 150, hold: 0, in: 250 });
+    expect(transitions.timings("loading-to-scene")).toEqual({ out: 150, hold: 0, in: 200 });
     // Le repli ne doit jamais diverger des constantes du module.
     expect(transitions.timings("title-to-game")).toEqual(FALLBACK_TIMINGS["title-to-game"]);
   });
 
-  it("titre → jeu : fondu 1,2 s, noir 0,2 s, apparition 0,85 s (horloge simulée)", async () => {
+  it("titre → jeu : fondu 300 ms, sans plateau noir, apparition 200 ms (horloge simulée)", async () => {
     const overlay = overlayOf(host);
     const transition = transitions.start("title-to-game");
     const curtain = document.getElementById("ui-transition")!;
@@ -88,7 +88,7 @@ describe("Transitions plein écran (HUD-14)", () => {
     expect(overlay.classList.contains(TRANSITION_RUNNING_CLASS)).toBe(true);
     expect(overlay.dataset.transitionKind).toBe("title-to-game");
 
-    await vi.advanceTimersByTimeAsync(1199);
+    await vi.advanceTimersByTimeAsync(299);
     expect(transitions.phase).toBe("out"); // toujours dans le fondu au noir
     await vi.advanceTimersByTimeAsync(1);
     expect(transitions.phase).toBe("black"); // écran entièrement noir
@@ -97,12 +97,9 @@ describe("Transitions plein écran (HUD-14)", () => {
     expect(transitions.phase).toBe("black"); // `black` résout quand le rideau est entièrement noir
     const revealed = transition.reveal();
     await flush();
-    await vi.advanceTimersByTimeAsync(199);
-    expect(transitions.phase).toBe("black"); // maintien du noir
-    await vi.advanceTimersByTimeAsync(1);
-    expect(transitions.phase).toBe("in"); // apparition de la scène
+    expect(transitions.phase).toBe("in"); // apparition immédiate (hold = 0)
 
-    await vi.advanceTimersByTimeAsync(849);
+    await vi.advanceTimersByTimeAsync(199);
     expect(transitions.phase).toBe("in");
     await vi.advanceTimersByTimeAsync(1);
     expect(transitions.phase).toBe("idle");
@@ -114,32 +111,29 @@ describe("Transitions plein écran (HUD-14)", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("jeu → titre : fondu 0,4 s, noir 0,1 s, apparition 0,8 s", async () => {
+  it("jeu → titre : fondu 150 ms, sans plateau noir, apparition 250 ms", async () => {
     const transition = transitions.start("game-to-title");
-    await vi.advanceTimersByTimeAsync(399);
+    await vi.advanceTimersByTimeAsync(149);
     expect(transitions.phase).toBe("out");
     await vi.advanceTimersByTimeAsync(1);
     expect(transitions.phase).toBe("black");
     const revealed = transition.reveal();
     await flush();
-    await vi.advanceTimersByTimeAsync(99);
-    expect(transitions.phase).toBe("black");
-    await vi.advanceTimersByTimeAsync(1);
     expect(transitions.phase).toBe("in");
-    await vi.advanceTimersByTimeAsync(800);
+    await vi.advanceTimersByTimeAsync(250);
     await revealed;
     expect(transitions.phase).toBe("idle");
   });
 
-  it("chargement → scène : fondu court puis apparition de 0,85 s", async () => {
+  it("chargement → scène : fondu court 150 ms puis apparition de 200 ms", async () => {
     const transition = transitions.start("loading-to-scene");
-    await vi.advanceTimersByTimeAsync(400);
+    await vi.advanceTimersByTimeAsync(150);
     expect(transitions.phase).toBe("black");
     const revealed = transition.reveal();
     await flush();
     await vi.advanceTimersByTimeAsync(1);
     expect(transitions.phase).toBe("in");
-    await vi.advanceTimersByTimeAsync(850);
+    await vi.advanceTimersByTimeAsync(200);
     await revealed;
     expect(transitions.phase).toBe("idle");
   });
@@ -148,14 +142,12 @@ describe("Transitions plein écran (HUD-14)", () => {
     const transition = transitions.start("title-to-game");
     const records = watchPhases(document.getElementById("ui-transition")!);
     // Préchargement rapide : la scène est prête pendant le fondu au noir.
-    await vi.advanceTimersByTimeAsync(300);
+    await vi.advanceTimersByTimeAsync(100);
     const revealed = transition.reveal();
-    await vi.advanceTimersByTimeAsync(900); // t = 1200 ms : noir complet
-    expect(transitions.phase).toBe("black");
+    await vi.advanceTimersByTimeAsync(200); // t = 300 ms : noir complet
     await flush();
-    await vi.advanceTimersByTimeAsync(200); // maintien de 0,2 s
     expect(transitions.phase).toBe("in");
-    await vi.advanceTimersByTimeAsync(850);
+    await vi.advanceTimersByTimeAsync(200);
     await revealed;
 
     const blackAt = records.findIndex((r) => r.phase === "black");
@@ -163,13 +155,13 @@ describe("Transitions plein écran (HUD-14)", () => {
     expect(blackAt).toBeGreaterThanOrEqual(0);
     expect(inAt).toBeGreaterThan(blackAt);
     const blackDuration = records[inAt]!.at - records[blackAt]!.at;
-    expect(blackDuration).toBeGreaterThan(0);
+    expect(blackDuration).toBeGreaterThanOrEqual(0);
     expect(blackDuration).toBeLessThanOrEqual(1000);
   });
 
   it("assets lents : le noir attend le préchargement puis révèle (écran de chargement visible)", async () => {
     const transition = transitions.start("title-to-game");
-    await vi.advanceTimersByTimeAsync(1200);
+    await vi.advanceTimersByTimeAsync(300);
     expect(transitions.phase).toBe("black");
     // Le chargement dure 3 s de plus : le rideau reste noir, `#ui-loading` porte l'indicateur stylé.
     await vi.advanceTimersByTimeAsync(3000);
@@ -178,11 +170,8 @@ describe("Transitions plein écran (HUD-14)", () => {
     expect(transitions.phase).toBe("black"); // `black` résout quand le rideau est entièrement noir
     const revealed = transition.reveal();
     await flush();
-    await vi.advanceTimersByTimeAsync(199);
-    expect(transitions.phase).toBe("black");
-    await vi.advanceTimersByTimeAsync(1);
     expect(transitions.phase).toBe("in");
-    await vi.advanceTimersByTimeAsync(850);
+    await vi.advanceTimersByTimeAsync(200);
     await revealed;
     expect(transitions.phase).toBe("idle");
   });

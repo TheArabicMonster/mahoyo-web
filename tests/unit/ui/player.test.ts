@@ -721,6 +721,23 @@ describe("Player — attente non interruptible (@wait canskip=0)", () => {
     expect(ctx.ui.toasts.some((t) => t.message.includes("skip interrompu"))).toBe(false);
   });
 
+  it("en mode skip, @wait canskip=0 et @wt canskip=0 sont passés immédiatement sans attendre 5 s", async () => {
+    const longWait: Step = { position: at(0), events: [], stop: { kind: "wait", time: 5000, skippable: false } };
+    const lockedTrans: Step = { position: at(1), events: [], stop: { kind: "waitFor", what: "transition", skippable: false } };
+    const ctx = setup([longWait, lockedTrans, click()]);
+    current = ctx.player;
+    await ctx.player.ready;
+    ctx.player.updateSettings({ skipUnread: true });
+    ctx.player.startScript("t.ks");
+    await until(() => ctx.player.currentState === "waiting-wait", "attente 5s");
+
+    const t0 = Date.now();
+    ctx.player.setMode("skip");
+    await until(() => ctx.player.currentState === "title", "skip traverse sans attendre 5 s");
+    expect(Date.now() - t0).toBeLessThan(500);
+    expect(ctx.stage.waitIndicator.at(-1)).toBe(false);
+  });
+
   it("affiche un indicateur pendant l'attente et le retire à la fin (#134)", async () => {
     const ctx = setup([lockedWait(50), click()]);
     current = ctx.player;

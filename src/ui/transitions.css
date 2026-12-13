@@ -29,9 +29,9 @@
 /* Couvre tout le `#viewport` logique (1280×720). */
 .mh-ui-transition {
   /* Valeurs par défaut = transition titre → jeu (les autres types surchargent plus bas). */
-  --mh-transition-out: var(--mh-dur-scene-out, 1200ms);
-  --mh-transition-in: var(--mh-dur-scene-in, 850ms);
-  --mh-transition-hold: 200ms; /* plateau noir, lu par le TS (getComputedStyle), non consommé en CSS */
+  --mh-transition-out: var(--mh-dur-scene-out, 300ms);
+  --mh-transition-in: var(--mh-dur-scene-in, 200ms);
+  --mh-transition-hold: 0ms; /* plateau noir, lu par le TS (getComputedStyle), non consommé en CSS */
 
   position: absolute;
   inset: 0;
@@ -41,17 +41,17 @@
   pointer-events: none;
 }
 
-/* Retour au titre : sortie courte (0,4 s), entrée lente du titre (0,8 s), noir bref (0,1 s). */
+/* Retour au titre : sortie courte (150 ms), entrée du titre (250 ms), sans plateau noir. */
 .mh-ui-transition[data-kind="game-to-title"] {
-  --mh-transition-out: var(--mh-dur-fade-out, 400ms);
-  --mh-transition-in: var(--mh-dur-fade-in, 800ms);
-  --mh-transition-hold: 100ms;
+  --mh-transition-out: var(--mh-dur-fade-out, 150ms);
+  --mh-transition-in: var(--mh-dur-fade-in, 250ms);
+  --mh-transition-hold: 0ms;
 }
 
-/* Chargement → scène : sortie 0,4 s puis scène 0,85 s, sans plateau noir (hold 0). */
+/* Chargement → scène : sortie 150 ms puis scène 200 ms, sans plateau noir (hold 0). */
 .mh-ui-transition[data-kind="loading-to-scene"] {
-  --mh-transition-out: var(--mh-dur-fade-out, 400ms);
-  --mh-transition-in: var(--mh-dur-scene-in, 850ms);
+  --mh-transition-out: var(--mh-dur-fade-out, 150ms);
+  --mh-transition-in: var(--mh-dur-scene-in, 200ms);
   --mh-transition-hold: 0ms;
 }
 
@@ -73,11 +73,11 @@
   pointer-events: auto;
 }
 
-/* Dévoilement : le rideau s'efface sur la scène ou sur le titre. */
+/* Dévoilement : le rideau s'efface sur la scène ou sur le titre sans bloquer les clics. */
 .mh-ui-transition[data-phase="in"] {
   opacity: 0;
   transition: opacity var(--mh-transition-in) var(--mh-ease, linear);
-  pointer-events: auto;
+  pointer-events: none;
 }
 
 /* Repos : invisible, et transparent aux clics (retour au `pointer-events: none` de base). */
@@ -100,15 +100,14 @@
   background: transparent;
 }
 
-/* Délai d'apparition de l'indicateur : le temps que le rideau finisse de noircir. Il n'apparaît donc
-   que si le chargement dure assez longtemps (une scène déjà prête n'affiche rien). */
+/* Délai d'apparition de l'indicateur : seulement si le chargement dépasse 350 ms après le noir. */
 .mh-ui-overlay[data-transition-kind="title-to-game"] {
-  --mh-loading-delay: calc(var(--mh-dur-scene-out, 1200ms) + 200ms);
+  --mh-loading-delay: calc(var(--mh-dur-scene-out, 300ms) + 350ms);
 }
 
 .mh-ui-overlay[data-transition-kind="game-to-title"],
 .mh-ui-overlay[data-transition-kind="loading-to-scene"] {
-  --mh-loading-delay: var(--mh-dur-fade-out, 400ms);
+  --mh-loading-delay: calc(var(--mh-dur-fade-out, 150ms) + 350ms);
 }
 
 /* Indicateur : anneau CSS pur, centré, sans texte (donc aucune clé i18n). Opacité 0 par défaut : hors

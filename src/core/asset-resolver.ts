@@ -25,6 +25,7 @@ import {
   listImages,
   lookupAudio as lookupAud,
   lookupImage as lookupImg,
+  lookupImageThumb as lookupThumb,
   lookupScenario as lookupScn,
 } from "./asset-manifest.js";
 
@@ -60,6 +61,8 @@ export type AssetResolver = {
    * ni avertissement ni requête (#189).
    */
   uiImage(key: string): string | null;
+  /** Miniature légère dédiée (ex. Flowchart `thumbs/…webp`), repli sur `uiImage(key)`. */
+  thumbnail?(key: string): string | null;
   /**
    * Toutes les images du manifeste, avec leur URL résolue (galerie CG, HUD-15 / #208).
    * Sans manifeste : liste vide (le repli par convention ne permet pas de lister les fichiers).
@@ -224,6 +227,13 @@ export function createAssetResolver(options: Partial<AssetResolverOptions> = {})
     },
     uiImage(key: string): string | null {
       const url = lookupImg(manifest, storageKey(key));
+      return url ? `${baseUrl}/${url}` : null;
+    },
+    thumbnail(key: string): string | null {
+      const k = storageKey(key);
+      const thumb = lookupThumb(manifest, k);
+      if (thumb) return `${baseUrl}/${thumb}`;
+      const url = lookupImg(manifest, k);
       return url ? `${baseUrl}/${url}` : null;
     },
     imageEntries(): ResolvedImageEntry[] {

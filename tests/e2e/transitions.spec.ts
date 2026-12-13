@@ -57,10 +57,10 @@ test.describe("Transitions plein écran (HUD-14)", () => {
     expect(geometry.zIndex).toBe("250");
     expect(geometry.sameSize).toBe(true);
     expect(geometry.ariaHidden).toBe("true");
-    expect(geometry.out).toBe("1200ms");
-    expect(geometry.hold).toBe("200ms");
-    expect(geometry.in).toBe("850ms");
-    expect(geometry.tokenOut).toBe("1200ms");
+    expect(geometry.out).toBe("300ms");
+    expect(geometry.hold).toBe("0ms");
+    expect(geometry.in).toBe("200ms");
+    expect(geometry.tokenOut).toBe("300ms");
 
     await watchTransition(page);
     await page.locator(".mh-ui-new-game").click();
@@ -79,9 +79,9 @@ test.describe("Transitions plein écran (HUD-14)", () => {
     const blackAt = phases.find((p) => p.phase === "black")!;
     const inAt = phases.find((p) => p.phase === "in")!;
     const idleAt = [...phases].reverse().find((p) => p.phase === "idle")!;
-    // Tokens appliqués : fondu ≥ 1,1 s (1,2 s mesuré), apparition ≥ 0,75 s (0,85 s mesuré).
-    expect(blackAt.at - outAt.at).toBeGreaterThanOrEqual(1100);
-    expect(idleAt.at - inAt.at).toBeGreaterThanOrEqual(750);
+    // Tokens appliqués : fondu ≥ 250 ms (300 ms), apparition ≥ 150 ms (200 ms).
+    expect(blackAt.at - outAt.at).toBeGreaterThanOrEqual(250);
+    expect(idleAt.at - inAt.at).toBeGreaterThanOrEqual(150);
     // Critère d'acceptation : aucun noir prolongé > 1 s quand les assets sont prêts.
     expect(inAt.at - blackAt.at).toBeLessThanOrEqual(1000);
     // Le rideau ne bloque plus les entrées une fois la transition finie.

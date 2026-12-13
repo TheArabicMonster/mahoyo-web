@@ -922,12 +922,13 @@ export class DomStageRenderer implements StageRenderer {
   ): Promise<void> {
     if (!url || opts.signal?.aborted) return;
     if (opts.pin) this.decodedImages.pin(url);
-    await ensureDecoded(url, opts.signal, {
+    const decoded = await decodeImage(url, opts.signal, {
       cache: this.decodedImages,
       inflight: this.decodeInflight,
       fetchPriority: opts.fetchPriority ?? "low",
       timeoutMs: 5000,
     });
+    if (decoded) this.perf.markPreloaded(url);
     if (opts.decode === false) return;
   }
 
@@ -948,7 +949,8 @@ export class DomStageRenderer implements StageRenderer {
           fetchPriority: "low",
           timeoutMs: 5000,
         });
-        if (!image) this.resolver.reportMissing("image", assets[i]!);
+        if (image) this.perf.markPreloaded(url);
+        else this.resolver.reportMissing("image", assets[i]!);
       }),
     );
   }

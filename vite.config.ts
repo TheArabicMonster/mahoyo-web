@@ -20,6 +20,20 @@ export default defineConfig({
   server: {
     port: 5173,
   },
+  plugins: [
+    {
+      name: "mahoyo-dev-assets-cache",
+      configureServer(server) {
+        // Active le cache disque navigateur sur /assets/* en dev (évite les re-téléchargements sur localhost:5173).
+        server.middlewares.use((req, res, next) => {
+          if (req.url && req.url.startsWith("/assets/") && !req.url.endsWith(".json")) {
+            res.setHeader("Cache-Control", "public, max-age=86400");
+          }
+          next();
+        });
+      },
+    },
+  ],
   preview: {
     port: 4173,
   },

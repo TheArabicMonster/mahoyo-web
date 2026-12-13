@@ -24,6 +24,8 @@ export type ManifestEntry = {
   composer?: string;
   /** Taille du fichier produit, en octets (facultatif, renseignée par le pipeline #394). */
   size?: number;
+  /** Miniature légère dédiée (ex. `thumbs/…webp` 256×144 pour le Flowchart, facultatif). */
+  thumb?: string;
 };
 
 /** Entrée d'un scénario dans le manifest. */
@@ -194,6 +196,26 @@ function imageFallbackCandidates(folded: string): string[] {
  * Une clé absente est cherchée sous sa forme repliée (voir `foldKey`), puis via les replis
  * structurels Remaster → PC 2012 si nécessaire. Une correspondance exacte est toujours prioritaire.
  */
+/**
+ * Recherche l'URL de la miniature dédiée (`entry.thumb`) d'une image, ou null si absente.
+ */
+export function lookupImageThumb(
+  manifest: AssetManifest | undefined,
+  key: string,
+): string | null {
+  if (!manifest) return null;
+  if (key in manifest.images) return manifest.images[key]?.thumb ?? null;
+  const index = getFoldedIndex(manifest.images);
+  const folded = foldKey(key);
+  const match = index.get(folded);
+  if (match !== undefined) return manifest.images[match]?.thumb ?? null;
+  for (const candidate of imageFallbackCandidates(folded)) {
+    const fb = index.get(candidate);
+    if (fb !== undefined) return manifest.images[fb]?.thumb ?? null;
+  }
+  return null;
+}
+
 export function lookupImage(
   manifest: AssetManifest | undefined,
   key: string,

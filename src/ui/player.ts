@@ -310,7 +310,10 @@ export class Player implements PlayerCommands {
   private stopAudioEnded: (() => void) | null = null;
   /** Préchargement lookahead (#367) : contrôleur d'annulation et références bornées. */
   private lookaheadController: AbortController | null = null;
-  private lookaheadRunning = false;
+  /** Vrai tant qu'un préchargement lookahead actif (non annulé) est en cours. */
+  private get lookaheadRunning(): boolean {
+    return this.lookaheadController !== null;
+  }
   /** Préchargement prédictif sur intention UI (Titre, Flowchart, Charger). */
   private prefetchController: AbortController | null = null;
   /** Préchauffeur de chapitre en arrière-plan via Service Worker (Phase 4). */
@@ -749,9 +752,10 @@ export class Player implements PlayerCommands {
     const perf = getPerfProbe();
     const switchStartedAt = typeof performance !== "undefined" ? performance.now() : this.deps.now();
     const scriptCached = this.hasCachedScript(file);
-    // Le fondu au noir démarre avec le préchargement (HUD-14, #205) : de là vient l'absence de noir
-    // prolongé quand les assets sont prêts. Depuis le titre c'est « titre → jeu », sinon « chargement → scène ».
-    const kind: TransitionKind = this.state === "title" ? "title-to-game" : "loading-to-scene";
+    // Le fondu au noir démarre avec le préchargement (HUD-14, #205). Depuis le titre direct c'est
+    // « titre → jeu », mais depuis un écran superposé (Flowchart / Charger) c'est « chargement → scène ».
+    const kind: TransitionKind =
+      this.state === "title" && this.overlays.length === 0 ? "title-to-game" : "loading-to-scene";
     const transition = this.transitions.start(kind);
     try {
       await this.endSession();
@@ -1186,7 +1190,9 @@ export class Player implements PlayerCommands {
         this.setState("waiting-wait");
         await this.waitUser(signal, {
           clickable: stop.skippable,
-          skipOk: stop.skippable,
+          // En avance rapide (`Ctrl`/`Shift`/Skip), `@wait canskip=0` ne doit pas figer 2-5 s
+          // dès lors que le skip est autorisé sur la page (`stopWasRead`). Le clic normal reste bloqué.
+          skipOk: () => stop.skippable || this.stopWasRead,
           fixedMs: stop.time,
         });
         return !signal.aborted;
@@ -1217,15 +1223,26 @@ export class Player implements PlayerCommands {
         return true;
       }
       case "loadScript": {
-        this.setState("loading");
+        const loadingTimer = this.hasCachedScript(stop.file)
+          ? undefined
+          : setTimeout(() => {
+              if (!signal.aborted) this.setState("loading");
+            }, 150);
         const push = stop.pushCallStack !== false;
-        const ok = await this.runtime!.loadScript(stop.file, stop.label, push);
+        let ok = false;
+        try {
+          ok = await this.runtime!.loadScript(stop.file, stop.label, push);
+        } finally {
+          if (loadingTimer !== undefined) clearTimeout(loadingTimer);
+        }
         if (signal.aborted) return false;
         if (!ok) {
           this.ui.toast(t("toast.scriptNotFound", { file: stop.file }));
           void this.returnToTitle();
           return false;
         }
+        this.cancelLookahead();
+        this.scheduleLookahead();
         return true;
       }
       case "end": {
@@ -1352,8 +1369,18 @@ export class Player implements PlayerCommands {
     const perf = getPerfProbe();
     const switchStartedAt = typeof performance !== "undefined" ? performance.now() : this.deps.now();
     const scriptCached = this.hasCachedScript(file);
-    this.setState("loading");
-    const ok = await this.runtime!.loadScript(file, undefined, false);
+    // N'affiche le voile `#ui-loading` que si le script n'est pas en cache ET que le fetch dépasse 150 ms.
+    const loadingTimer = scriptCached
+      ? undefined
+      : setTimeout(() => {
+          if (!signal.aborted) this.setState("loading");
+        }, 150);
+    let ok = false;
+    try {
+      ok = await this.runtime!.loadScript(file, undefined, false);
+    } finally {
+      if (loadingTimer !== undefined) clearTimeout(loadingTimer);
+    }
     if (signal.aborted) return false;
     if (!ok) {
       this.ui.toast(t("toast.scriptNotFound", { file }));
@@ -1361,6 +1388,8 @@ export class Player implements PlayerCommands {
     }
     this.scriptFile = file;
     this.progress.enter(scriptIdOf(file));
+    this.cancelLookahead();
+    this.scheduleLookahead();
     this.scheduleChapterWarmup(file);
     perf.markScriptSwitch(
       file,
@@ -1383,7 +1412,10 @@ export class Player implements PlayerCommands {
     // Les attentes audio (fin de lecture [ws] et fin de fondu [wb]) ont leur propre logique :
     // un clic ne termine pas le son, il abandonne seulement l'attente (documenté).
     const isAudio = stop.what === "audio" || stop.what === "bgmFade";
-    if (stop.skippable && this.mode === "skip" && this.stopWasRead) {
+    // En avance rapide (`Ctrl`/Skip), les effets visuels (`@wt`, `@waitaction`, `@waitquake`) sont
+    // toujours raccourcis même avec `canskip=0` (seuls `@wb` non skippable et `@wstaffroll` restent).
+    const canSkipInFastForward = stop.skippable || (!isAudio && stop.what !== "staffroll");
+    if (canSkipInFastForward && this.mode === "skip" && this.stopWasRead) {
       if (!isAudio) this.stage.hurry();
       return;
     }
@@ -1398,11 +1430,13 @@ export class Player implements PlayerCommands {
     };
     if (stop.skippable) {
       this.onAdvance = () => interrupt(false);
+    } else {
+      this.setLockedWait(true);
+    }
+    if (canSkipInFastForward) {
       this.rearm = () => {
         if (this.mode === "skip" && this.stopWasRead) interrupt(true);
       };
-    } else {
-      this.setLockedWait(true);
     }
     try {
       if (stop.what === "audio") await this.audio.waitFor(toAudioChannel(stop.target), controller.signal);
@@ -1443,10 +1477,13 @@ export class Player implements PlayerCommands {
         if (this.mode === "skip") {
           const skipOk = typeof opts.skipOk === "function" ? opts.skipOk() : opts.skipOk;
           if (skipOk) {
-            timer = setTimeout(finish, this.deps.skipDelay);
+            this.setLockedWait(false);
+            // Les pauses `@wait` / `[wait]` s'enchaînent à 0 ms en skip ; les clics texte gardent `skipDelay`.
+            timer = setTimeout(finish, opts.fixedMs !== undefined ? 0 : this.deps.skipDelay);
           } else if (!opts.clickable && opts.fixedMs !== undefined) {
-            // Attente non interruptible (@wait canskip=0) : elle se déroule en entier,
-            // puis le skip reprend. Elle ne doit pas le couper.
+            // Attente non interruptible (@wait canskip=0) sur page non autorisée au skip :
+            // elle se déroule en entier puis le skip reprend sans être coupé.
+            this.setLockedWait(true);
             timer = setTimeout(finish, opts.fixedMs);
           } else {
             this.ui.toast(t("toast.skipStoppedUnread"), 5500, {
@@ -1471,7 +1508,9 @@ export class Player implements PlayerCommands {
         }
       };
       this.onAdvance = opts.clickable ? finish : null;
-      this.setLockedWait(!opts.clickable);
+      const skippingNow =
+        this.mode === "skip" && (typeof opts.skipOk === "function" ? opts.skipOk() : opts.skipOk);
+      this.setLockedWait(!opts.clickable && !skippingNow);
       this.rearm = arm;
       signal.addEventListener("abort", finish, { once: true });
       if (signal.aborted) finish();
@@ -1689,7 +1728,7 @@ export class Player implements PlayerCommands {
   private static readonly LOOKAHEAD_MAX_AUDIO = 12;
   private static readonly LOOKAHEAD_P0_COUNT = 3;
   /** Plafond d'attente supplémentaire après la fin du fondu au noir pour le pré-décodage d'ouverture (ms). */
-  private static readonly CURTAIN_WARMUP_CAP_MS = 400;
+  private static readonly CURTAIN_WARMUP_CAP_MS = 250;
   /** Pages restantes sous lesquelles le script suivant est préchargé même sans `atEnd`. */
   private static readonly NEXT_SCRIPT_REMAINING_PAGES = 8;
   /** Un script court (≤ N pages) déclenche le préchargement de N+1 dès son entrée. */
@@ -1744,9 +1783,9 @@ export class Player implements PlayerCommands {
   /** Pré-décode les premiers visuels et l'audio d'ouverture d'un runtime prêt (pendant le rideau noir). */
   private async predecodeOpeningFrame(runtime: RuntimeLike, signal?: AbortSignal): Promise<void> {
     if (this.isSaveDataEnabled() || !runtime.peekAssets || signal?.aborted) return;
-    const peek = runtime.peekAssets(16);
+    const peek = runtime.peekAssets(36);
     this.preloadAudio(peek.audio);
-    const urls = this.resolveAssetUrls(peek.assets, 6);
+    const urls = this.resolveAssetUrls(peek.assets, 14);
     if (urls.length === 0 || !this.stage.prepare) return;
     await Promise.all(
       urls.map((url) => this.stage.prepare!(url, { decode: true, fetchPriority: "high", signal }).catch(() => {})),
@@ -1846,7 +1885,7 @@ export class Player implements PlayerCommands {
       this.scheduleSkipLookahead();
       return;
     }
-    if (this.lookaheadRunning || this.lookaheadController) return;
+    if (this.lookaheadController) return;
     if (!this.runtime?.peekAssets) return;
     if (this.isSaveDataEnabled()) return;
     const controller = new AbortController();
@@ -1856,10 +1895,10 @@ export class Player implements PlayerCommands {
 
   /**
    * Lookahead dédié au mode `skip` / avance rapide : saute `whenIdle()` et les SE/voix,
-   * précharge uniquement le script suivant et les prochains fonds (`bg`) en haute priorité.
+   * précharge en haute priorité le script suivant (`N+1`/`N+2`), les fonds (`bg`) et les CG/sprites lourds (`ev*`).
    */
   private scheduleSkipLookahead(): void {
-    if (this.lookaheadRunning || this.lookaheadController) return;
+    if (this.lookaheadController) return;
     if (!this.runtime?.peekAssets) return;
     if (this.isSaveDataEnabled()) return;
     const controller = new AbortController();
@@ -1868,31 +1907,40 @@ export class Player implements PlayerCommands {
   }
 
   private async runSkipLookahead(controller: AbortController): Promise<void> {
-    this.lookaheadRunning = true;
     const signal = controller.signal;
     try {
       const runtime = this.runtime;
       if (!runtime?.peekAssets || signal.aborted) return;
       const peek = runtime.peekAssets(Player.LOOKAHEAD_BUDGET);
-      let bgs = peek.assets.filter((a) => a.kind === "bg");
+      // Priorise fonds (`bg`) et CG `ev*`, puis le reste des sprites du bloc courant.
+      const isPriority = (a: { kind: "bg" | "image"; storage: string }) =>
+        a.kind === "bg" || /^ev/i.test(a.storage);
+      let priority = peek.assets.filter(isPriority);
+      const secondary = peek.assets.filter((a) => !isPriority(a));
       const upcoming = this.resolveUpcomingScripts(runtime);
       for (const nextFile of upcoming) {
         if (signal.aborted) return;
         const script = await this.getScript(nextFile);
         if (script && !signal.aborted) {
           const nextPeek = this.makeTempPeekRuntime(script, nextFile)?.peekAssets?.(32);
-          if (nextPeek) bgs = bgs.concat(nextPeek.assets.filter((a) => a.kind === "bg"));
+          if (nextPeek) priority = priority.concat(nextPeek.assets.filter(isPriority));
+          // Sur un script suivant linéaire, préchauffe aussi le script N+2 en RAM.
+          if (this.chain && this.chainQueue.length === 0) {
+            const after = resolveNext(this.chain, nextFile);
+            if (after.kind === "script" && !signal.aborted) {
+              void this.getScript(after.file).catch(() => null);
+            }
+          }
         }
       }
       if (signal.aborted) return;
-      const urls = this.resolveAssetUrls(bgs, 10);
+      const urls = this.resolveAssetUrls([...priority, ...secondary], 14);
       this.stage.pinLookahead?.(urls.slice(0, Player.LOOKAHEAD_P0_COUNT));
       await this.runImagePool(urls, this.lookaheadConcurrency(), "high", signal, true);
     } catch {
       // Préchargement opportuniste : jamais bloquant.
     } finally {
       if (this.lookaheadController === controller) this.lookaheadController = null;
-      this.lookaheadRunning = false;
     }
   }
 
@@ -1916,7 +1964,6 @@ export class Player implements PlayerCommands {
   }
 
   private async runLookahead(controller: AbortController): Promise<void> {
-    this.lookaheadRunning = true;
     const signal = controller.signal;
     try {
       const runtime = this.runtime;
@@ -1984,7 +2031,6 @@ export class Player implements PlayerCommands {
       // Préchargement opportuniste : jamais bloquant pour la lecture.
     } finally {
       if (this.lookaheadController === controller) this.lookaheadController = null;
-      this.lookaheadRunning = false;
     }
   }
 
@@ -2295,7 +2341,7 @@ export class Player implements PlayerCommands {
           story: this.progress.snapshot,
           graph,
           revealAll: this.settings.flowchartRevealAll,
-          thumbnail: (key) => this.deps.resolver.uiImage(key),
+          thumbnail: (key) => this.deps.resolver.thumbnail?.(key) ?? this.deps.resolver.uiImage(key),
         });
         break;
       }
