@@ -1436,6 +1436,8 @@ export class Runtime {
         ...(frame.rotate === undefined ? {} : { rotate: frame.rotate }),
         ...(frame.afx === undefined ? {} : { afx: frame.afx }),
         ...(frame.afy === undefined ? {} : { afy: frame.afy }),
+        ...(frame.accel ? { accel: frame.accel } : {}),
+        ...(frame.interp === "n" ? { interp: "n" as const } : {}),
       })),
     };
     // #408 : la page back prépare l'état initial (affiché pendant @trans) ; la piste est rejouée

@@ -90,9 +90,58 @@ const TLA_EASING_BEZIER: Record<number, string> = {
   16: "cubic-bezier(0.86, 0, 0.07, 1)", // Quint InOut
 };
 
-/** Convertit un identifiant d'easing TLA (`keys=` colonne 1) en fonction d'easing CSS/WAAPI. */
-export function tlaEasingCss(mode: number): string {
+/** Progression [0, 1] d'un mode d'easing TLA (`keys=` colonne 1) au temps normalisé `t`. */
+export function tlaProgress(mode: number, t: number): number {
+  const x = t <= 0 ? 0 : t >= 1 ? 1 : t;
+  if (!mode || !Number.isFinite(mode)) return x;
+  if (mode < 0) return easeProgress(mode, x);
+  switch (mode) {
+    case 2:
+      return x * x; // Quad In
+    case 3:
+      return 1 - (1 - x) ** 2; // Quad Out
+    case 4:
+      return x < 0.5 ? 2 * x * x : 1 - ((-2 * x + 2) ** 2) / 2; // Quad InOut
+    case 6:
+      return x ** 3; // Cubic In
+    case 7:
+      return 1 - (1 - x) ** 3; // Cubic Out
+    case 8:
+      return x < 0.5 ? 4 * x ** 3 : 1 - ((-2 * x + 2) ** 3) / 2; // Cubic InOut
+    case 10:
+      return x ** 4; // Quart In
+    case 11:
+      return 1 - (1 - x) ** 4; // Quart Out
+    case 12:
+      return x < 0.5 ? 8 * x ** 4 : 1 - ((-2 * x + 2) ** 4) / 2; // Quart InOut
+    case 14:
+      return x ** 5; // Quint In
+    case 15:
+      return 1 - (1 - x) ** 5; // Quint Out
+    case 16:
+      return x < 0.5 ? 16 * x ** 5 : 1 - ((-2 * x + 2) ** 5) / 2; // Quint InOut
+    default:
+      return 1 - (1 - x) ** 2; // Repli ease-out
+  }
+}
+
+/**
+ * Convertit un identifiant d'easing TLA (`keys=` colonne 1) en fonction d'easing CSS/WAAPI.
+ * Si `from > 0`, échantillonne la queue de la courbe sur `[from, 1]` (poursuite de panoramique
+ * pendant un fondu croisé).
+ */
+export function tlaEasingCss(mode: number, from = 0): string {
   if (!mode || !Number.isFinite(mode)) return "linear";
-  if (mode < 0) return cssEasing(mode);
-  return TLA_EASING_BEZIER[mode] ?? "ease-out";
+  if (mode < 0) return cssEasing(mode, from);
+  if (from <= 0) return TLA_EASING_BEZIER[mode] ?? "ease-out";
+  if (!supportsCssLinear()) return TLA_EASING_BEZIER[mode] ?? "ease-out";
+  const p0 = tlaProgress(mode, from);
+  const span = 1 - p0;
+  const points: string[] = [];
+  for (let i = 0; i <= CSS_SAMPLES; i++) {
+    const t = from + ((1 - from) * i) / CSS_SAMPLES;
+    const y = span > 1e-9 ? (tlaProgress(mode, t) - p0) / span : i / CSS_SAMPLES;
+    points.push(String(Math.round(y * 10000) / 10000));
+  }
+  return `linear(${points.join(", ")})`;
 }

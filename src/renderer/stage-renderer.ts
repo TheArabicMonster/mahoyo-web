@@ -59,7 +59,7 @@ import {
   textBoxHeight,
 } from "./text-fit.js";
 import { CLICK_GLYPHS, frameImageOpacity, indicatorOffset, resolveFrameStyle, type FrameStyle } from "./text-frame.js";
-import { cssEasing, easeProgress } from "@/core/easing.js";
+import { tlaEasingCss, tlaProgress } from "@/core/easing.js";
 
 /**
  * Facteur d'agrandissement du stage : le jeu travaille en 1024×576, le viewport fait 1280×720.
@@ -2884,7 +2884,7 @@ export class DomStageRenderer implements StageRenderer {
         group.style.transition = `opacity ${time}ms ease`;
         group.style.opacity = "0";
         if (moving) {
-          const easing = cssEasing(fromPos.accel, fromPos.progress);
+          const easing = tlaEasingCss(fromPos.accel, fromPos.progress);
           if (fromImg) {
             const parts = [`left ${fromPos.remaining}ms ${easing}`, `top ${fromPos.remaining}ms ${easing}`];
             if (fromBgTransformTarget) parts.push(`transform ${fromPos.remaining}ms ${easing}`);
@@ -2933,7 +2933,7 @@ export class DomStageRenderer implements StageRenderer {
     if (m) {
       const elapsed = Math.min(Math.max(performance.now() - m.start, 0), m.time);
       const k = m.time > 0 ? elapsed / m.time : 1;
-      const e = easeProgress(m.accel, k);
+      const e = tlaProgress(m.accel, k);
       return {
         left: m.fromLeft + (m.toLeft - m.fromLeft) * e,
         top: m.fromTop + (m.toTop - m.fromTop) * e,
@@ -3029,7 +3029,7 @@ export class DomStageRenderer implements StageRenderer {
    */
   private followBackground(dx: number, dy: number, time: Ms, accel: number): void {
     if ((dx === 0 && dy === 0) || !this.spritesEl) return;
-    const easing = cssEasing(accel);
+    const easing = tlaEasingCss(accel);
     for (const [id, el] of this.spriteEls) {
       const from = this.bindOffsets.get(id) ?? { x: 0, y: 0 };
       const to = { x: from.x + dx, y: from.y + dy };
@@ -3101,7 +3101,7 @@ export class DomStageRenderer implements StageRenderer {
         transformedImg.style.transform = `rotate(${opts.from.rotate ?? 0}deg) scale(${(opts.from.zoomx ?? 100) / 100}, ${(opts.from.zoomy ?? 100) / 100})`;
       }
       void transformedImg.offsetHeight;
-      const easing = cssEasing(accel);
+      const easing = tlaEasingCss(accel);
       const parts = [`left ${time}ms ${easing}`, `top ${time}ms ${easing}`];
       if (targetScale) parts.push(`transform ${time}ms ${easing}`);
       transformedImg.style.transition = parts.join(", ");
@@ -3147,7 +3147,7 @@ export class DomStageRenderer implements StageRenderer {
       }
     }
     void el.offsetHeight;
-    const easing = cssEasing(accel);
+    const easing = tlaEasingCss(accel);
     const parts = [`${positionProperty} ${time}ms ${easing}`];
     if (target) parts.push(`transform ${time}ms ${easing}`, `transform-origin ${time}ms ${easing}`);
     el.style.transition = parts.join(", ");
@@ -3191,7 +3191,7 @@ export class DomStageRenderer implements StageRenderer {
     if (time > 0) {
       // Fige d'abord l'état courant (posé juste avant, au même instant) comme départ.
       void el.offsetWidth;
-      const easing = cssEasing(accel);
+      const easing = tlaEasingCss(accel);
       el.style.transition = `left ${time}ms ${easing}, top ${time}ms ${easing}, opacity ${time}ms ${easing}, transform ${time}ms ${easing}`;
     } else {
       el.style.transition = "none";

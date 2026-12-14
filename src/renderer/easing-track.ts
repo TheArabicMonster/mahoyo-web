@@ -6,6 +6,7 @@
  * en keyframes linéaires intermédiaires (assez fin pour être visuellement continu).
  */
 import type { TrackKeyframe, TrackSpec } from "@/kag/events.js";
+import { tlaProgress } from "@/core/easing.js";
 
 /** Progression temporelle moteur : t ∈ [0,1], accel moteur. */
 export function accelProgress(t: number, accel = 0): number {
@@ -46,11 +47,12 @@ export function trackValuesAt(track: TrackSpec, time: number): TrackValues {
   const last = kfs[kfs.length - 1]!;
   if (time >= last.time) return pick(last);
   let i = 1;
-  while (i < kfs.length && kfs[i]!.time < time) i++;
+  while (i < kfs.length - 1 && kfs[i]!.time <= time) i++;
   const a = kfs[i - 1]!;
   const b = kfs[i]!;
   const span = b.time - a.time;
-  const k = span <= 0 ? 1 : (time - a.time) / span;
+  const rawK = span <= 0 ? 1 : (time - a.time) / span;
+  const k = a.interp === "n" ? 0 : a.accel ? tlaProgress(a.accel, rawK) : rawK;
   return {
     left: interpolate(a.left, b.left, k),
     top: interpolate(a.top, b.top, k),
@@ -84,6 +86,26 @@ function pick(kf: TrackKeyframe): TrackValues {
 export function sampleTrack(track: TrackSpec, steps = 24): { offset: number; values: TrackValues }[] {
   const samples: { offset: number; values: TrackValues }[] = [];
   if (track.duration <= 0) return [{ offset: 1, values: trackValuesAt(track, track.keyframes[track.keyframes.length - 1]?.time ?? 0) }];
+  // Si les keyframes portent leur propre easing/palier par segment (`@bgact`), on échantillonne
+  // directement en temps linéaire (en incluant les instants exacts des paliers `n`) et
+  // `trackValuesAt` applique `tlaProgress(a.accel, k)` / palier sur chaque segment.
+  const perSegment = track.keyframes.some((kf) => kf.accel !== undefined || kf.interp === "n");
+  if (perSegment) {
+    const offsets = new Set<number>();
+    for (let i = 0; i <= steps; i++) offsets.add(i / steps);
+    for (const kf of track.keyframes) {
+      const o = Math.min(1, Math.max(0, kf.time / track.duration));
+      if (o > 0 && o < 1) {
+        offsets.add(Math.max(0, o - 1e-4));
+        offsets.add(o);
+      }
+    }
+    const sorted = [...offsets].sort((a, b) => a - b);
+    for (const o of sorted) {
+      samples.push({ offset: o, values: trackValuesAt(track, o * track.duration) });
+    }
+    return samples;
+  }
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
     const time = accelProgress(t, track.accel) * track.duration;

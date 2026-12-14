@@ -65,4 +65,31 @@ describe("trackValuesAt / sampleTrack", () => {
     expect(samples).toHaveLength(1);
     expect(samples[0]!.values.left).toBe(100);
   });
+
+  it("gère les paliers interp='n' et l'easing TLA par segment sur piste multi-keyframes", () => {
+    const multi: TrackSpec = {
+      target: "bg",
+      prop: "transform",
+      duration: 10000,
+      keyframes: [
+        { time: 0, top: -400, interp: "n" },
+        { time: 3000, top: -300, accel: 3 },
+        { time: 10000, top: -100 },
+      ],
+    };
+    // Palier maintenu avant 3000ms
+    expect(trackValuesAt(multi, 0).top).toBe(-400);
+    expect(trackValuesAt(multi, 2999).top).toBe(-400);
+    // Saut au palier à 3000ms exactement
+    expect(trackValuesAt(multi, 3000).top).toBe(-300);
+    // Mi-segment 3000..10000 (6500ms) avec Quad Out (accel=3) : 75% de (-300 -> -100) = -150
+    expect(trackValuesAt(multi, 6500).top).toBeCloseTo(-150, 6);
+    expect(trackValuesAt(multi, 10000).top).toBe(-100);
+
+    const samples = sampleTrack(multi, 10);
+    const beforeJump = samples.find((s) => Math.abs(s.offset - (0.3 - 1e-4)) < 1e-6);
+    const atJump = samples.find((s) => Math.abs(s.offset - 0.3) < 1e-6);
+    expect(beforeJump?.values.top).toBe(-400);
+    expect(atJump?.values.top).toBe(-300);
+  });
 });

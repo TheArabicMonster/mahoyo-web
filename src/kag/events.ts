@@ -337,6 +337,10 @@ export type TrackKeyframe = {
   opacity?: number;
   /** Easing de ce segment (`linear` par défaut) ; `accel` global appliqué sinon. */
   easing?: string;
+  /** Mode d'easing TLA propre au segment issu de cette keyframe (`keys=` colonne 1). */
+  accel?: number;
+  /** Mode d'interpolation du segment (`l` = interpolé, `n` = palier maintenu jusqu'à la suivante). */
+  interp?: "l" | "n" | "~";
 };
 
 export type TrackSpec = {

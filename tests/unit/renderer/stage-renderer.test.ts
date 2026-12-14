@@ -697,13 +697,13 @@ describe("DomStageRenderer", () => {
       expect(bgLayer()!.style.objectPosition).toBe("-167px -48px");
     });
 
-    it("panoramique accéléré : la transition porte l'accélération", async () => {
+    it("panoramique accéléré : la transition porte la courbe TLA", async () => {
       await showPano();
-      await renderer.apply([{ kind: "track", track: { target: "bg", prop: "transform", duration: 14500, accel: 20, keyframes: [{ time: 0 }, { time: 14500, left: -48, top: -149 }] } }], { instant: false, signal: sig() });
-      expect(bgLayer()!.style.transition).toMatch(/^object-position 14500ms (linear\(0|ease-in)/);
+      await renderer.apply([{ kind: "track", track: { target: "bg", prop: "transform", duration: 14500, accel: 3, keyframes: [{ time: 0 }, { time: 14500, left: -48, top: -149 }] } }], { instant: false, signal: sig() });
+      expect(bgLayer()!.style.transition).toBe("object-position 14500ms cubic-bezier(0.25, 0.46, 0.45, 0.94)");
     });
 
-    it("un fondu en plein panoramique accéléré part de la position eased, pas de la linéaire", async () => {
+    it("un fondu en plein panoramique accéléré part de la position eased TLA, pas de la linéaire", async () => {
       const now = vi.spyOn(performance, "now").mockReturnValue(0);
       await showPano();
       await renderer.apply([{ kind: "track", track: { target: "bg", prop: "transform", duration: 1000, accel: 3, keyframes: [{ time: 0 }, { time: 1000, left: 1, top: -48 }] } }], { instant: false, signal: sig() });
@@ -713,11 +713,10 @@ describe("DomStageRenderer", () => {
         { instant: false, signal: sig() },
       );
       const overlay = root.querySelector(".mh-stage-bg-overlay") as HTMLElement;
-      // À mi-parcours, une accélération positive est en retard sur la droite : -99 + 100 * 0.5^k avec k = 1 + ln 4.
-      const k = 1 + Math.log(4);
-      const expected = -99 + 100 * Math.pow(0.5, k);
+      // Mode TLA 3 = Quad Out : 1 - (1 - 0.5)^2 = 0.75 → -99 + 100 * 0.75 = -24 (en avance sur la droite -49).
+      const expected = -99 + 100 * 0.75;
       expect(parseFloat(overlay.style.backgroundPosition)).toBeCloseTo(expected, 1);
-      expect(parseFloat(overlay.style.backgroundPosition)).toBeLessThan(-49);
+      expect(parseFloat(overlay.style.backgroundPosition)).toBeGreaterThan(-49);
       renderer.hurry();
     });
 
@@ -727,7 +726,7 @@ describe("DomStageRenderer", () => {
       expect(bgLayer()!.style.transform).toBe("rotate(315deg) scale(0.6, 0.6)");
       expect(bgLayer()!.style.transformOrigin).toBe("512px 288px");
       await renderer.apply([{ kind: "track", track: { target: "bg", prop: "transform", duration: 2000, accel: 3, keyframes: [{ time: 0 }, { time: 2000, left: -48, top: -48, zoomx: 100, zoomy: 100, rotate: 0 }] } }], { instant: false, signal: sig() });
-      expect(bgLayer()!.style.transition).toMatch(/transform 2000ms (linear\(0|ease-in)/);
+      expect(bgLayer()!.style.transition).toContain("transform 2000ms cubic-bezier(0.25, 0.46, 0.45, 0.94)");
       expect(bgLayer()!.style.transform).toBe("rotate(0deg) scale(1, 1)");
       await showPano();
       expect(bgLayer()!.style.transform).toBe("");
@@ -857,10 +856,12 @@ describe("DomStageRenderer", () => {
 
     it("accélération : le même rythme pour la position, l'opacité et le zoom", async () => {
       await renderer.apply([trackLayer(layer(), 0)], { instant: false, signal: sig() });
-      await renderer.apply([trackLayer(layer({ opacity: 1, y: 600 }), 14500, 20)], { instant: false, signal: sig() });
+      await renderer.apply([trackLayer(layer({ opacity: 1, y: 600 }), 14500, 3)], { instant: false, signal: sig() });
       const t = layerEl()!.style.transition;
-      // `linear(…)` échantillonné (ou ease-in sans support) : jamais le `linear` simple.
-      for (const prop of ["left", "top", "opacity", "transform"]) expect(t).toMatch(new RegExp(`${prop} 14500ms (linear\\(0|ease-in)`));
+      // Mode TLA 3 = Quad Out : même cubic-bezier sur toutes les propriétés animées.
+      for (const prop of ["left", "top", "opacity", "transform"]) {
+        expect(t).toContain(`${prop} 14500ms cubic-bezier(0.25, 0.46, 0.45, 0.94)`);
+      }
       await renderer.apply([trackLayer(layer(), 2000, -3)], { instant: false, signal: sig() });
       expect(layerEl()!.style.transition).toMatch(/top 2000ms (linear\(0|ease-out)/);
     });

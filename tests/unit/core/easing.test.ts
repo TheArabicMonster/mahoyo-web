@@ -2,7 +2,7 @@
  * Accélération des interpolations de timeline (#125) : loi de puissance, voir `src/core/easing.ts`.
  */
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { cssEasing, easeExponent, easeProgress } from "@/core/easing.js";
+import { cssEasing, easeExponent, easeProgress, tlaEasingCss, tlaProgress } from "@/core/easing.js";
 
 describe("easeProgress", () => {
   it("accélération nulle : interpolation linéaire", () => {
@@ -79,5 +79,40 @@ describe("cssEasing", () => {
     expect(values[0]).toBe(0);
     expect(values[values.length - 1]).toBe(1);
     for (let i = 1; i < values.length; i++) expect(values[i]!).toBeGreaterThanOrEqual(values[i - 1]!);
+  });
+});
+
+describe("tlaProgress / tlaEasingCss", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("applique les courbes TLA Quad/Cubic/Quart/Quint In, Out, InOut", () => {
+    expect(tlaProgress(0, 0.5)).toBe(0.5);
+    expect(tlaProgress(2, 0.5)).toBeCloseTo(0.25, 10); // Quad In
+    expect(tlaProgress(3, 0.5)).toBeCloseTo(0.75, 10); // Quad Out
+    expect(tlaProgress(3, 0.25)).toBeCloseTo(0.4375, 10);
+    expect(tlaProgress(4, 0.25)).toBeCloseTo(0.125, 10); // Quad InOut
+    expect(tlaProgress(6, 0.5)).toBeCloseTo(0.125, 10); // Cubic In
+    expect(tlaProgress(7, 0.5)).toBeCloseTo(0.875, 10); // Cubic Out
+    expect(tlaProgress(8, 0.5)).toBeCloseTo(0.5, 10); // Cubic InOut
+    expect(tlaProgress(10, 0.5)).toBeCloseTo(0.0625, 10); // Quart In
+    expect(tlaProgress(11, 0.5)).toBeCloseTo(0.9375, 10); // Quart Out
+    expect(tlaProgress(14, 0.5)).toBeCloseTo(0.03125, 10); // Quint In
+    expect(tlaProgress(15, 0.5)).toBeCloseTo(0.96875, 10); // Quint Out
+  });
+
+  it("retourne le cubic-bezier TLA à from=0 et échantillonne la queue à from>0", async () => {
+    expect(tlaEasingCss(0)).toBe("linear");
+    expect(tlaEasingCss(2)).toBe("cubic-bezier(0.55, 0.085, 0.68, 0.53)");
+    expect(tlaEasingCss(3)).toBe("cubic-bezier(0.25, 0.46, 0.45, 0.94)");
+    vi.stubGlobal("CSS", { supports: () => true });
+    vi.resetModules();
+    const fresh = await import("@/core/easing.js");
+    const tail = fresh.tlaEasingCss(3, 0.5);
+    expect(tail.startsWith("linear(")).toBe(true);
+    const values = tail.slice(7, -1).split(", ").map(Number);
+    expect(values[0]).toBe(0);
+    expect(values[values.length - 1]).toBe(1);
+    // À mi-queue (t=0.75) : (tlaProgress(3, 0.75) - 0.75) / 0.25 = (0.9375 - 0.75) / 0.25 = 0.75
+    expect(values[12]).toBeCloseTo(0.75, 3);
   });
 });
