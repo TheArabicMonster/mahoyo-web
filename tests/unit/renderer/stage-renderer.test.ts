@@ -2334,4 +2334,45 @@ describe("Sprites — dimensions réservées et clip partbgid (#315)", () => {
     expect(monoFilter!.getAttribute("x")).toBe("0");
     expect(monoFilter!.getAttribute("width")).toBe("100%");
   });
+
+  it("anime le crossfade de scène en WAAPI linéaire sans double-fondu ni saut depuis bg=null", async () => {
+    const animateCalls: { keyframes: unknown; options: unknown }[] = [];
+    const origAnimate = HTMLElement.prototype.animate;
+    HTMLElement.prototype.animate = vi.fn(function (this: HTMLElement, keyframes: unknown, options: unknown) {
+      if (this.classList.contains("mh-stage-bg-overlay-group")) {
+        animateCalls.push({ keyframes, options });
+      }
+      return { cancel: vi.fn(), finish: vi.fn(), playState: "running" } as unknown as Animation;
+    }) as typeof HTMLElement.prototype.animate;
+
+    try {
+      const sig = () => new AbortController().signal;
+      // 1. Transition depuis une scène vierge (bg: null) : overlay noir créé et animé en WAAPI linéaire.
+      await renderer.apply(
+        [
+          {
+            kind: "scene",
+            scene: {
+              bg: "first",
+              bgLeft: 0,
+              bgTop: 0,
+              sprites: [{ id: "s1", storage: "hero", x: 512, y: 288, z: 1000, opacity: 1 }],
+              effect: null,
+            },
+            transition: { method: "crossfade", time: 1200 },
+          },
+        ],
+        { instant: false, signal: sig() },
+      );
+      expect(animateCalls).toHaveLength(1);
+      expect(animateCalls[0]!.keyframes).toEqual([{ opacity: 1 }, { opacity: 0 }]);
+      expect(animateCalls[0]!.options).toEqual({ duration: 1200, easing: "linear", fill: "forwards" });
+      // Pas de double-fondu sur le sprite entrant (le groupe overlay couvre déjà toute la scène).
+      const spriteEl = root.querySelector<HTMLElement>('#stage-sprites [data-sprite-id="s1"]')!;
+      expect(spriteEl.style.opacity).toBe("1");
+      renderer.hurry();
+    } finally {
+      HTMLElement.prototype.animate = origAnimate;
+    }
+  });
 });

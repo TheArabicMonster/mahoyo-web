@@ -2801,46 +2801,29 @@ export class DomStageRenderer implements StageRenderer {
     }
 
     // Rend la nouvelle scène (sprites réconciliés + nouveau fond).
-    const previousSpriteIds = new Set(from.sprites.map((sprite) => sprite.id));
     this.renderScene(true);
     if (!this.bgEl) {
       fromImg?.remove();
       return;
     }
-    // #316 : les calques **apparus** avec la nouvelle scène (ex. `@partbg` du bureau) sont au-dessus
-    // de l'overlay de l'ancien fond : sans fondu propre, ils apparaissent d'un coup (cut). On les
-    // fait apparaître progressivement sur la même durée que la transition de scène.
-    const addedSprites = [...this.spriteEls.entries()].filter(([id]) => !previousSpriteIds.has(id));
-    if (addedSprites.length > 0) {
-      for (const [id, el] of addedSprites) {
-        const sprite = to.sprites.find((candidate) => candidate.id === id);
-        const targetOpacity = sprite?.opacity ?? 1;
-        el.style.opacity = "0";
-        requestAnimationFrame(() => {
-          if (!el.isConnected) return;
-          el.style.transition = `opacity ${time}ms ease`;
-          el.style.opacity = String(targetOpacity);
-        });
-      }
-      setTimeout(() => {
-        for (const [, el] of addedSprites) el.style.removeProperty("transition");
-      }, time + 50);
-    }
 
-    // Overlay avec l'ancien fond, par-dessus, qui fade out.
+    // Overlay de l'ancienne scène (fond + calques), au-dessus de toute la nouvelle scène
+    // (z-index: 999998 > z-index max moteur 90000), qui s'efface linéairement sur `time` ms.
+    // Comme `group` couvre le nouveau fond ET les nouveaux sprites, on ne fait pas de
+    // double-fondu sur les sprites entrants (évite le fond qui perce et les conflits @fgact).
     const oldBg = from.bg;
-    if (oldBg) {
-      // Un conteneur parent unique porte l'opacité et le z-index de la sortie : ainsi `overlayLayers`
-      // (sans z-index ni opacity propre) ne crée pas de contexte d'empilement isolé et les sprites en
-      // `mix-blend-mode` (nuages, lumières…) continuent de se mélanger sur l'ancien fond pendant tout
-      // le fondu, sans jamais subir le filtre CSS du fond (#410).
-      const group = document.createElement("div");
-      group.className = "mh-stage-bg-overlay-group";
-      group.style.cssText =
-        "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;transition:none;opacity:1;z-index:999998;";
+    // Un conteneur parent unique porte l'opacité et le z-index de la sortie : ainsi `overlayLayers`
+    // (sans z-index ni opacity propre) ne crée pas de contexte d'empilement isolé et les sprites en
+    // `mix-blend-mode` (nuages, lumières…) continuent de se mélanger sur l'ancien fond pendant tout
+    // le fondu, sans jamais subir le filtre CSS du fond (#410).
+    const group = document.createElement("div");
+    group.className = "mh-stage-bg-overlay-group";
+    group.style.cssText =
+      "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;transition:none;opacity:1;z-index:999998;";
 
-      const overlay = document.createElement("div");
-      overlay.className = "mh-stage-bg mh-stage-bg-overlay";
+    const overlay = document.createElement("div");
+    overlay.className = "mh-stage-bg mh-stage-bg-overlay";
+    if (oldBg) {
       overlay.style.cssText = fromBgCssText;
       if (fromImg) {
         // Déplacer `fromImg` dans l'overlay interrompt sa transition CSS en cours et ferait sauter
@@ -2874,47 +2857,61 @@ export class DomStageRenderer implements StageRenderer {
       overlay.style.transformOrigin = fromImg ? "" : (fromTransform?.origin ?? "");
       overlay.style.zIndex = "";
       overlay.style.opacity = "1";
-      group.appendChild(overlay);
-
-      // #410 : les calques de l'ancienne scène gardent **leur propre** filtre (couche sœur non filtrée).
-      if (fromSpriteNodes.length > 0 || fromTimelineNodes.length > 0) {
-        const overlayLayers = document.createElement("div");
-        overlayLayers.className = "mh-stage-bg-overlay-layers";
-        overlayLayers.style.cssText =
-          "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";
-        for (const node of fromSpriteNodes) overlayLayers.appendChild(node);
-        for (const node of fromTimelineNodes) overlayLayers.appendChild(node);
-        group.appendChild(overlayLayers);
-      }
-
-      this.bgEl.parentElement?.appendChild(group);
-      this.bgOverlays.push(group);
-
-      requestAnimationFrame(() => {
-        // L'ancien fond poursuit son panoramique pendant que le groupe s'efface.
-        const moving = fromPos && fromPos.remaining > 0;
-        group.style.transition = `opacity ${time}ms ease`;
-        group.style.opacity = "0";
-        if (moving) {
-          const easing = tlaEasingCss(fromPos.accel, fromPos.progress);
-          if (fromImg) {
-            const parts = [`left ${fromPos.remaining}ms ${easing}`, `top ${fromPos.remaining}ms ${easing}`];
-            if (fromBgTransformTarget) parts.push(`transform ${fromPos.remaining}ms ${easing}`);
-            fromImg.style.transition = parts.join(", ");
-            fromImg.style.left = `${fromPos.toLeft}px`;
-            fromImg.style.top = `${fromPos.toTop}px`;
-            if (fromBgTransformTarget) fromImg.style.transform = fromBgTransformTarget;
-          } else {
-            const parts = [`background-position ${fromPos.remaining}ms ${easing}`];
-            if (fromBgTransformTarget) parts.push(`transform ${fromPos.remaining}ms ${easing}`);
-            overlay.style.transition = parts.join(", ");
-            overlay.style.backgroundPosition = `${fromPos.toLeft}px ${fromPos.toTop}px`;
-            if (fromBgTransformTarget) overlay.style.transform = fromBgTransformTarget;
-          }
-        }
-      });
     } else {
       fromImg?.remove();
+      overlay.style.cssText = "position:absolute;inset:0;background:#000;opacity:1;";
+    }
+    group.appendChild(overlay);
+
+    // #410 : les calques de l'ancienne scène gardent **leur propre** filtre (couche sœur non filtrée).
+    if (fromSpriteNodes.length > 0 || fromTimelineNodes.length > 0) {
+      const overlayLayers = document.createElement("div");
+      overlayLayers.className = "mh-stage-bg-overlay-layers";
+      overlayLayers.style.cssText =
+        "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";
+      for (const node of fromSpriteNodes) overlayLayers.appendChild(node);
+      for (const node of fromTimelineNodes) overlayLayers.appendChild(node);
+      group.appendChild(overlayLayers);
+    }
+
+    this.bgEl.parentElement?.appendChild(group);
+    this.bgOverlays.push(group);
+
+    // Flush synchrone indispensable (notamment Firefox/Gecko) pour valider l'état initial avant
+    // toute transition CSS, et WAAPI linéaire (fidèle au crossfade KiriKiri) afin que le fondu
+    // ne soit jamais sauté sur la première frame d'un élément fraîchement inséré.
+    void group.offsetHeight;
+    if (typeof group.animate === "function") {
+      group.animate([{ opacity: 1 }, { opacity: 0 }], { duration: time, easing: "linear", fill: "forwards" });
+    } else {
+      requestAnimationFrame(() => {
+        if (!group.isConnected) return;
+        group.style.transition = `opacity ${time}ms linear`;
+        group.style.opacity = "0";
+      });
+    }
+
+    const moving = Boolean(oldBg && fromPos && fromPos.remaining > 0);
+    if (moving && fromPos) {
+      requestAnimationFrame(() => {
+        if (!group.isConnected) return;
+        // L'ancien fond poursuit son panoramique pendant que le groupe s'efface.
+        const easing = tlaEasingCss(fromPos.accel, fromPos.progress);
+        if (fromImg) {
+          const parts = [`left ${fromPos.remaining}ms ${easing}`, `top ${fromPos.remaining}ms ${easing}`];
+          if (fromBgTransformTarget) parts.push(`transform ${fromPos.remaining}ms ${easing}`);
+          fromImg.style.transition = parts.join(", ");
+          fromImg.style.left = `${fromPos.toLeft}px`;
+          fromImg.style.top = `${fromPos.toTop}px`;
+          if (fromBgTransformTarget) fromImg.style.transform = fromBgTransformTarget;
+        } else {
+          const parts = [`background-position ${fromPos.remaining}ms ${easing}`];
+          if (fromBgTransformTarget) parts.push(`transform ${fromPos.remaining}ms ${easing}`);
+          overlay.style.transition = parts.join(", ");
+          overlay.style.backgroundPosition = `${fromPos.toLeft}px ${fromPos.toTop}px`;
+          if (fromBgTransformTarget) overlay.style.transform = fromBgTransformTarget;
+        }
+      });
     }
 
     // Promise résolu à la fin de la transition (ou via hurry/finishTransition).
