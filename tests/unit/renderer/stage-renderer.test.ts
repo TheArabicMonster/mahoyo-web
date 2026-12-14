@@ -2301,4 +2301,37 @@ describe("Sprites — dimensions réservées et clip partbgid (#315)", () => {
       toBlobSpy.mockRestore();
     }
   });
+
+  it("étend la région SVG du filtre de flou anisotrope pour ne pas rogner les bords", async () => {
+    await renderer.apply(
+      [
+        {
+          kind: "scene",
+          scene: {
+            bg: "bg",
+            bgLeft: 0,
+            bgTop: 0,
+            sprites: [{ id: "beam", storage: "beam", x: 512, y: 288, z: 1500, opacity: 0.75, effect: "monoffffff", blurx: 30 }],
+            effect: null,
+          },
+          transition: { method: "none" },
+        },
+      ],
+      { instant: true, signal: new AbortController().signal },
+    );
+
+    const filters = [...root.querySelectorAll("svg defs filter")];
+    const blurFilter = filters.find((f) => f.querySelector("feGaussianBlur") !== null);
+    const monoFilter = filters.find((f) => f.querySelector("feFlood") !== null);
+    expect(blurFilter).toBeDefined();
+    expect(monoFilter).toBeDefined();
+    // Flou horizontal (xblur=30, yblur=0) : marge étendue sur X, inchangée sur Y.
+    expect(parseFloat(blurFilter!.getAttribute("x") ?? "0")).toBeLessThan(0);
+    expect(parseFloat(blurFilter!.getAttribute("width") ?? "100")).toBeGreaterThan(100);
+    expect(blurFilter!.getAttribute("y")).toBe("0");
+    expect(blurFilter!.getAttribute("height")).toBe("100%");
+    // Les filtres purement colorimétriques restent bornés à [0, 100%].
+    expect(monoFilter!.getAttribute("x")).toBe("0");
+    expect(monoFilter!.getAttribute("width")).toBe("100%");
+  });
 });

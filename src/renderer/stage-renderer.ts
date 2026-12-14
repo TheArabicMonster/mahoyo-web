@@ -341,6 +341,18 @@ export class DomStageRenderer implements StageRenderer {
           filter.appendChild(transfer);
         }),
       blurFilter: (sx, sy) => this.svgFilter(`blur:${sx}:${sy}`, (filter) => {
+        // Un flou anisotrope déborde au-delà de [0, 100%] : sans marge sur l'axe flouté,
+        // le clipping `<filter x="0" width="100%">` coupe la queue gaussienne en bord net.
+        const padX = sx > 0 ? Math.min(100, Math.max(10, Math.ceil(sx * 1.5))) : 0;
+        const padY = sy > 0 ? Math.min(100, Math.max(10, Math.ceil(sy * 1.5))) : 0;
+        if (padX > 0) {
+          filter.setAttribute("x", `-${padX}%`);
+          filter.setAttribute("width", `${100 + padX * 2}%`);
+        }
+        if (padY > 0) {
+          filter.setAttribute("y", `-${padY}%`);
+          filter.setAttribute("height", `${100 + padY * 2}%`);
+        }
         const blur = document.createElementNS(SVG_NS, "feGaussianBlur");
         blur.setAttribute("stdDeviation", `${sx} ${sy}`);
         filter.appendChild(blur);
