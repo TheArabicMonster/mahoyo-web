@@ -657,7 +657,7 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
     case "seact": {
       // @seact = SE avec délai et fondu
       // Format: keys=(delay,action,storage,fadein,vol,?,loop,pan,vol2,pan2)
-      // On ignore pan (non supporté par HTML5 audio).
+      // On ignore pan/pan2 (non supporté par HTML5 audio).
       const keys = args.keys;
       if (!keys) {
         return { kind: "seact", storage: "", delay: 0, fadeIn: 0, volume: 100, loop: false };
@@ -672,13 +672,27 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
       // cells[1] = action (toujours "play", ignoré)
       const storage = normStorage(cells[2] ?? "");
       const fadeIn = parseIntArg(cells[3], 0);
-      const volume = parseIntArg(cells[4], 100);
+      const rawVol1 = (cells[4] ?? "").trim();
+      const rawVol2 = (cells[8] ?? "").trim();
+      const vol1 = rawVol1 !== "" ? parseIntArg(rawVol1, 100) : undefined;
+      const vol2 = rawVol2 !== "" ? parseIntArg(rawVol2, 100) : undefined;
+      // Quand `vol` (cells[4]) est vide mais `vol2` (cells[8]) est renseigné, on utilise `vol2`
+      // au lieu de retomber à 100. Quand les deux diffèrent, on rampe de `volume` vers `targetVolume`.
+      const volume = vol1 ?? vol2 ?? 100;
+      const targetVolume = vol1 !== undefined && vol2 !== undefined && vol2 !== vol1 ? vol2 : undefined;
       // cells[5] = ? (ignoré)
       const loop = (cells[6] ?? "0") === "1";
       // cells[7] = pan (ignoré)
-      // cells[8] = vol2 (cible du fondu, ignoré pour l'instant)
       // cells[9] = pan2 (ignoré)
-      return { kind: "seact", storage, delay, fadeIn, volume, loop };
+      return {
+        kind: "seact",
+        storage,
+        delay,
+        fadeIn,
+        volume,
+        ...(targetVolume !== undefined ? { targetVolume } : {}),
+        loop,
+      };
     }
     case "sestop":
       return {

@@ -125,6 +125,37 @@ describe("WebAudioPlayer", () => {
     expect(created[0]!.volume).toBe(0);
   });
 
+  it("play avec startVolume rampe du volume initial vers le volume cible (@seact vol -> vol2)", () => {
+    player.apply(
+      { kind: "play", channel: "se:0", storage: "se_ramp", loop: true, startVolume: 0.6, volume: 0.1, fadeIn: 4000 },
+      { instant: false },
+    );
+    expect(created[0]!.volume).toBeCloseTo(0.6);
+    vi.advanceTimersByTime(2000);
+    expect(created[0]!.volume).toBeCloseTo(0.35, 1);
+    vi.advanceTimersByTime(2100);
+    expect(created[0]!.volume).toBeCloseTo(0.1);
+  });
+
+  it("play avec startVolume et delay applique la rampe après le délai, et instant saute à la cible", () => {
+    player.apply(
+      { kind: "play", channel: "se:0", storage: "se_delay", loop: false, startVolume: 0.4, volume: 0.8, fadeIn: 1000, delay: 300 },
+      { instant: false },
+    );
+    expect(created).toHaveLength(0);
+    vi.advanceTimersByTime(300);
+    expect(created).toHaveLength(1);
+    expect(created[0]!.volume).toBeCloseTo(0.4);
+    vi.advanceTimersByTime(1100);
+    expect(created[0]!.volume).toBeCloseTo(0.8);
+
+    player.apply(
+      { kind: "play", channel: "se:1", storage: "se_instant", loop: true, startVolume: 0.6, volume: 0.1, fadeIn: 4000 },
+      { instant: true },
+    );
+    expect(created[1]!.volume).toBeCloseTo(0.1);
+  });
+
   it("mode instant : pas de fondu, SE non bouclés ignorés", () => {
     player.apply(play("se:0", "a", false), { instant: true });
     expect(created).toHaveLength(0);

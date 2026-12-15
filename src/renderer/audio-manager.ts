@@ -430,15 +430,32 @@ export class WebAudioPlayer implements AudioPlayer {
     switch (event.kind) {
       case "play": {
         const delay = instant ? 0 : (event.delay ?? 0);
+        const startVolume = event.startVolume !== undefined ? clamp01(event.startVolume) : undefined;
         if (delay > 0) {
           this.clearDelayTimer(event.channel);
           const timer = setTimeout(() => {
             this.delayTimers.delete(event.channel);
-            this.play(event.channel, event.storage, event.loop, clamp01(event.volume), instant ? 0 : (event.fadeIn ?? 0), instant);
+            this.play(
+              event.channel,
+              event.storage,
+              event.loop,
+              clamp01(event.volume),
+              instant ? 0 : (event.fadeIn ?? 0),
+              instant,
+              startVolume,
+            );
           }, delay);
           this.delayTimers.set(event.channel, timer);
         } else {
-          this.play(event.channel, event.storage, event.loop, clamp01(event.volume), instant ? 0 : (event.fadeIn ?? 0), instant);
+          this.play(
+            event.channel,
+            event.storage,
+            event.loop,
+            clamp01(event.volume),
+            instant ? 0 : (event.fadeIn ?? 0),
+            instant,
+            startVolume,
+          );
         }
         break;
       }
@@ -632,6 +649,7 @@ export class WebAudioPlayer implements AudioPlayer {
     volume: number,
     fadeIn: Ms,
     instant: boolean,
+    startVolume?: number,
   ): void {
     // Mode instant : les sons non bouclés (SE, voix) sont ignorés.
     if (instant && !loop && channel !== "bgm") return;
@@ -688,7 +706,7 @@ export class WebAudioPlayer implements AudioPlayer {
       audio,
       storage,
       loop,
-      level: fadeIn > 0 ? 0 : volume,
+      level: fadeIn > 0 ? (startVolume ?? 0) : volume,
       cancelRamp: null,
       blocked: false,
       suspended: this.suspended,

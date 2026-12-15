@@ -2668,12 +2668,19 @@ export class Runtime {
       case "seact": {
         const storage = instruction.storage;
         const loop = instruction.kind === "se" ? (instruction.loop ?? false) : instruction.loop;
-        const volume = (instruction.kind === "se" ? (instruction.volume ?? 100) : instruction.volume) / 100;
+        const initialVolume = (instruction.kind === "se" ? (instruction.volume ?? 100) : instruction.volume) / 100;
+        const targetVolume =
+          instruction.kind === "seact" && instruction.targetVolume !== undefined
+            ? instruction.targetVolume / 100
+            : undefined;
         const delay = instruction.delay;
         const fadeIn =
           instruction.kind === "se"
             ? (instruction.time !== undefined && instruction.time > 0 ? instruction.time : undefined)
             : instruction.fadeIn;
+        const volume = targetVolume ?? initialVolume;
+        const startVolume =
+          targetVolume !== undefined && fadeIn !== undefined && fadeIn > 0 ? initialVolume : undefined;
         // #358 : une voix Steam passe par `voice` (volume voix, pas de coupure d'ambiance).
         const channel: AudioChannel = isVoiceStorage(storage) ? "voice" : this.allocateSeChannel(storage, loop);
         this.recordSeChannel(channel, storage, loop, volume);
@@ -2683,6 +2690,7 @@ export class Runtime {
           storage,
           loop,
           volume,
+          ...(startVolume !== undefined ? { startVolume } : {}),
           ...(delay !== undefined ? { delay } : {}),
           ...(fadeIn !== undefined ? { fadeIn } : {}),
         });

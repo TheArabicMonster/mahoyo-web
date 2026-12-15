@@ -336,7 +336,7 @@ describe("parse", () => {
     expect(raw).toBeUndefined();
   });
 
-  it("parses @seact with delay, fadeIn, volume, and loop", () => {
+  it("parses @seact with empty vol falling back to vol2", () => {
     const source = `@seact textoff=0 keys=(300,play,se01025,0,,,0,,60,-70)`;
     const script = parse(lex(source));
     const page = script.pages[0];
@@ -346,12 +346,25 @@ describe("parse", () => {
       expect(seact.storage).toBe("se01025");
       expect(seact.delay).toBe(300);
       expect(seact.fadeIn).toBe(0);
-      expect(seact.volume).toBe(100); // valeur par défaut quand vide
+      expect(seact.volume).toBe(60); // repli sur vol2 (cells[8]) quand cells[4] est vide
+      expect(seact.targetVolume).toBeUndefined();
       expect(seact.loop).toBe(false);
     }
   });
 
-  it("parses @seact with fadeIn and volume", () => {
+  it("parses @seact defaulting to volume 100 when both vol and vol2 are empty", () => {
+    const source = `@seact keys=(100,play,se_synth,0,,,0,,,0)`;
+    const script = parse(lex(source));
+    const page = script.pages[0];
+    const seact = page.instructions.find((i) => i.kind === "seact");
+    expect(seact).toBeDefined();
+    if (seact && seact.kind === "seact") {
+      expect(seact.volume).toBe(100);
+      expect(seact.targetVolume).toBeUndefined();
+    }
+  });
+
+  it("parses @seact with fadeIn and equal vol/vol2", () => {
     const source = `@seact textoff=0 keys=(0,play,se01016,2000,100,,0,100,100,-30)`;
     const script = parse(lex(source));
     const page = script.pages[0];
@@ -362,11 +375,12 @@ describe("parse", () => {
       expect(seact.delay).toBe(0);
       expect(seact.fadeIn).toBe(2000);
       expect(seact.volume).toBe(100);
+      expect(seact.targetVolume).toBeUndefined();
       expect(seact.loop).toBe(false);
     }
   });
 
-  it("parses @seact with loop=1", () => {
+  it("parses @seact with loop=1 and distinct vol -> vol2 ramp", () => {
     const source = `@seact textoff=0 keys=(0,play,se01024,4000,60,,1,-60,10,-100)`;
     const script = parse(lex(source));
     const page = script.pages[0];
@@ -377,6 +391,7 @@ describe("parse", () => {
       expect(seact.delay).toBe(0);
       expect(seact.fadeIn).toBe(4000);
       expect(seact.volume).toBe(60);
+      expect(seact.targetVolume).toBe(10);
       expect(seact.loop).toBe(true);
     }
   });

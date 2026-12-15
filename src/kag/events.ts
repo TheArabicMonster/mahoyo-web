@@ -297,7 +297,17 @@ export type SeChannelState = {
 };
 
 export type AudioEvent =
-  | { kind: "play"; channel: AudioChannel; storage: AssetRef; loop: boolean; volume: number; fadeIn?: Ms; delay?: Ms }
+  | {
+      kind: "play";
+      channel: AudioChannel;
+      storage: AssetRef;
+      loop: boolean;
+      volume: number;
+      /** Volume initial en début de fondu (0..1) ; absent = fondu depuis 0 quand `fadeIn > 0`. */
+      startVolume?: number;
+      fadeIn?: Ms;
+      delay?: Ms;
+    }
   | { kind: "stop"; channel: AudioChannel | "allSe"; fadeOut?: Ms }
   | { kind: "fade"; channel: AudioChannel; volume: number; time: Ms }
   /** Met un canal en pause (fondu vers le silence, puis la lecture est suspendue en gardant sa position). */

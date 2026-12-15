@@ -149,14 +149,31 @@ describe("Runtime — pool de canaux SE (#358)", () => {
   });
 
   it("volume/fondu/délai restent par canal (@fadese, @seact)", () => {
-    const src = "@seloop storage=rain volume=60\n@fadese storage=rain time=500 volume=30\n@seact keys=(100,play,se02,200,50,,0)\n@pg\n";
+    const src =
+      "@seloop storage=rain volume=60\n" +
+      "@fadese storage=rain time=500 volume=30\n" +
+      "@seact keys=(100,play,se02,200,50,,0)\n" +
+      "@seact keys=(0,play,se03,4000,60,,1,-60,10,-100)\n" +
+      "@seact keys=(300,play,se04,0,,,0,,60,-70)\n" +
+      "@pg\n";
     const runtime = make(src);
     const actual = audioEvents(steps(runtime)).map((event) => event.event);
     expect(actual[0]).toMatchObject({ kind: "play", channel: "se:0", storage: "rain", volume: 0.6 });
     expect(actual[1]).toMatchObject({ kind: "fade", channel: "se:0", volume: 0.3, time: 500 });
     expect(actual[2]).toMatchObject({ kind: "play", channel: "se:1", storage: "se02", delay: 100, fadeIn: 200, volume: 0.5 });
+    expect(actual[3]).toMatchObject({
+      kind: "play",
+      channel: "se:2",
+      storage: "se03",
+      loop: true,
+      startVolume: 0.6,
+      volume: 0.1,
+      fadeIn: 4000,
+    });
+    expect(actual[4]).toMatchObject({ kind: "play", channel: "se:3", storage: "se04", delay: 300, fadeIn: 0, volume: 0.6 });
     const save = runtime.getSaveData();
     expect(save.state.seChannels?.find((entry) => entry.channel === "se:0")?.volume).toBe(0.3);
+    expect(save.state.seChannels?.find((entry) => entry.channel === "se:2")?.volume).toBe(0.1);
   });
 
   it("un canal libéré redevient le premier libre", () => {
