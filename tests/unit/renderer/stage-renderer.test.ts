@@ -2176,9 +2176,71 @@ describe("Sprites — dimensions réservées et clip partbgid (#315)", () => {
     // (大) : anchorY=298 → deltaY=+38, transformOrigin="50% 298px".
     expect(largeEl.style.top).toBe("604px");
     expect(largeEl.style.transformOrigin).toBe("50% 298px");
-    // (全) : inchangé (centre natif).
-    expect(fullEl.style.top).toBe("1172px");
-    expect(fullEl.style.transformOrigin).toBe("");
+    // (全) : anchorY=1620 → deltaY = 3177/2 - 1620 = -31.5, top = 1172 - 31.5 = 1140.5px.
+    expect(fullEl.style.top).toBe("1140.5px");
+    expect(fullEl.style.transformOrigin).toBe("50% 1620px");
+  });
+
+  it("ancre un sprite pleine hauteur (全) sur 1620 px en @fgact instantané et préserve @partbg", async () => {
+    renderer.dispose();
+    renderer = createDomStageRenderer({
+      resolver: createAssetResolver(),
+      imageDimensions: {
+        "hero01(全)": { width: 726, height: 3043 },
+        "hero02(全)": { width: 817, height: 3317 },
+      },
+    });
+    renderer.mount(root);
+    renderer.setSettings(DEFAULT_DISPLAY_SETTINGS);
+    await renderer.apply(
+      [
+        {
+          kind: "scene",
+          scene: {
+            bg: null,
+            effect: null,
+            sprites: [
+              { id: "short", storage: "hero01(全)", x: 400, y: 1000, z: 3000, opacity: 1, zoomx: 80, zoomy: 80 },
+              { id: "tall", storage: "hero02(全)", x: 700, y: 1300, z: 2900, opacity: 1 },
+              {
+                id: "pb1",
+                storage: "hero01(全)",
+                x: 512,
+                y: 288,
+                z: 2100,
+                opacity: 1,
+                crop: { width: 1024, height: 576, srcLeft: 36, srcTop: 782, srcZoomX: 80, srcZoomY: 80 },
+              },
+            ],
+          },
+          transition: { method: "none" },
+        },
+        {
+          kind: "animate",
+          target: "short",
+          def: {
+            storage: "hero01(全)",
+            id: "short",
+            keyframes: [
+              { time: 0, duration: 1000, easing: "linear", accel: 0, interp: "l", center: 400, vcenter: 1000, zoomx: 0.8, zoomy: 0.8 },
+              { time: 1000, duration: 0, easing: "linear", accel: 0, interp: "l", center: 420, vcenter: 1200, zoomx: 1, zoomy: 1 },
+            ],
+          },
+        },
+      ],
+      { instant: true, signal: new AbortController().signal },
+    );
+    const shortEl = root.querySelector<HTMLImageElement>('[data-sprite-id="short"]')!;
+    const tallEl = root.querySelector<HTMLImageElement>('[data-sprite-id="tall"]')!;
+    const pbEl = root.querySelector<HTMLElement>('[data-sprite-id="pb1"]')!;
+    // hero01(全) H=3043 → deltaY = 1521.5 - 1620 = -98.5 → vcenter final 1200 - 98.5 = 1101.5px.
+    expect(shortEl.style.top).toBe("1101.5px");
+    expect(shortEl.style.transformOrigin).toBe("50% 1620px");
+    // hero02(全) H=3317 → deltaY = 1658.5 - 1620 = +38.5 → top = 1338.5px (signe inversé).
+    expect(tallEl.style.top).toBe("1338.5px");
+    expect(tallEl.style.transformOrigin).toBe("50% 1620px");
+    // @partbg utilisant un sprite (全) : non décalé (wrapper reste centré en 288px).
+    expect(pbEl.style.top).toBe("288px");
   });
 
   it("transition depuis un fond zoomé en panoramique : fige fromImg sur sa position courante sans sauter à la fin", async () => {

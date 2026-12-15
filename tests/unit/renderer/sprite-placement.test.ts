@@ -4,7 +4,13 @@
  * @vitest-environment node
  */
 import { describe, it, expect } from "vitest";
-import { partbgClipRect, resolvePlacement, spriteAnchorSize, type PlacementParams } from "@/renderer/sprite-placement.js";
+import {
+  partbgClipRect,
+  resolvePlacement,
+  spriteAnchorSize,
+  spriteVerticalAnchorY,
+  type PlacementParams,
+} from "@/renderer/sprite-placement.js";
 
 const STAGE = { width: 1024, height: 576 };
 const IMG = { width: 800, height: 600 };
@@ -100,5 +106,23 @@ describe("resolvePlacement — clip partbgid (#315)", () => {
   it("retourne null si le clip est entièrement hors du stage", () => {
     const p = place({ center: 512, vcenter: 288, clipRect: { x: 2000, y: 0, width: 100, height: 100 } });
     expect(p.clip).toBeNull();
+  });
+});
+
+describe("spriteVerticalAnchorY — ancre verticale des plans personnages", () => {
+  it("retourne les ancres dédiées pour (近)/(大) de 672 px", () => {
+    expect(spriteVerticalAnchorY("hero01(近)", 672)).toBe(224);
+    expect(spriteVerticalAnchorY("hero01(大)", 672)).toBe(298);
+    expect(spriteVerticalAnchorY("hero01(中)", 672)).toBeNull();
+    expect(spriteVerticalAnchorY("hero01(近)", 900)).toBeNull();
+  });
+
+  it("retourne 1620 px pour les sprites pleine hauteur (全) ≥ 2000 px, et ignore les planches -mono", () => {
+    expect(spriteVerticalAnchorY("hero01(全)", 2844)).toBe(1620);
+    expect(spriteVerticalAnchorY("hero02(全)", 3043)).toBe(1620);
+    expect(spriteVerticalAnchorY("hero03(全)", 3317)).toBe(1620);
+    expect(spriteVerticalAnchorY("hero01(全)-mono", 308)).toBeNull();
+    expect(spriteVerticalAnchorY("hero01(中)", 840)).toBeNull();
+    expect(spriteVerticalAnchorY("hero01(遠)", 620)).toBeNull();
   });
 });

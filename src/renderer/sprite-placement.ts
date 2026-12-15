@@ -34,21 +34,30 @@ export function spriteAnchorSize(imageSize: ImageSize): { width: number; height:
 }
 
 /**
- * Ancre verticale (`anchorY`, en px depuis le haut de l'image) pour les plans rapprochés de
- * personnages recadrés à 672 px dans Mahoyo PC 2012 :
+ * Ancre verticale (`anchorY`, en px depuis le haut de l'image) pour les sprites de personnages
+ * dont le référentiel KAG3/Mahoyo diffère du demi-cadre natif (`height / 2`) :
  * - `(近)` (gros plan buste, 672 px) : ancre à `224 px` (= 672/3, décalage +112 px par rapport
- *   au centre 336 px, vérifié sur `1-2.ks:84/1321/1329/1364/1556/1557/1655/1684` à zoom 70/100/200 %) ;
- * - `(大)` (plan américain, 672 px) : ancre à `298 px` (décalage +38 px, vérifié sur
- *   `1-2.ks:173/1365/1526`).
- * Les plans pleine hauteur `(全)` (~3100 px), `(中)` (~840 px) et `(遠)` (~620 px) utilisent
- * leur centre natif (`height / 2`).
+ *   au centre 336 px, optimal sans jour en bas sur les 1 889 occurrences du corpus) ;
+ * - `(大)` (plan américain, 672 px) : ancre à `298 px` (décalage +38 px) ;
+ * - `(全)` (pleine hauteur, ≥ 2 000 px ; exclut les planches `-mono` < 500 px) : ancre fixe à
+ *   `1620 px` (demi-hauteur du canevas logique pleine taille ~3 240 px avant rognage transparent,
+ *   calibrée sur les scènes à zoom 50 %–100 %).
+ * Les autres plans (`(中)` ~840 px, `(遠)` ~620 px) utilisent leur centre natif (`height / 2`).
  */
-export function croppedBustAnchorY(storage: string, height: number): number | null {
-  if (height !== 672) return null;
-  if (storage.includes("(近)")) return 224;
-  if (storage.includes("(大)")) return 298;
+export function spriteVerticalAnchorY(storage: string, height: number): number | null {
+  if (height === 672) {
+    if (storage.includes("(近)")) return 224;
+    if (storage.includes("(大)")) return 298;
+    return null;
+  }
+  if (height >= 2000 && storage.includes("(全)")) {
+    return 1620;
+  }
   return null;
 }
+
+/** Alias conservé pour compatibilité interne. */
+export const croppedBustAnchorY = spriteVerticalAnchorY;
 export type Rect = { x: number; y: number; width: number; height: number };
 
 /** Paramètres de placement issus du script (ou d'une sauvegarde). */

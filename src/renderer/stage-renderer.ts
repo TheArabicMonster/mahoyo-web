@@ -36,7 +36,7 @@ function decodeStorageName(url: string): string {
   }
 }
 import { PARTBG_INNER_ORIGIN, partbgInnerTransform, partbgWrapperTransform, spriteTransform } from "./transform-helpers.js";
-import { croppedBustAnchorY, partbgClipRect, resolvePlacement, type ImageSize, type Rect } from "./sprite-placement.js";
+import { partbgClipRect, resolvePlacement, spriteVerticalAnchorY, type ImageSize, type Rect } from "./sprite-placement.js";
 import { storageKey } from "@/core/storage-key.js";
 import { DecodableImage, decodeImage, ensureDecoded, type InflightDecodes } from "./image-decode.js";
 import { DecodedImageCache, decodedCacheLimitBytes } from "./image-cache.js";
@@ -2409,12 +2409,13 @@ export class DomStageRenderer implements StageRenderer {
         const size = this.imageSizeOf(s.storage) ?? (img.complete && img.naturalWidth > 0 ? { width: img.naturalWidth, height: img.naturalHeight } : null);
         const parentPartbg = this.partbgParentFor(s);
         const clipRect = parentPartbg?.rect ?? null;
-        // Ancre verticale des plans rapprochés recadrés à 672 px (`(近)` → 224 px, `(大)` → 298 px) :
-        // compense le `translate(-50%, -50%)` et fixe `transformOrigin` sur `anchorY` afin que le
-        // point `y_img = anchorY` reste ancré sur `vcenter` quel que soit le zoom.
+        // Ancre verticale des sprites personnages recadrés (`(近)` → 224 px, `(大)` → 298 px,
+        // `(全)` ≥ 2000 px → 1620 px) : compense le `translate(-50%, -50%)` et fixe
+        // `transformOrigin` sur `anchorY` afin que le point `y_img = anchorY` reste ancré sur
+        // `vcenter` quel que soit le zoom.
         const bustAnchorY =
           s.afx === undefined && s.afy === undefined && size
-            ? croppedBustAnchorY(s.storage, size.height)
+            ? spriteVerticalAnchorY(s.storage, size.height)
             : null;
         const bustDeltaY = bustAnchorY !== null && size ? size.height / 2 - bustAnchorY : 0;
         // En KAG3/Mahoyo, un sprite rattaché à un @partbg (`partbgid=` / `partbg=`) est un calque
@@ -3369,8 +3370,13 @@ export class DomStageRenderer implements StageRenderer {
     let oy = parent?.rect.y ?? 0;
     const storage = sprite?.storage ?? def.storage;
     if (storage && sprite?.afx === undefined && sprite?.afy === undefined) {
-      const size = this.imageSizeOf(storage);
-      const bustAnchorY = size ? croppedBustAnchorY(storage, size.height) : null;
+      const el = this.spriteEls.get(target);
+      const size =
+        this.imageSizeOf(storage) ??
+        (el instanceof HTMLImageElement && el.complete && el.naturalWidth > 0
+          ? { width: el.naturalWidth, height: el.naturalHeight }
+          : null);
+      const bustAnchorY = size ? spriteVerticalAnchorY(storage, size.height) : null;
       if (bustAnchorY !== null && size) oy += size.height / 2 - bustAnchorY;
     }
     if (ox === 0 && oy === 0) return undefined;
