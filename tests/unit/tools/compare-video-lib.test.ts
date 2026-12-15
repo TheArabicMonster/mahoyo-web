@@ -11,11 +11,13 @@ import {
   formatTimestamp,
   frameRgbSimilarity,
   makeRunId,
+  mergeChunkFrameMetrics,
   parseCompareVideoArgs,
   parsePsnrStats,
   parseSsimStats,
   parseTimestamp,
   percentile,
+  planChunks,
   resolveEffectiveStarts,
   type VideoCompareReport,
 } from "../../../tools/compare-video-lib.js";
@@ -393,5 +395,99 @@ describe("compare-video-lib — génération rapport HTML et résumé CLI", () =
     expect(summary).toContain("Similarité");
     expect(summary).toContain("Top 5 des pires plages");
     expect(summary).toContain("/tmp/out/report.html");
+  });
+
+  it("planifie les tronçons parallèles et fusionne les métriques multi-workers", () => {
+    expect(planChunks(15, 4, { fps: 30, minChunkSec: 10 })).toEqual([
+      { index: 0, startOffsetSec: 0, durationSec: 15 },
+    ]);
+
+    const chunks = planChunks(60, 4, { fps: 30, minChunkSec: 10 });
+    expect(chunks).toHaveLength(4);
+    expect(chunks.map((c) => c.startOffsetSec)).toEqual([0, 15, 30, 45]);
+    expect(chunks.reduce((sum, c) => sum + c.durationSec, 0)).toBeCloseTo(60, 4);
+
+    const c0 = buildFrameMetrics(
+      [{ frame: 1, all: 0.95, db: 13 }, { frame: 2, all: 0.9, db: 10 }],
+      [{ frame: 1, mseAvg: 2, psnrAvg: 45 }, { frame: 2, mseAvg: 5, psnrAvg: 41 }],
+      { fps: 10, refStartSec: 10, webStartSec: 0 },
+    );
+    const c1 = buildFrameMetrics(
+      [{ frame: 1, all: 0.8, db: 7 }],
+      [{ frame: 1, mseAvg: 15, psnrAvg: 36 }],
+      { fps: 10, refStartSec: 10.2, webStartSec: 0.2 },
+    );
+    const merged = mergeChunkFrameMetrics([c0, c1], { fps: 10, refStartSec: 10, webStartSec: 0 });
+    expect(merged.map((f) => f.frame)).toEqual([1, 2, 3]);
+    expect(merged[2]?.timeSec).toBe(0.2);
+    expect(merged[2]?.refTimeSec).toBe(10.2);
+    expect(merged[2]?.similarityPct).toBe(80);
+  });
+
+  it("parse les options d'optimisation (--workers, --metrics-only, --pixel-format, --encoder, --max-clips)", () => {
+    const cli = parseCompareVideoArgs([
+      "--ref-video", "/tmp/ref.webm",
+      "--web-video", "/tmp/web.mp4",
+      "--workers", "6",
+      "--metrics-only",
+      "--max-clips", "3",
+      "--encoder", "videotoolbox",
+    ]);
+    expect(cli.workers).toBe(6);
+    expect(cli.metricsOnly).toBe(true);
+    expect(cli.maxClips).toBe(3);
+    expect(cli.pixelFormat).toBe("yuv");
+    expect(cli.encoder).toBe("videotoolbox");
+
+    const full = parseCompareVideoArgs(["--ref-video", "/tmp/ref.webm", "--web-video", "/tmp/web.mp4", "--no-clips"]);
+    expect(full.metricsOnly).toBe(false);
+    expect(full.pixelFormat).toBe("rgb");
+    expect(full.maxClips).toBe(0);
+    expect(full.encoder).toBe("auto");
+  });
+
+  it("génère un rapport HTML valide en mode --metrics-only (avec ou sans mini-clips)", () => {
+    const frames = buildFrameMetrics(
+      [{ frame: 1, all: 0.82, db: 7.4 }, { frame: 2, all: 0.96, db: 14 }],
+      [{ frame: 1, mseAvg: 20, psnrAvg: 35 }, { frame: 2, mseAvg: 2, psnrAvg: 45 }],
+      { fps: 30, refStartSec: 100, webStartSec: 0 },
+    );
+    const stats = computeComparisonStats(frames, 90, 30);
+    const clusters = detectDivergenceClusters(frames, 90, 30);
+    const baseReport: VideoCompareReport = {
+      version: 1,
+      generatedAt: "2026-12-15T09:00:00.000Z",
+      runId: "demo-metrics-only",
+      mode: "manual",
+      inputs: {
+        refVideo: "/tmp/ref.webm",
+        webVideo: "/tmp/web.mp4",
+        script: null,
+        fromPage: null,
+        toPage: null,
+        lang: null,
+        requestedRefStartSec: 100,
+        requestedRefEndSec: 101,
+        requestedWebStartSec: 0,
+        requestedWebEndSec: null,
+        effectiveRefStartSec: 100,
+        effectiveWebStartSec: 0,
+        compareDurationSec: 1,
+      },
+      alignment: { autoOffset: false, requestedOffsetSec: 0, appliedOffsetSec: 0, searchResult: null },
+      performance: { workers: 4, chunkCount: 4, metricsOnly: true, pixelFormat: "yuv", encoder: null },
+      stats,
+      clusters,
+      frames,
+    };
+
+    const htmlNoVideo = buildVideoCompareHtml(baseReport, null);
+    expect(htmlNoVideo).not.toContain("<video ");
+    expect(htmlNoVideo).toContain("--metrics-only");
+
+    clusters[0]!.clipFile = "clips/cluster-01.mp4";
+    const htmlWithClips = buildVideoCompareHtml(baseReport, null);
+    expect(htmlWithClips).toContain('src="clips/cluster-01.mp4"');
+    expect(htmlWithClips).toContain('data-clip-file="clips/cluster-01.mp4"');
   });
 });

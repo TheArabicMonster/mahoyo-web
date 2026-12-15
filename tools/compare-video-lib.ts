@@ -7,6 +7,16 @@ export type CompareVideoMode = "manual" | "playwright";
 
 export type CompareVideoLang = "fr" | "en" | "ja";
 
+export type CompareVideoPixelFormat = "yuv" | "rgb";
+
+export type CompareVideoEncoder = "auto" | "videotoolbox" | "libx264";
+
+export type ChunkPlan = {
+  index: number;
+  startOffsetSec: number;
+  durationSec: number;
+};
+
 export type CompareVideoCli = {
   mode: CompareVideoMode;
   refVideo: string;
@@ -22,6 +32,11 @@ export type CompareVideoCli = {
   offsetExplicit: boolean;
   autoOffset: boolean;
   offsetWindowSec: number;
+  workers: number | null;
+  metricsOnly: boolean;
+  maxClips: number;
+  pixelFormat: CompareVideoPixelFormat;
+  encoder: CompareVideoEncoder;
   script: string | null;
   fromPage: number;
   toPage: number | null;
@@ -105,6 +120,8 @@ export type DivergenceCluster = {
   worstTimeSec: number;
   worstRefTimeSec: number;
   worstWebTimeSec: number;
+  /** Clip MP4 3 panneaux relatif (ex. `clips/cluster-01.mp4`) en mode `--metrics-only`. */
+  clipFile?: string;
 };
 
 export type OffsetSearchResult = {
@@ -142,6 +159,13 @@ export type VideoCompareReport = {
     appliedOffsetSec: number;
     searchResult: OffsetSearchResult | null;
   };
+  performance?: {
+    workers: number;
+    chunkCount: number;
+    metricsOnly: boolean;
+    pixelFormat: CompareVideoPixelFormat;
+    encoder: string | null;
+  };
   stats: ComparisonStats;
   clusters: DivergenceCluster[];
   frames: FrameMetric[];
@@ -175,6 +199,11 @@ Options :
   --auto-offset            Active le recalage fin par corrélation RGB (défaut: oui en Playwright, non en manuel)
   --no-auto-offset         Désactive le recalage fin automatique
   --offset-window <sec>    Demi-fenêtre de recherche d'offset en secondes (défaut 3)
+  --workers <n>            Nombre de workers ffmpeg en parallèle (défaut 1 : évite le surcoût de re-seek GOP sur AV1/4K)
+  --metrics-only           Scan rapide sans comparison.mp4 complet (yuv420p + mini-clips des pires plages)
+  --max-clips <n>          Nombre max de mini-clips générés en --metrics-only (défaut 5 ; 0 = aucun)
+  --pixel-format <yuv|rgb> Espace colorimétrique SSIM/PSNR (défaut: yuv en --metrics-only, rgb sinon)
+  --encoder <mode>         Encodeur H.264 : auto (videotoolbox sur macOS puis libx264), videotoolbox, libx264
   --script <fichier.ks>    Script KAG à rejouer (active le mode Playwright)
   --from-page <n>          Page de départ à enregistrer (défaut 0)
   --to-page <n>            Page d'arrêt (incluse, optionnel)
@@ -299,6 +328,11 @@ export function parseCompareVideoArgs(
   let offsetExplicit = false;
   let autoOffsetFlag: boolean | null = null;
   let offsetWindowSec = 3;
+  let workers: number | null = null;
+  let metricsOnly = false;
+  let maxClips = 5;
+  let pixelFormatFlag: CompareVideoPixelFormat | null = null;
+  let encoder: CompareVideoEncoder = "auto";
   let script: string | null = null;
   let fromPage = 0;
   let toPage: number | null = null;
@@ -369,6 +403,38 @@ export function parseCompareVideoArgs(
       }
       offsetWindowSec = val;
       i++;
+    } else if (arg === "--workers") {
+      const val = Number.parseInt(needValue(arg, i), 10);
+      if (!Number.isInteger(val) || val < 1 || val > 16) {
+        throw new Error(`--workers invalide : ${argv[i + 1]} (plage 1..16)`);
+      }
+      workers = val;
+      i++;
+    } else if (arg === "--metrics-only") {
+      metricsOnly = true;
+    } else if (arg === "--max-clips") {
+      const val = Number.parseInt(needValue(arg, i), 10);
+      if (!Number.isInteger(val) || val < 0 || val > 50) {
+        throw new Error(`--max-clips invalide : ${argv[i + 1]} (plage 0..50)`);
+      }
+      maxClips = val;
+      i++;
+    } else if (arg === "--no-clips") {
+      maxClips = 0;
+    } else if (arg === "--pixel-format") {
+      const val = needValue(arg, i).trim().toLowerCase();
+      if (val !== "yuv" && val !== "rgb") {
+        throw new Error(`--pixel-format invalide : ${val} (attendu yuv ou rgb)`);
+      }
+      pixelFormatFlag = val;
+      i++;
+    } else if (arg === "--encoder") {
+      const val = needValue(arg, i).trim().toLowerCase();
+      if (val !== "auto" && val !== "videotoolbox" && val !== "libx264") {
+        throw new Error(`--encoder invalide : ${val} (attendu auto, videotoolbox ou libx264)`);
+      }
+      encoder = val;
+      i++;
     } else if (arg === "--script") {
       script = needValue(arg, i).trim();
       i++;
@@ -428,6 +494,11 @@ export function parseCompareVideoArgs(
       offsetExplicit,
       autoOffset: autoOffsetFlag ?? Boolean(script),
       offsetWindowSec,
+      workers,
+      metricsOnly,
+      maxClips,
+      pixelFormat: pixelFormatFlag ?? (metricsOnly ? "yuv" : "rgb"),
+      encoder,
       script,
       fromPage,
       toPage,
@@ -463,6 +534,7 @@ export function parseCompareVideoArgs(
   const mode: CompareVideoMode = script ? "playwright" : "manual";
   // En mode Playwright, --auto-offset est actif par défaut sauf si --no-auto-offset ou --offset explicite.
   const autoOffset = autoOffsetFlag !== null ? autoOffsetFlag : mode === "playwright" && !offsetExplicit;
+  const pixelFormat: CompareVideoPixelFormat = pixelFormatFlag ?? (metricsOnly ? "yuv" : "rgb");
 
   return {
     mode,
@@ -479,6 +551,11 @@ export function parseCompareVideoArgs(
     offsetExplicit,
     autoOffset,
     offsetWindowSec,
+    workers,
+    metricsOnly,
+    maxClips,
+    pixelFormat,
+    encoder,
     script,
     fromPage,
     toPage,
@@ -857,6 +934,72 @@ export function resolveEffectiveStarts(
 }
 
 /**
+ * Découpe une durée totale en tronçons alignés sur la grille `1/fps` pour le traitement
+ * ffmpeg multi-workers. Retourne un seul tronçon si `workers <= 1` ou si la durée est trop courte.
+ */
+export function planChunks(
+  totalDurationSec: number,
+  workers: number,
+  opts: { fps?: number; minChunkSec?: number } = {},
+): ChunkPlan[] {
+  if (!Number.isFinite(totalDurationSec) || totalDurationSec <= 0) return [];
+  const fps = opts.fps && opts.fps > 0 ? opts.fps : 30;
+  const minChunkSec = opts.minChunkSec && opts.minChunkSec > 0 ? opts.minChunkSec : 10;
+  const maxByDur = Math.max(1, Math.floor(totalDurationSec / minChunkSec));
+  const count = Math.max(1, Math.min(Math.floor(workers), maxByDur));
+  if (count <= 1) {
+    return [{ index: 0, startOffsetSec: 0, durationSec: roundTo(totalDurationSec, 4) }];
+  }
+
+  const totalFrames = Math.max(count, Math.round(totalDurationSec * fps));
+  const chunks: ChunkPlan[] = [];
+  let cursorFrame = 0;
+  for (let i = 0; i < count; i++) {
+    const remainingChunks = count - i;
+    const remainingFrames = totalFrames - cursorFrame;
+    const takeFrames = i === count - 1 ? remainingFrames : Math.max(1, Math.round(remainingFrames / remainingChunks));
+    const startOffsetSec = roundTo(cursorFrame / fps, 4);
+    const durationSec =
+      i === count - 1
+        ? roundTo(Math.max(0, totalDurationSec - startOffsetSec), 4)
+        : roundTo(takeFrames / fps, 4);
+    if (durationSec > 0) {
+      chunks.push({ index: i, startOffsetSec, durationSec });
+    }
+    cursorFrame += takeFrames;
+  }
+  return chunks;
+}
+
+/**
+ * Fusionne les métriques frame par frame issues de plusieurs tronçons parallèles en une série
+ * continue (numérotation `1..N`, timestamps recalculés sur la cadence `fps`).
+ */
+export function mergeChunkFrameMetrics(
+  chunkFrames: readonly (readonly FrameMetric[])[],
+  opts: { fps: number; refStartSec: number; webStartSec: number },
+): FrameMetric[] {
+  const merged: FrameMetric[] = [];
+  let frameNo = 1;
+  for (const list of chunkFrames) {
+    for (const f of list) {
+      const timeSec = roundTo((frameNo - 1) / opts.fps, 4);
+      merged.push({
+        frame: frameNo,
+        timeSec,
+        refTimeSec: roundTo(opts.refStartSec + timeSec, 4),
+        webTimeSec: roundTo(opts.webStartSec + timeSec, 4),
+        ssim: f.ssim,
+        similarityPct: f.similarityPct,
+        psnrDb: f.psnrDb,
+      });
+      frameNo++;
+    }
+  }
+  return merged;
+}
+
+/**
  * Construit un identifiant de dossier propre et horodaté pour `reports/video-compare/<run-id>`.
  */
 export function makeRunId(label: string, now: Date = new Date()): string {
@@ -879,15 +1022,15 @@ export function makeRunId(label: string, now: Date = new Date()): string {
  */
 export function formatCliSummary(
   report: VideoCompareReport,
-  paths: { outDir: string; htmlPath: string; jsonPath: string; videoPath: string },
+  paths: { outDir: string; htmlPath: string; jsonPath: string; videoPath: string | null; clipsCount?: number },
 ): string {
-  const { stats, alignment, inputs, clusters } = report;
+  const { stats, alignment, inputs, clusters, performance: perf } = report;
   const lines: string[] = [];
   lines.push("══════════════════════════════════════════════════════════════════════");
   lines.push(`  COMPARAISON VIDÉO MATHÉMATIQUE (SSIM + PSNR) — ${report.runId}`);
   lines.push("══════════════════════════════════════════════════════════════════════");
   lines.push(
-    `  Mode        : ${report.mode}${inputs.script ? ` (${inputs.script}, p.${inputs.fromPage ?? 0}${inputs.toPage !== null ? `..${inputs.toPage}` : ""}, lang=${inputs.lang ?? "fr"})` : ""}`,
+    `  Mode        : ${report.mode}${inputs.script ? ` (${inputs.script}, p.${inputs.fromPage ?? 0}${inputs.toPage !== null ? `..${inputs.toPage}` : ""}, lang=${inputs.lang ?? "fr"})` : ""}${perf?.metricsOnly ? " [metrics-only]" : ""}`,
   );
   lines.push(
     `  Plage Réf   : ${formatTimestamp(inputs.effectiveRefStartSec)} → ${formatTimestamp(inputs.effectiveRefStartSec + stats.durationSec)}`,
@@ -898,6 +1041,11 @@ export function formatCliSummary(
   lines.push(
     `  Offset      : ${formatSignedOffset(alignment.appliedOffsetSec)} (${alignment.autoOffset ? "auto-offset RGB" : "manuel"}) | ${stats.fps} fps | ${stats.frameCount} frames (${stats.durationSec.toFixed(2)}s)`,
   );
+  if (perf) {
+    lines.push(
+      `  Pipeline    : ${perf.workers} worker(s) (${perf.chunkCount} tronçon(s)) | ${perf.pixelFormat.toUpperCase()} | encodeur ${perf.encoder ?? "aucun"}`,
+    );
+  }
   lines.push("──────────────────────────────────────────────────────────────────────");
   lines.push(
     `  Similarité  : Moy ${stats.meanPct.toFixed(2)}% | Médiane ${stats.medianPct.toFixed(2)}% | P5 ${stats.p5Pct.toFixed(2)}% | Min ${stats.minPct.toFixed(2)}% | Max ${stats.maxPct.toFixed(2)}%`,
@@ -914,7 +1062,7 @@ export function formatCliSummary(
     lines.push("  Top 5 des pires plages de divergence :");
     for (const c of clusters.slice(0, 5)) {
       lines.push(
-        `   #${c.id}  vidéo ${formatTimestamp(c.startTimeSec)}→${formatTimestamp(c.endTimeSec)} (${c.frameCount}f, ${c.durationSec.toFixed(2)}s) | réf ${formatTimestamp(c.refStartTimeSec)} | min ${c.minPct.toFixed(2)}% (moy ${c.meanPct.toFixed(2)}%)`,
+        `   #${c.id}  vidéo ${formatTimestamp(c.startTimeSec)}→${formatTimestamp(c.endTimeSec)} (${c.frameCount}f, ${c.durationSec.toFixed(2)}s) | réf ${formatTimestamp(c.refStartTimeSec)} | min ${c.minPct.toFixed(2)}% (moy ${c.meanPct.toFixed(2)}%)${c.clipFile ? ` [${c.clipFile}]` : ""}`,
       );
     }
   } else {
@@ -924,7 +1072,13 @@ export function formatCliSummary(
   lines.push("──────────────────────────────────────────────────────────────────────");
   lines.push(`  Rapport HTML : ${paths.htmlPath}`);
   lines.push(`  Données JSON : ${paths.jsonPath}`);
-  lines.push(`  Vidéo 3x     : ${paths.videoPath}`);
+  if (paths.videoPath) {
+    lines.push(`  Vidéo 3x     : ${paths.videoPath}`);
+  } else if (paths.clipsCount && paths.clipsCount > 0) {
+    lines.push(`  Mini-clips   : ${paths.clipsCount} clip(s) dans ${paths.outDir}/clips/`);
+  } else {
+    lines.push("  Vidéo 3x     : désactivée (--metrics-only)");
+  }
   lines.push("══════════════════════════════════════════════════════════════════════");
   return lines.join("\n");
 }
@@ -949,8 +1103,12 @@ function serializeEmbeddedJson(data: unknown): string {
  * - Courbe interactive Canvas de la similarité (%) frame par frame, seuil rouge, curseur temps réel, clic/glisser ;
  * - Tableau des pires intervalles & frames cliquables.
  */
-export function buildVideoCompareHtml(report: VideoCompareReport, videoFileName = "comparison.mp4"): string {
+export function buildVideoCompareHtml(report: VideoCompareReport, videoFileName: string | null = "comparison.mp4"): string {
   const { stats, alignment, inputs, clusters } = report;
+  const firstClipCluster = clusters.find((c) => Boolean(c.clipFile)) ?? null;
+  const initialVideoSrc = videoFileName ?? firstClipCluster?.clipFile ?? null;
+  const hasVideo = initialVideoSrc !== null;
+  const isClipMode = videoFileName === null && firstClipCluster !== null;
   const scoreClass = (pct: number): string => {
     if (pct >= stats.thresholdPct) return "ok";
     if (pct >= stats.thresholdPct - 10) return "warn";
@@ -962,6 +1120,8 @@ export function buildVideoCompareHtml(report: VideoCompareReport, videoFileName 
     thresholdPct: stats.thresholdPct,
     durationSec: stats.durationSec,
     frameCount: stats.frameCount,
+    hasFullVideo: videoFileName !== null,
+    initialClipStartSec: isClipMode ? Math.max(0, firstClipCluster.startTimeSec - 0.5) : 0,
     clusters,
     frames: report.frames.map((f) => [
       f.frame,
@@ -978,7 +1138,7 @@ export function buildVideoCompareHtml(report: VideoCompareReport, videoFileName 
       ? `<tr><td colspan="7" class="empty">Aucune frame sous le seuil de ${stats.thresholdPct}%.</td></tr>`
       : clusters
           .map(
-            (c) => `<tr class="cluster-row" data-start-frame="${c.startFrame}" data-end-frame="${c.endFrame}" data-jump-sec="${c.startTimeSec}">
+            (c) => `<tr class="cluster-row" data-start-frame="${c.startFrame}" data-end-frame="${c.endFrame}" data-jump-sec="${c.startTimeSec}"${c.clipFile ? ` data-clip-file="${escapeHtml(c.clipFile)}"` : ""}>
   <td>#${c.id}</td>
   <td class="mono">${escapeHtml(formatTimestamp(c.startTimeSec))} → ${escapeHtml(formatTimestamp(c.endTimeSec))}</td>
   <td class="mono">${escapeHtml(formatTimestamp(c.refStartTimeSec))} → ${escapeHtml(formatTimestamp(c.refEndTimeSec))}</td>
@@ -986,8 +1146,8 @@ export function buildVideoCompareHtml(report: VideoCompareReport, videoFileName 
   <td><span class="pill ${scoreClass(c.minPct)}">${c.minPct.toFixed(2)}%</span></td>
   <td class="mono">${c.meanPct.toFixed(2)}%</td>
   <td>
-    <button type="button" class="mini-btn" data-seek-frame="${c.startFrame}">Début</button>
-    <button type="button" class="mini-btn danger" data-seek-frame="${c.worstFrame}">Pire (#${c.worstFrame} · ${escapeHtml(formatTimestamp(c.worstTimeSec))})</button>
+    <button type="button" class="mini-btn" data-seek-frame="${c.startFrame}"${c.clipFile ? ` data-clip-file="${escapeHtml(c.clipFile)}"` : ""}>${c.clipFile ? "▶ Clip" : "Début"}</button>
+    <button type="button" class="mini-btn danger" data-seek-frame="${c.worstFrame}"${c.clipFile ? ` data-clip-file="${escapeHtml(c.clipFile)}"` : ""}>Pire (#${c.worstFrame} · ${escapeHtml(formatTimestamp(c.worstTimeSec))})</button>
   </td>
 </tr>`,
           )
@@ -1179,28 +1339,28 @@ export function buildVideoCompareHtml(report: VideoCompareReport, videoFileName 
     </section>
 
     <section class="panel">
-      <div class="panel-headers">
+      ${hasVideo ? `<div class="panel-headers">
         <span>Original (Référence)</span>
-        <span>Différence (×3)</span>
+        <span>Différence (×3)${isClipMode ? ' <strong id="clip-label">(Mini-clip #1)</strong>' : ""}</span>
         <span>Web (mahoyo-web)</span>
       </div>
       <div class="video-shell">
-        <video id="cmp-video" src="${escapeHtml(videoFileName)}" preload="auto" playsinline></video>
-      </div>
+        <video id="cmp-video" src="${escapeHtml(initialVideoSrc!)}" preload="auto" playsinline></video>
+      </div>` : `<div class="hint">Mode <code>--metrics-only</code> sans vidéo : cliquez sur la courbe ou les tableaux pour inspecter chaque frame.</div>`}
       <div class="controls">
         <div class="btn-group">
-          <button type="button" id="btn-play">▶ Lecture</button>
+          ${hasVideo ? `<button type="button" id="btn-play">▶ Lecture</button>` : ""}
           <button type="button" id="btn-back-1s">−1s</button>
           <button type="button" id="btn-back-1f">−1 frame</button>
           <button type="button" id="btn-fwd-1f">+1 frame</button>
           <button type="button" id="btn-fwd-1s">+1s</button>
         </div>
-        <div class="btn-group" id="speed-group">
+        ${hasVideo ? `<div class="btn-group" id="speed-group">
           <span class="hint">Vitesse :</span>
           <button type="button" data-speed="0.25">0.25x</button>
           <button type="button" data-speed="0.5">0.5x</button>
           <button type="button" data-speed="1" class="active">1x</button>
-        </div>
+        </div>` : ""}
         <div class="hud" id="frame-hud">
           <span>Frame <strong id="hud-frame">1 / ${stats.frameCount}</strong></span>
           <span>Vidéo <strong class="mono" id="hud-time">00:00.000</strong></span>
@@ -1283,6 +1443,9 @@ export function buildVideoCompareHtml(report: VideoCompareReport, videoFileName 
       const frames = Array.isArray(data.frames) ? data.frames : [];
       const clusters = Array.isArray(data.clusters) ? data.clusters : [];
       const video = document.getElementById("cmp-video");
+      const clipLabel = document.getElementById("clip-label");
+      const hasFullVideo = Boolean(data.hasFullVideo);
+      let activeClipStartSec = Number(data.initialClipStartSec) || 0;
       const canvas = document.getElementById("ssim-chart");
       const ctx = canvas.getContext("2d");
       const tooltip = document.getElementById("chart-tooltip");
@@ -1333,12 +1496,28 @@ export function buildVideoCompareHtml(report: VideoCompareReport, videoFileName 
       function seekToFrameIndex(idx, pause) {
         if (!frames.length) return;
         const clamped = Math.max(0, Math.min(frames.length - 1, idx));
-        if (pause && !video.paused) video.pause();
-        const targetTime = Math.max(0, (clamped + 0.15) / fps);
-        video.currentTime = Math.min(Number.isFinite(video.duration) ? video.duration : targetTime, targetTime);
+        if (video) {
+          if (pause && !video.paused) video.pause();
+          const absTime = (clamped + 0.15) / fps;
+          const targetTime = Math.max(0, hasFullVideo ? absTime : absTime - activeClipStartSec);
+          video.currentTime = Math.min(Number.isFinite(video.duration) ? video.duration : targetTime, targetTime);
+        }
         currentIdx = clamped;
         updateHud(clamped);
         drawChart();
+      }
+
+      function loadClusterClip(clipFile, startSec, labelText, seekIdx) {
+        if (!video || !clipFile) return;
+        activeClipStartSec = Math.max(0, startSec - 0.5);
+        if (clipLabel) clipLabel.textContent = "(" + labelText + ")";
+        if (video.getAttribute("src") !== clipFile) {
+          video.setAttribute("src", clipFile);
+          video.addEventListener("loadedmetadata", () => seekToFrameIndex(seekIdx, true), { once: true });
+          video.load();
+        } else {
+          seekToFrameIndex(seekIdx, true);
+        }
       }
 
       function updateHud(idx) {
@@ -1543,7 +1722,8 @@ export function buildVideoCompareHtml(report: VideoCompareReport, videoFileName 
       });
 
       function syncFromVideo() {
-        const idx = idxFromTime(video.currentTime);
+        if (!video) return;
+        const idx = idxFromTime((video.currentTime || 0) + (hasFullVideo ? 0 : activeClipStartSec));
         if (idx !== currentIdx) {
           currentIdx = idx;
           updateHud(idx);
@@ -1553,34 +1733,37 @@ export function buildVideoCompareHtml(report: VideoCompareReport, videoFileName 
 
       let rafId = 0;
       function tick() {
+        if (!video) return;
         syncFromVideo();
         if (!video.paused && !video.ended) {
           rafId = requestAnimationFrame(tick);
         }
       }
 
-      video.addEventListener("play", () => {
-        btnPlay.textContent = "⏸ Pause";
-        cancelAnimationFrame(rafId);
-        rafId = requestAnimationFrame(tick);
-      });
-      video.addEventListener("pause", () => {
-        btnPlay.textContent = "▶ Lecture";
-        cancelAnimationFrame(rafId);
-        syncFromVideo();
-      });
-      video.addEventListener("ended", () => {
-        btnPlay.textContent = "▶ Lecture";
-        cancelAnimationFrame(rafId);
-        syncFromVideo();
-      });
-      video.addEventListener("timeupdate", syncFromVideo);
-      video.addEventListener("seeked", syncFromVideo);
+      if (video && btnPlay) {
+        video.addEventListener("play", () => {
+          btnPlay.textContent = "⏸ Pause";
+          cancelAnimationFrame(rafId);
+          rafId = requestAnimationFrame(tick);
+        });
+        video.addEventListener("pause", () => {
+          btnPlay.textContent = "▶ Lecture";
+          cancelAnimationFrame(rafId);
+          syncFromVideo();
+        });
+        video.addEventListener("ended", () => {
+          btnPlay.textContent = "▶ Lecture";
+          cancelAnimationFrame(rafId);
+          syncFromVideo();
+        });
+        video.addEventListener("timeupdate", syncFromVideo);
+        video.addEventListener("seeked", syncFromVideo);
 
-      btnPlay.addEventListener("click", () => {
-        if (video.paused) void video.play();
-        else video.pause();
-      });
+        btnPlay.addEventListener("click", () => {
+          if (video.paused) void video.play();
+          else video.pause();
+        });
+      }
       document.getElementById("btn-back-1f").addEventListener("click", () => seekToFrameIndex(currentIdx - 1, true));
       document.getElementById("btn-fwd-1f").addEventListener("click", () => seekToFrameIndex(currentIdx + 1, true));
       document.getElementById("btn-back-1s").addEventListener("click", () => seekToFrameIndex(currentIdx - Math.round(fps), true));
@@ -1589,7 +1772,7 @@ export function buildVideoCompareHtml(report: VideoCompareReport, videoFileName 
       document.querySelectorAll("#speed-group button[data-speed]").forEach((btn) => {
         btn.addEventListener("click", () => {
           const speed = Number(btn.dataset.speed) || 1;
-          video.playbackRate = speed;
+          if (video) video.playbackRate = speed;
           document.querySelectorAll("#speed-group button[data-speed]").forEach((b) => b.classList.toggle("active", b === btn));
         });
       });
@@ -1604,17 +1787,21 @@ export function buildVideoCompareHtml(report: VideoCompareReport, videoFileName 
       document.getElementById("clusters-body").addEventListener("click", (e) => {
         const target = e.target;
         if (target instanceof HTMLElement) {
-          const seekBtn = target.closest("[data-seek-frame]");
-          if (seekBtn instanceof HTMLElement) {
-            seekToFrameIndex(Number(seekBtn.dataset.seekFrame) - 1, true);
-            video.scrollIntoView({ behavior: "smooth", block: "center" });
-            return;
-          }
           const row = target.closest("tr.cluster-row");
-          if (row instanceof HTMLElement) {
-            seekToFrameIndex(Number(row.dataset.startFrame) - 1, true);
-            video.scrollIntoView({ behavior: "smooth", block: "center" });
+          const seekBtn = target.closest("[data-seek-frame]");
+          const frameNum = seekBtn instanceof HTMLElement
+            ? Number(seekBtn.dataset.seekFrame)
+            : row instanceof HTMLElement
+              ? Number(row.dataset.startFrame)
+              : NaN;
+          if (!Number.isFinite(frameNum)) return;
+          const clipFile = (seekBtn instanceof HTMLElement && seekBtn.dataset.clipFile) || (row instanceof HTMLElement && row.dataset.clipFile) || "";
+          if (!hasFullVideo && clipFile && row instanceof HTMLElement) {
+            loadClusterClip(clipFile, Number(row.dataset.jumpSec) || 0, "Mini-clip " + (row.cells[0]?.textContent || ""), frameNum - 1);
+          } else {
+            seekToFrameIndex(frameNum - 1, true);
           }
+          if (video) video.scrollIntoView({ behavior: "smooth", block: "center" });
         }
       });
 
@@ -1624,14 +1811,14 @@ export function buildVideoCompareHtml(report: VideoCompareReport, videoFileName 
           const row = target.closest("tr.frame-row");
           if (row instanceof HTMLElement) {
             seekToFrameIndex(Number(row.dataset.jumpFrame) - 1, true);
-            video.scrollIntoView({ behavior: "smooth", block: "center" });
+            if (video) video.scrollIntoView({ behavior: "smooth", block: "center" });
           }
         }
       });
 
       window.addEventListener("keydown", (e) => {
         if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-        if (e.code === "Space") {
+        if (e.code === "Space" && video) {
           e.preventDefault();
           if (video.paused) void video.play();
           else video.pause();

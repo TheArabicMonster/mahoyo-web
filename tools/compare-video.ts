@@ -13,6 +13,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createReadStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer, type Server } from "node:http";
+import { cpus } from "node:os";
 import { basename, extname, join, normalize, resolve } from "node:path";
 import { chromium } from "playwright";
 import {
@@ -27,11 +28,17 @@ import {
   formatSignedOffset,
   formatTimestamp,
   makeRunId,
+  mergeChunkFrameMetrics,
   parseCompareVideoArgs,
   parsePsnrStats,
   parseSsimStats,
+  planChunks,
   resolveEffectiveStarts,
   type CompareVideoCli,
+  type CompareVideoEncoder,
+  type CompareVideoPixelFormat,
+  type DivergenceCluster,
+  type FrameMetric,
   type OffsetSearchResult,
   type VideoCompareReport,
 } from "./compare-video-lib.js";
@@ -467,46 +474,228 @@ async function capturePlaywrightVideo(
   };
 }
 
+type ResolvedEncoder = "h264_videotoolbox" | "libx264";
+
+let cachedVideoToolboxAvailable: boolean | null = null;
+
+function isVideoToolboxAvailable(): boolean {
+  if (cachedVideoToolboxAvailable !== null) return cachedVideoToolboxAvailable;
+  if (process.platform !== "darwin") {
+    cachedVideoToolboxAvailable = false;
+    return false;
+  }
+  const res = spawnSync("ffmpeg", ["-hide_banner", "-encoders"], { encoding: "utf8" });
+  cachedVideoToolboxAvailable = res.status === 0 && res.stdout.includes("h264_videotoolbox");
+  return cachedVideoToolboxAvailable;
+}
+
+function resolveVideoEncoder(requested: CompareVideoEncoder): ResolvedEncoder {
+  if (requested === "libx264") return "libx264";
+  if (requested === "videotoolbox") return "h264_videotoolbox";
+  return isVideoToolboxAvailable() ? "h264_videotoolbox" : "libx264";
+}
+
+function encoderArgs(encoder: ResolvedEncoder): string[] {
+  if (encoder === "h264_videotoolbox") {
+    return ["-c:v", "h264_videotoolbox", "-q:v", "65", "-pix_fmt", "yuv420p", "-movflags", "+faststart"];
+  }
+  return ["-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p", "-movflags", "+faststart"];
+}
+
+function runFfmpegAsync(args: readonly string[]): Promise<{ code: number; stderr: string }> {
+  return new Promise((resolveProc, rejectProc) => {
+    const proc = spawn("ffmpeg", args, { stdio: ["ignore", "ignore", "pipe"] });
+    let stderr = "";
+    proc.stderr.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString();
+    });
+    proc.on("error", rejectProc);
+    proc.on("close", (code) => resolveProc({ code: code ?? 1, stderr }));
+  });
+}
+
+async function runPool<T, R>(items: readonly T[], concurrency: number, task: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIdx = 0;
+  const workerCount = Math.max(1, Math.min(concurrency, items.length));
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIdx < items.length) {
+        const idx = nextIdx++;
+        results[idx] = await task(items[idx]!);
+      }
+    }),
+  );
+  return results;
+}
+
 /**
- * Exécute ffmpeg en une seule passe : calcule SSIM + PSNR sur 1024×576 (rgb24) et génère
- * `comparison.mp4` 3 panneaux côte à côte (Original | Diff ×3 | Web) en H.264.
+ * Exécute une passe ffmpeg sur un tronçon :
+ * - si `comparisonMp4Path` est null (`--metrics-only`) : calcul pur SSIM + PSNR sans encodage MP4 ;
+ * - sinon : SSIM + PSNR + vidéo 3 panneaux côte à côte (Original | Diff ×3 | Web) en H.264.
+ * Retombe automatiquement sur `libx264` si `h264_videotoolbox` échoue.
  */
-function runFfmpegComparison(opts: {
+async function runFfmpegChunk(opts: {
   refVideo: string;
   webVideo: string;
   refStartSec: number;
   webStartSec: number;
   durationSec: number;
   fps: number;
+  pixelFormat: CompareVideoPixelFormat;
+  encoder: ResolvedEncoder;
+  decoderThreads: number | null;
   ssimLogPath: string;
   psnrLogPath: string;
-  comparisonMp4Path: string;
-}): void {
-  const { refVideo, webVideo, refStartSec, webStartSec, durationSec, fps, ssimLogPath, psnrLogPath, comparisonMp4Path } =
-    opts;
+  comparisonMp4Path: string | null;
+}): Promise<ResolvedEncoder | null> {
+  const {
+    refVideo,
+    webVideo,
+    refStartSec,
+    webStartSec,
+    durationSec,
+    fps,
+    pixelFormat,
+    encoder,
+    decoderThreads,
+    ssimLogPath,
+    psnrLogPath,
+    comparisonMp4Path,
+  } = opts;
+
+  const scaleFlags = pixelFormat === "yuv" ? "bilinear" : "bicubic";
+  const fmtFilter = pixelFormat === "rgb" ? ",format=rgb24" : "";
+
+  const baseInputArgs: string[] = ["-y", "-v", "error"];
+  if (decoderThreads !== null) baseInputArgs.push("-threads", String(decoderThreads));
+  if (refStartSec > 0) baseInputArgs.push("-ss", refStartSec.toFixed(4));
+  if (durationSec > 0) baseInputArgs.push("-t", durationSec.toFixed(4));
+  baseInputArgs.push("-i", refVideo);
+
+  if (decoderThreads !== null) baseInputArgs.push("-threads", String(decoderThreads));
+  if (webStartSec > 0) baseInputArgs.push("-ss", webStartSec.toFixed(4));
+  if (durationSec > 0) baseInputArgs.push("-t", durationSec.toFixed(4));
+  baseInputArgs.push("-i", webVideo);
+
+  if (!comparisonMp4Path) {
+    const filterComplex = [
+      `[0:v]fps=${fps},scale=1024:576:flags=${scaleFlags},setsar=1${fmtFilter},setpts=PTS-STARTPTS,split=2[r_s][r_p]`,
+      `[1:v]fps=${fps},scale=1024:576:flags=${scaleFlags},setsar=1${fmtFilter},setpts=PTS-STARTPTS,split=2[w_s][w_p]`,
+      `[r_s][w_s]ssim=shortest=1:stats_file='${escapeFfmpegFilterPath(ssimLogPath)}'[sout]`,
+      `[r_p][w_p]psnr=shortest=1:stats_file='${escapeFfmpegFilterPath(psnrLogPath)}'[pout];[pout]nullsink`,
+    ].join(";");
+    const res = await runFfmpegAsync([...baseInputArgs, "-filter_complex", filterComplex, "-map", "[sout]", "-f", "null", "-"]);
+    if (res.code !== 0) {
+      throw new Error(`ffmpeg métriques échouée (code ${res.code}) : ${res.stderr.trim()}`);
+    }
+    if (!existsSync(ssimLogPath) || !existsSync(psnrLogPath)) {
+      throw new Error("ffmpeg n'a pas généré les fichiers de métriques attendus (ssim.log, psnr.log)");
+    }
+    return null;
+  }
 
   const filterComplex = [
-    `[0:v]fps=${fps},scale=1024:576:flags=bicubic,setsar=1,format=rgb24,setpts=PTS-STARTPTS,split=4[r_s][r_p][r_d][r_o]`,
-    `[1:v]fps=${fps},scale=1024:576:flags=bicubic,setsar=1,format=rgb24,setpts=PTS-STARTPTS,split=4[w_s][w_p][w_d][w_o]`,
+    `[0:v]fps=${fps},scale=1024:576:flags=${scaleFlags},setsar=1${fmtFilter},setpts=PTS-STARTPTS,split=4[r_s][r_p][r_d][r_o]`,
+    `[1:v]fps=${fps},scale=1024:576:flags=${scaleFlags},setsar=1${fmtFilter},setpts=PTS-STARTPTS,split=4[w_s][w_p][w_d][w_o]`,
     `[r_s][w_s]ssim=shortest=1:stats_file='${escapeFfmpegFilterPath(ssimLogPath)}'[sout];[sout]nullsink`,
     `[r_p][w_p]psnr=shortest=1:stats_file='${escapeFfmpegFilterPath(psnrLogPath)}'[pout];[pout]nullsink`,
-    `[r_d][w_d]blend=all_mode=difference:shortest=1,lutrgb=r='clip(val*3,0,255)':g='clip(val*3,0,255)':b='clip(val*3,0,255)'[diff]`,
-    `[r_o]scale=640:360:flags=bilinear[rp]`,
+    `[r_d][w_d]blend=all_mode=difference:shortest=1,format=rgb24,lutrgb=r='clip(val*3,0,255)':g='clip(val*3,0,255)':b='clip(val*3,0,255)'[diff]`,
+    `[r_o]scale=640:360:flags=bilinear,format=rgb24[rp]`,
     `[diff]scale=640:360:flags=bilinear[dp]`,
-    `[w_o]scale=640:360:flags=bilinear[wp]`,
+    `[w_o]scale=640:360:flags=bilinear,format=rgb24[wp]`,
     `[rp][dp][wp]hstack=inputs=3:shortest=1,format=yuv420p[out]`,
   ].join(";");
 
-  const args: string[] = ["-y", "-v", "error"];
-  if (refStartSec > 0) args.push("-ss", refStartSec.toFixed(4));
-  if (durationSec > 0) args.push("-t", durationSec.toFixed(4));
-  args.push("-i", refVideo);
+  const tryEncode = async (enc: ResolvedEncoder): Promise<{ code: number; stderr: string }> =>
+    runFfmpegAsync([
+      ...baseInputArgs,
+      "-filter_complex",
+      filterComplex,
+      "-map",
+      "[out]",
+      "-an",
+      "-r",
+      String(fps),
+      ...encoderArgs(enc),
+      comparisonMp4Path,
+    ]);
 
-  if (webStartSec > 0) args.push("-ss", webStartSec.toFixed(4));
-  if (durationSec > 0) args.push("-t", durationSec.toFixed(4));
-  args.push("-i", webVideo);
+  let usedEncoder: ResolvedEncoder = encoder;
+  let res = await tryEncode(usedEncoder);
+  if (res.code !== 0 && usedEncoder === "h264_videotoolbox") {
+    usedEncoder = "libx264";
+    res = await tryEncode(usedEncoder);
+  }
+  if (res.code !== 0) {
+    throw new Error(`ffmpeg comparaison échouée (code ${res.code}) : ${res.stderr.trim()}`);
+  }
+  if (!existsSync(ssimLogPath) || !existsSync(psnrLogPath) || !existsSync(comparisonMp4Path)) {
+    throw new Error("ffmpeg n'a pas généré tous les fichiers attendus (ssim.log, psnr.log, comparison.mp4)");
+  }
+  return usedEncoder;
+}
 
-  args.push(
+/** Concatène sans ré-encodage (`-c copy`) les tronçons MP4 générés en parallèle. */
+async function concatMp4Chunks(chunkPaths: readonly string[], outputPath: string, listPath: string): Promise<void> {
+  const manifest = chunkPaths.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join("\n") + "\n";
+  writeFileSync(listPath, manifest, "utf8");
+  const res = await runFfmpegAsync([
+    "-y",
+    "-v",
+    "error",
+    "-f",
+    "concat",
+    "-safe",
+    "0",
+    "-i",
+    listPath,
+    "-c",
+    "copy",
+    "-movflags",
+    "+faststart",
+    outputPath,
+  ]);
+  rmSync(listPath, { force: true });
+  if (res.code !== 0) {
+    throw new Error(`ffmpeg concat échouée (code ${res.code}) : ${res.stderr.trim()}`);
+  }
+}
+
+/** Génère un mini-clip 3 panneaux pour une plage de divergence en mode `--metrics-only`. */
+async function renderClusterMiniClip(opts: {
+  refVideo: string;
+  webVideo: string;
+  refStartSec: number;
+  webStartSec: number;
+  durationSec: number;
+  fps: number;
+  encoder: ResolvedEncoder;
+  outputPath: string;
+}): Promise<ResolvedEncoder> {
+  const { refVideo, webVideo, refStartSec, webStartSec, durationSec, fps, encoder, outputPath } = opts;
+  const filterComplex = [
+    `[0:v]fps=${fps},scale=640:360:flags=bilinear,setsar=1,format=rgb24,setpts=PTS-STARTPTS,split=2[r_d][rp]`,
+    `[1:v]fps=${fps},scale=640:360:flags=bilinear,setsar=1,format=rgb24,setpts=PTS-STARTPTS,split=2[w_d][wp]`,
+    `[r_d][w_d]blend=all_mode=difference:shortest=1,lutrgb=r='clip(val*3,0,255)':g='clip(val*3,0,255)':b='clip(val*3,0,255)'[dp]`,
+    `[rp][dp][wp]hstack=inputs=3:shortest=1,format=yuv420p[out]`,
+  ].join(";");
+  const baseArgs: string[] = [
+    "-y",
+    "-v",
+    "error",
+    "-ss",
+    Math.max(0, refStartSec).toFixed(4),
+    "-t",
+    durationSec.toFixed(4),
+    "-i",
+    refVideo,
+    "-ss",
+    Math.max(0, webStartSec).toFixed(4),
+    "-t",
+    durationSec.toFixed(4),
+    "-i",
+    webVideo,
     "-filter_complex",
     filterComplex,
     "-map",
@@ -514,26 +703,17 @@ function runFfmpegComparison(opts: {
     "-an",
     "-r",
     String(fps),
-    "-c:v",
-    "libx264",
-    "-preset",
-    "veryfast",
-    "-crf",
-    "22",
-    "-pix_fmt",
-    "yuv420p",
-    "-movflags",
-    "+faststart",
-    comparisonMp4Path,
-  );
-
-  const res = spawnSync("ffmpeg", args, { encoding: "utf8" });
-  if (res.status !== 0) {
-    throw new Error(`ffmpeg comparaison échouée (code ${res.status}) : ${res.stderr.trim()}`);
+  ];
+  let used: ResolvedEncoder = encoder;
+  let res = await runFfmpegAsync([...baseArgs, ...encoderArgs(used), outputPath]);
+  if (res.code !== 0 && used === "h264_videotoolbox") {
+    used = "libx264";
+    res = await runFfmpegAsync([...baseArgs, ...encoderArgs(used), outputPath]);
   }
-  if (!existsSync(ssimLogPath) || !existsSync(psnrLogPath) || !existsSync(comparisonMp4Path)) {
-    throw new Error("ffmpeg n'a pas généré tous les fichiers attendus (ssim.log, psnr.log, comparison.mp4)");
+  if (res.code !== 0) {
+    throw new Error(`ffmpeg mini-clip échoué (code ${res.code}) : ${res.stderr.trim()}`);
   }
+  return used;
 }
 
 async function main(): Promise<void> {
@@ -640,44 +820,119 @@ async function main(): Promise<void> {
     throw new Error(`Durée effective trop courte après décalage (${compareDurationSec.toFixed(3)}s)`);
   }
 
-  const ssimLogPath = join(outDir, ".ssim-stats.log");
-  const psnrLogPath = join(outDir, ".psnr-stats.log");
-  const comparisonMp4Path = join(outDir, "comparison.mp4");
+  const comparisonMp4Path = cli.metricsOnly ? null : join(outDir, "comparison.mp4");
   const summaryJsonPath = join(outDir, "summary.json");
   const reportHtmlPath = join(outDir, "report.html");
 
+  // Par défaut 1 worker : les décodeurs modernes (ex. dav1d AV1 4K60) saturent déjà tous les cœurs
+  // CPU et un découpage multi-processus paie un re-seek GOP par tronçon. `--workers N` reste disponible
+  // avec plafonnement automatique des threads par worker.
+  const workerCount = cli.workers ?? 1;
+  const chunks = planChunks(compareDurationSec, workerCount, { fps: cli.fps, minChunkSec: 10 });
+  const activeWorkers = Math.min(workerCount, chunks.length);
+  const decoderThreads = activeWorkers > 1 ? Math.max(1, Math.floor(cpus().length / activeWorkers)) : null;
+  const preferredEncoder = resolveVideoEncoder(cli.encoder);
+
   console.log(
-    `[compare-video] Analyse ffmpeg SSIM + PSNR + vidéo 3 panneaux (${cli.fps} fps, ${compareDurationSec.toFixed(2)}s, réf ${formatTimestamp(effective.refStartSec)}, web ${formatTimestamp(effective.webStartSec)})…`,
+    `[compare-video] Analyse ffmpeg ${cli.metricsOnly ? "métriques seules" : "SSIM + PSNR + vidéo 3 panneaux"} (${cli.fps} fps, ${compareDurationSec.toFixed(2)}s, ${chunks.length} tronçon(s) × ${activeWorkers} worker(s), ${cli.pixelFormat.toUpperCase()}${cli.metricsOnly ? "" : `, ${preferredEncoder}`}, réf ${formatTimestamp(effective.refStartSec)}, web ${formatTimestamp(effective.webStartSec)})…`,
   );
 
-  runFfmpegComparison({
-    refVideo,
-    webVideo: webVideoPath,
-    refStartSec: effective.refStartSec,
-    webStartSec: effective.webStartSec,
-    durationSec: compareDurationSec,
-    fps: cli.fps,
-    ssimLogPath,
-    psnrLogPath,
-    comparisonMp4Path,
+  let usedEncoder: ResolvedEncoder | null = null;
+  const chunkTempMp4s: string[] = [];
+
+  const chunkResults = await runPool(chunks, workerCount, async (chunk) => {
+    const ssimPath = join(outDir, `.ssim-chunk-${chunk.index}.log`);
+    const psnrPath = join(outDir, `.psnr-chunk-${chunk.index}.log`);
+    const chunkMp4 =
+      comparisonMp4Path === null
+        ? null
+        : chunks.length === 1
+          ? comparisonMp4Path
+          : join(outDir, `.cmp-chunk-${String(chunk.index).padStart(3, "0")}.mp4`);
+
+    const enc = await runFfmpegChunk({
+      refVideo,
+      webVideo: webVideoPath,
+      refStartSec: effective.refStartSec + chunk.startOffsetSec,
+      webStartSec: effective.webStartSec + chunk.startOffsetSec,
+      durationSec: chunk.durationSec,
+      fps: cli.fps,
+      pixelFormat: cli.pixelFormat,
+      encoder: preferredEncoder,
+      decoderThreads,
+      ssimLogPath: ssimPath,
+      psnrLogPath: psnrPath,
+      comparisonMp4Path: chunkMp4,
+    });
+    if (enc) usedEncoder = enc;
+
+    const ssimEntries = parseSsimStats(readFileSync(ssimPath, "utf8"));
+    const psnrEntries = parsePsnrStats(readFileSync(psnrPath, "utf8"));
+    rmSync(ssimPath, { force: true });
+    rmSync(psnrPath, { force: true });
+
+    const chunkFrames = buildFrameMetrics(ssimEntries, psnrEntries, {
+      fps: cli.fps,
+      refStartSec: effective.refStartSec + chunk.startOffsetSec,
+      webStartSec: effective.webStartSec + chunk.startOffsetSec,
+    });
+    return { index: chunk.index, frames: chunkFrames, mp4: chunkMp4 };
   });
 
-  const ssimEntries = parseSsimStats(readFileSync(ssimLogPath, "utf8"));
-  const psnrEntries = parsePsnrStats(readFileSync(psnrLogPath, "utf8"));
-  rmSync(ssimLogPath, { force: true });
-  rmSync(psnrLogPath, { force: true });
+  chunkResults.sort((a, b) => a.index - b.index);
+  const frames: FrameMetric[] =
+    chunkResults.length === 1
+      ? chunkResults[0]!.frames
+      : mergeChunkFrameMetrics(
+          chunkResults.map((r) => r.frames),
+          { fps: cli.fps, refStartSec: effective.refStartSec, webStartSec: effective.webStartSec },
+        );
 
-  if (ssimEntries.length === 0) {
+  if (frames.length === 0) {
     throw new Error("Aucune frame SSIM extraite par ffmpeg");
   }
 
-  const frames = buildFrameMetrics(ssimEntries, psnrEntries, {
-    fps: cli.fps,
-    refStartSec: effective.refStartSec,
-    webStartSec: effective.webStartSec,
-  });
+  if (comparisonMp4Path && chunks.length > 1) {
+    for (const r of chunkResults) {
+      if (r.mp4) chunkTempMp4s.push(r.mp4);
+    }
+    await concatMp4Chunks(chunkTempMp4s, comparisonMp4Path, join(outDir, ".concat-list.txt"));
+    for (const tmp of chunkTempMp4s) rmSync(tmp, { force: true });
+  }
+
   const stats = computeComparisonStats(frames, cli.thresholdPct, cli.fps);
-  const clusters = detectDivergenceClusters(frames, cli.thresholdPct, cli.fps);
+  const clusters: DivergenceCluster[] = detectDivergenceClusters(frames, cli.thresholdPct, cli.fps);
+
+  let generatedClips = 0;
+  if (cli.metricsOnly && cli.maxClips > 0 && clusters.length > 0) {
+    const targetClusters = clusters.slice(0, cli.maxClips);
+    const clipsDir = join(outDir, "clips");
+    mkdirSync(clipsDir, { recursive: true });
+    console.log(
+      `[compare-video] Encodage de ${targetClusters.length} mini-clip(s) pour les pires divergences (${preferredEncoder})…`,
+    );
+    await runPool(targetClusters, Math.min(workerCount, targetClusters.length), async (cluster) => {
+      const padBefore = 0.5;
+      const padAfter = 0.5;
+      const relStart = Math.max(0, cluster.startTimeSec - padBefore);
+      const clipDur = Math.min(10, Math.max(1.5, cluster.durationSec + padBefore + padAfter));
+      const fileName = `cluster-${String(cluster.id).padStart(2, "0")}.mp4`;
+      const outPath = join(clipsDir, fileName);
+      const enc = await renderClusterMiniClip({
+        refVideo,
+        webVideo: webVideoPath,
+        refStartSec: effective.refStartSec + relStart,
+        webStartSec: effective.webStartSec + relStart,
+        durationSec: Math.min(clipDur, Math.max(0.5, compareDurationSec - relStart)),
+        fps: cli.fps,
+        encoder: preferredEncoder,
+        outputPath: outPath,
+      });
+      usedEncoder = enc;
+      cluster.clipFile = `clips/${fileName}`;
+      generatedClips++;
+    });
+  }
 
   const report: VideoCompareReport = {
     version: 1,
@@ -705,13 +960,20 @@ async function main(): Promise<void> {
       appliedOffsetSec: effective.appliedOffsetSec,
       searchResult,
     },
+    performance: {
+      workers: Math.min(workerCount, chunks.length),
+      chunkCount: chunks.length,
+      metricsOnly: cli.metricsOnly,
+      pixelFormat: cli.pixelFormat,
+      encoder: usedEncoder,
+    },
     stats,
     clusters,
     frames,
   };
 
   writeFileSync(summaryJsonPath, JSON.stringify(report, null, 2), "utf8");
-  writeFileSync(reportHtmlPath, buildVideoCompareHtml(report, "comparison.mp4"), "utf8");
+  writeFileSync(reportHtmlPath, buildVideoCompareHtml(report, comparisonMp4Path ? "comparison.mp4" : null), "utf8");
 
   const elapsedSec = ((Date.now() - startedAtMs) / 1000).toFixed(1);
   console.log(
@@ -720,6 +982,7 @@ async function main(): Promise<void> {
       htmlPath: reportHtmlPath,
       jsonPath: summaryJsonPath,
       videoPath: comparisonMp4Path,
+      clipsCount: generatedClips,
     }),
   );
   console.log(`[compare-video] Terminé en ${elapsedSec}s.`);
