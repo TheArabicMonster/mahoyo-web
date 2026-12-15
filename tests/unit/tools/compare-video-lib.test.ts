@@ -19,6 +19,8 @@ import {
   percentile,
   planChunks,
   resolveEffectiveStarts,
+  summarizeV2Samples,
+  type V2SampleMetric,
   type VideoCompareReport,
 } from "../../../tools/compare-video-lib.js";
 
@@ -489,5 +491,163 @@ describe("compare-video-lib — génération rapport HTML et résumé CLI", () =
     const htmlWithClips = buildVideoCompareHtml(baseReport, null);
     expect(htmlWithClips).toContain('src="clips/cluster-01.mp4"');
     expect(htmlWithClips).toContain('data-clip-file="clips/cluster-01.mp4"');
+  });
+
+  it("parse les options algo v2 (--metrics, --zero-text, --v2-fps, --edge-ssim) en restant rétrocompatible", () => {
+    const defManual = parseCompareVideoArgs(["--ref-video", "/tmp/ref.webm", "--web-video", "/tmp/web.mp4"]);
+    expect(defManual.metricsMode).toBe("v2");
+    expect(defManual.zeroText).toBe(false);
+    expect(defManual.v2Fps).toBe(1);
+    expect(defManual.edgeSsim).toBe(false);
+
+    const defPlaywright = parseCompareVideoArgs(["--ref-video", "/tmp/ref.webm", "--script", "demo.ks"]);
+    expect(defPlaywright.metricsMode).toBe("v2");
+    expect(defPlaywright.zeroText).toBe(true);
+
+    const custom = parseCompareVideoArgs([
+      "--ref-video", "/tmp/ref.webm",
+      "--script", "demo.ks",
+      "--metrics", "legacy",
+      "--no-zero-text",
+      "--v2-fps", "2",
+      "--edge-ssim",
+    ]);
+    expect(custom.metricsMode).toBe("legacy");
+    expect(custom.zeroText).toBe(false);
+    expect(custom.v2Fps).toBe(2);
+    expect(custom.edgeSsim).toBe(true);
+
+    expect(() =>
+      parseCompareVideoArgs(["--ref-video", "/tmp/ref.webm", "--web-video", "/tmp/web.mp4", "--metrics", "bad"]),
+    ).toThrow(/--metrics invalide/);
+  });
+
+  it("agrège les échantillons v2 et les restitue dans le résumé CLI et le rapport HTML", () => {
+    const samples: V2SampleMetric[] = [
+      {
+        index: 1,
+        timeSec: 0,
+        refTimeSec: 100,
+        webTimeSec: 0,
+        page: 12,
+        analysis: {
+          width: 640,
+          height: 360,
+          maskedPct: 14,
+          affineA: 1.08,
+          affineB: -11,
+          ssimMaskedPct: 86,
+          tileP10SsimPct: 75,
+          tileWorst3SsimPct: 72,
+          gmsMeanPct: 91,
+          gmsdPct: 16,
+          edgeCosPct: 78,
+          tileWorst2EdgeCosPct: 68,
+          shift: { region: "none", dx1080: 0, dy1080: 0, mag1080: 0, peakScore: 0, alignedScore: 0, gain: 0, isotropy: 0, shifted: false },
+          spriteDiagnostics: [],
+          hybridScorePct: 73.5,
+          flagged: false,
+          reasons: [],
+          diagnosticSummary: "aligné (Hybride 73.5%, GMS 91.0%, EdgeCos 78.0%)",
+        },
+      },
+      {
+        index: 2,
+        timeSec: 1,
+        refTimeSec: 101,
+        webTimeSec: 1,
+        page: 13,
+        analysis: {
+          width: 640,
+          height: 360,
+          maskedPct: 16,
+          affineA: 1.06,
+          affineB: -10,
+          ssimMaskedPct: 62,
+          tileP10SsimPct: 30,
+          tileWorst3SsimPct: 24,
+          gmsMeanPct: 76,
+          gmsdPct: 29,
+          edgeCosPct: 28,
+          tileWorst2EdgeCosPct: 9,
+          shift: { region: "hero_right", dx1080: 12, dy1080: 148, mag1080: 148, peakScore: 0.89, alignedScore: 0.14, gain: 0.75, isotropy: 0.35, shifted: true },
+          spriteDiagnostics: [
+            {
+              index: 2,
+              id: "sp2",
+              storage: "hero_right",
+              bbox: { x0: 0.55, y0: 0.1, x1: 0.95, y1: 0.9 },
+              dx1080: 12,
+              dy1080: 148,
+              mag1080: 148,
+              peakScore: 0.89,
+              alignedScore: 0.14,
+              gain: 0.75,
+              isotropy: 0.35,
+              edgeCosPct: 22,
+              shifted: true,
+              summary: "sprite #2 (hero_right) décalé de +148 px en Y, +12 px en X",
+            },
+          ],
+          hybridScorePct: 0,
+          flagged: true,
+          reasons: ["sprite #2 (hero_right) décalé de +148 px en Y, +12 px en X"],
+          diagnosticSummary: "sprite #2 (hero_right) décalé de +148 px en Y, +12 px en X",
+        },
+      },
+    ];
+
+    const v2 = summarizeV2Samples(samples, { v2Fps: 1, zeroTextWeb: true });
+    expect(v2.sampleCount).toBe(2);
+    expect(v2.flaggedCount).toBe(1);
+    expect(v2.shiftedCount).toBe(1);
+    expect(v2.minHybridPct).toBe(0);
+    expect(v2.topAnomalies).toHaveLength(1);
+    expect(v2.topAnomalies[0]?.diagnosticSummary).toContain("+148 px en Y");
+
+    const frames = buildFrameMetrics(
+      [{ frame: 1, all: 0.92, db: 11 }],
+      [{ frame: 1, mseAvg: 10, psnrAvg: 38 }],
+      { fps: 30, refStartSec: 100, webStartSec: 0 },
+    );
+    const report: VideoCompareReport = {
+      version: 1,
+      generatedAt: "2026-12-15T10:00:00.000Z",
+      runId: "demo-v2",
+      mode: "playwright",
+      inputs: {
+        refVideo: "/tmp/ref.webm",
+        webVideo: "/tmp/web.webm",
+        script: "demo.ks",
+        fromPage: 12,
+        toPage: 13,
+        lang: "fr",
+        requestedRefStartSec: 100,
+        requestedRefEndSec: 102,
+        requestedWebStartSec: 0,
+        requestedWebEndSec: null,
+        effectiveRefStartSec: 100,
+        effectiveWebStartSec: 0,
+        compareDurationSec: 2,
+      },
+      alignment: { autoOffset: true, requestedOffsetSec: 0, appliedOffsetSec: 0, searchResult: null },
+      stats: computeComparisonStats(frames, 90, 30),
+      v2,
+      clusters: [],
+      frames,
+    };
+
+    const cliSummary = formatCliSummary(report, {
+      outDir: "/tmp/out",
+      htmlPath: "/tmp/out/report.html",
+      jsonPath: "/tmp/out/summary.json",
+      videoPath: null,
+    });
+    expect(cliSummary).toContain("Algo v2");
+    expect(cliSummary).toContain("+148 px en Y");
+
+    const html = buildVideoCompareHtml(report, null);
+    expect(html).toContain("Analyse visuelle v2");
+    expect(html).toContain("sprite #2 (hero_right) décalé de +148 px en Y");
   });
 });

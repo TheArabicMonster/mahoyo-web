@@ -18,6 +18,10 @@ import { basename, extname, join, normalize, resolve } from "node:path";
 import { chromium } from "playwright";
 import {
   COMPARE_VIDEO_USAGE,
+  V2_ANALYSIS_HEIGHT,
+  V2_ANALYSIS_WIDTH,
+  V2_ZERO_TEXT_CSS,
+  analyzeFramePairV2,
   buildFrameMetrics,
   buildVideoCompareHtml,
   computeComparisonStats,
@@ -34,13 +38,18 @@ import {
   parseSsimStats,
   planChunks,
   resolveEffectiveStarts,
+  stageRectToNormalizedBbox,
+  summarizeV2Samples,
   type CompareVideoCli,
   type CompareVideoEncoder,
   type CompareVideoPixelFormat,
   type DivergenceCluster,
   type FrameMetric,
   type OffsetSearchResult,
+  type SpriteDomBbox,
+  type V2SampleMetric,
   type VideoCompareReport,
+  type VideoCompareV2Summary,
 } from "./compare-video-lib.js";
 
 const ROOT = resolve(import.meta.dirname, "..");
@@ -209,12 +218,21 @@ function buildEntryUrl(baseUrl: string): string {
   return parsed.toString();
 }
 
+type SpriteTimelineEntry = {
+  /** Secondes écoulées depuis le début du segment enregistré (`segmentStartWallMs`). */
+  relSec: number;
+  page: number | null;
+  inTransition: boolean;
+  sprites: SpriteDomBbox[];
+};
+
 type PlaywrightCaptureResult = {
   videoPath: string;
   estimatedWebStartSec: number;
   actualSegmentDurSec: number;
   recordedDurSec: number | null;
   reachedPage: number | null;
+  spriteTimeline: SpriteTimelineEntry[];
 };
 
 /** Enregistre le jeu dans Playwright (1024×576 temps réel) à partir de `--from-page`. */
@@ -253,6 +271,7 @@ async function capturePlaywrightVideo(
   let segmentStartWallMs = Date.now();
   let segmentEndWallMs = Date.now();
   let reachedPage: number | null = null;
+  const spriteTimeline: SpriteTimelineEntry[] = [];
 
   try {
     const context = await browser.newContext({
@@ -307,18 +326,25 @@ async function capturePlaywrightVideo(
     await page.locator(".mh-ui-new-game").waitFor({ state: "visible", timeout: 25_000 });
     await page.locator(".mh-ui-new-game").click();
 
-    await page.addStyleTag({
-      content: "#mh-review-hud, #mh-review-help, #mh-review-toast { display: none !important; }",
-    });
+    const hideCss = [
+      "#mh-review-hud, #mh-review-help, #mh-review-toast { display: none !important; }",
+      cli.zeroText ? V2_ZERO_TEXT_CSS : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    await page.addStyleTag({ content: hideCss });
 
-    const readSample = async () =>
-      page.evaluate(() => {
+    const readSample = async (collectSprites = false) =>
+      page.evaluate((wantSprites: boolean) => {
         const rev = (window as unknown as {
           __mhReview?: {
             snapshot(): {
               state: string;
               mode: string;
               script: { scriptName: string | null; page: number | null; instruction: number | null };
+              scene?: {
+                sprites: { id: string; storage: string; x: number; y: number; z: number; opacity: number; visible?: boolean }[];
+              };
               transition: { method: string; timeMs: number } | null;
             };
           };
@@ -334,8 +360,51 @@ async function capturePlaywrightVideo(
           return a.playState === "running";
         }).length;
         const choices = document.querySelectorAll(".mh-ui-choices button").length;
-        return { snap, activeAnims, choices };
-      });
+
+        const rawSpriteRects: {
+          id: string;
+          storage: string;
+          left: number;
+          top: number;
+          width: number;
+          height: number;
+          stageX?: number;
+          stageY?: number;
+          z?: number;
+        }[] = [];
+        let stageRect: { left: number; top: number; width: number; height: number } | null = null;
+        if (wantSprites && snap?.scene?.sprites) {
+          const stageEl = document.getElementById("stage");
+          const sr = stageEl?.getBoundingClientRect() ?? null;
+          if (sr) {
+            stageRect = { left: sr.left, top: sr.top, width: sr.width, height: sr.height };
+            const metaById = new Map(snap.scene.sprites.map((s) => [s.id, s]));
+            for (const el of document.querySelectorAll<HTMLElement>("#stage-sprites [data-sprite-id]")) {
+              const id = el.dataset.spriteId ?? "";
+              const meta = metaById.get(id);
+              if (!meta || meta.visible === false || meta.opacity <= 0.05) continue;
+              const style = getComputedStyle(el);
+              if (style.display === "none" || style.visibility === "hidden" || Number.parseFloat(style.opacity || "1") <= 0.05) {
+                continue;
+              }
+              const r = el.getBoundingClientRect();
+              if (r.width <= 1 || r.height <= 1) continue;
+              rawSpriteRects.push({
+                id,
+                storage: meta.storage,
+                left: r.left,
+                top: r.top,
+                width: r.width,
+                height: r.height,
+                stageX: meta.x,
+                stageY: meta.y,
+                z: meta.z,
+              });
+            }
+          }
+        }
+        return { snap, activeAnims, choices, stageRect, rawSpriteRects };
+      }, collectSprites);
 
     // Attendre que la partie démarre (sortir de l'écran titre)
     const bootDeadline = Date.now() + 20_000;
@@ -412,9 +481,37 @@ async function capturePlaywrightVideo(
     const recordDeadline = segmentStartWallMs + (targetDurationSec + tailPadSec) * 1000;
     let lastStaticAt = 0;
 
+    let lastSpriteSampleAt = 0;
     while (Date.now() < recordDeadline) {
-      const { snap, activeAnims, choices } = await readSample();
+      const nowMs = Date.now();
+      const wantSprites = cli.metricsMode === "v2" && nowMs - lastSpriteSampleAt >= 200;
+      const { snap, activeAnims, choices, stageRect, rawSpriteRects } = await readSample(wantSprites);
       if (snap) {
+        if (wantSprites) {
+          lastSpriteSampleAt = nowMs;
+          const sprites: SpriteDomBbox[] = [];
+          if (stageRect) {
+            for (const sr of rawSpriteRects) {
+              const bbox = stageRectToNormalizedBbox(sr, stageRect);
+              if (!bbox) continue;
+              if (sr.storage === "black" || (bbox.x1 - bbox.x0 >= 0.96 && bbox.y1 - bbox.y0 >= 0.96)) continue;
+              sprites.push({
+                id: sr.id,
+                storage: sr.storage,
+                bbox,
+                stageX: sr.stageX,
+                stageY: sr.stageY,
+                z: sr.z,
+              });
+            }
+          }
+          spriteTimeline.push({
+            relSec: (nowMs - segmentStartWallMs) / 1000,
+            page: snap.script.page,
+            inTransition: snap.transition !== null || activeAnims > 0,
+            sprites,
+          });
+        }
         if (snap.state === "title") break;
         const curPage = snap.script.page;
         if (cli.toPage !== null && curPage !== null && curPage > cli.toPage) {
@@ -471,6 +568,7 @@ async function capturePlaywrightVideo(
     actualSegmentDurSec,
     recordedDurSec,
     reachedPage,
+    spriteTimeline,
   };
 }
 
@@ -544,6 +642,7 @@ async function runFfmpegChunk(opts: {
   fps: number;
   pixelFormat: CompareVideoPixelFormat;
   encoder: ResolvedEncoder;
+  edgeSsim: boolean;
   decoderThreads: number | null;
   ssimLogPath: string;
   psnrLogPath: string;
@@ -558,6 +657,7 @@ async function runFfmpegChunk(opts: {
     fps,
     pixelFormat,
     encoder,
+    edgeSsim,
     decoderThreads,
     ssimLogPath,
     psnrLogPath,
@@ -566,6 +666,7 @@ async function runFfmpegChunk(opts: {
 
   const scaleFlags = pixelFormat === "yuv" ? "bilinear" : "bicubic";
   const fmtFilter = pixelFormat === "rgb" ? ",format=rgb24" : "";
+  const ssimPrep = edgeSsim ? "sobel," : "";
 
   const baseInputArgs: string[] = ["-y", "-v", "error"];
   if (decoderThreads !== null) baseInputArgs.push("-threads", String(decoderThreads));
@@ -580,8 +681,10 @@ async function runFfmpegChunk(opts: {
 
   if (!comparisonMp4Path) {
     const filterComplex = [
-      `[0:v]fps=${fps},scale=1024:576:flags=${scaleFlags},setsar=1${fmtFilter},setpts=PTS-STARTPTS,split=2[r_s][r_p]`,
-      `[1:v]fps=${fps},scale=1024:576:flags=${scaleFlags},setsar=1${fmtFilter},setpts=PTS-STARTPTS,split=2[w_s][w_p]`,
+      `[0:v]fps=${fps},scale=1024:576:flags=${scaleFlags},setsar=1${fmtFilter},setpts=PTS-STARTPTS,split=2[r_s0][r_p]`,
+      `[1:v]fps=${fps},scale=1024:576:flags=${scaleFlags},setsar=1${fmtFilter},setpts=PTS-STARTPTS,split=2[w_s0][w_p]`,
+      `[r_s0]${ssimPrep}null[r_s]`,
+      `[w_s0]${ssimPrep}null[w_s]`,
       `[r_s][w_s]ssim=shortest=1:stats_file='${escapeFfmpegFilterPath(ssimLogPath)}'[sout]`,
       `[r_p][w_p]psnr=shortest=1:stats_file='${escapeFfmpegFilterPath(psnrLogPath)}'[pout];[pout]nullsink`,
     ].join(";");
@@ -596,8 +699,10 @@ async function runFfmpegChunk(opts: {
   }
 
   const filterComplex = [
-    `[0:v]fps=${fps},scale=1024:576:flags=${scaleFlags},setsar=1${fmtFilter},setpts=PTS-STARTPTS,split=4[r_s][r_p][r_d][r_o]`,
-    `[1:v]fps=${fps},scale=1024:576:flags=${scaleFlags},setsar=1${fmtFilter},setpts=PTS-STARTPTS,split=4[w_s][w_p][w_d][w_o]`,
+    `[0:v]fps=${fps},scale=1024:576:flags=${scaleFlags},setsar=1${fmtFilter},setpts=PTS-STARTPTS,split=4[r_s0][r_p][r_d][r_o]`,
+    `[1:v]fps=${fps},scale=1024:576:flags=${scaleFlags},setsar=1${fmtFilter},setpts=PTS-STARTPTS,split=4[w_s0][w_p][w_d][w_o]`,
+    `[r_s0]${ssimPrep}null[r_s]`,
+    `[w_s0]${ssimPrep}null[w_s]`,
     `[r_s][w_s]ssim=shortest=1:stats_file='${escapeFfmpegFilterPath(ssimLogPath)}'[sout];[sout]nullsink`,
     `[r_p][w_p]psnr=shortest=1:stats_file='${escapeFfmpegFilterPath(psnrLogPath)}'[pout];[pout]nullsink`,
     `[r_d][w_d]blend=all_mode=difference:shortest=1,format=rgb24,lutrgb=r='clip(val*3,0,255)':g='clip(val*3,0,255)':b='clip(val*3,0,255)'[diff]`,
@@ -859,6 +964,7 @@ async function main(): Promise<void> {
       fps: cli.fps,
       pixelFormat: cli.pixelFormat,
       encoder: preferredEncoder,
+      edgeSsim: cli.edgeSsim,
       decoderThreads,
       ssimLogPath: ssimPath,
       psnrLogPath: psnrPath,
@@ -902,6 +1008,71 @@ async function main(): Promise<void> {
 
   const stats = computeComparisonStats(frames, cli.thresholdPct, cli.fps);
   const clusters: DivergenceCluster[] = detectDivergenceClusters(frames, cli.thresholdPct, cli.fps);
+
+  // Passe v2 (IRLS + masque texte crêtes 1D + GMS/EdgeCos + Tiled SSIM + shifts Δx,Δy & ROI sprites DOM)
+  let v2Summary: VideoCompareV2Summary | undefined;
+  if (cli.metricsMode === "v2") {
+    console.log(
+      `[compare-video] Analyse visuelle v2 (${V2_ANALYSIS_WIDTH}×${V2_ANALYSIS_HEIGHT} @ ${cli.v2Fps} fps, ${cli.mode === "playwright" && cli.zeroText ? "Zero-Text Web" : "Masque texte dual"})…`,
+    );
+    const [refV2Frames, webV2Frames] = await Promise.all([
+      extractLowResRgbFrames(refVideo, effective.refStartSec, compareDurationSec, V2_ANALYSIS_WIDTH, V2_ANALYSIS_HEIGHT, cli.v2Fps),
+      extractLowResRgbFrames(webVideoPath, effective.webStartSec, compareDurationSec, V2_ANALYSIS_WIDTH, V2_ANALYSIS_HEIGHT, cli.v2Fps),
+    ]);
+    const sampleCount = Math.min(refV2Frames.length, webV2Frames.length);
+    const timeline = captureInfo?.spriteTimeline ?? [];
+    const lookupTimeline = (relSec: number): SpriteTimelineEntry | null => {
+      if (timeline.length === 0) return null;
+      let best = timeline[0]!;
+      let bestDist = Math.abs(best.relSec - relSec);
+      for (const entry of timeline) {
+        const d = Math.abs(entry.relSec - relSec);
+        if (d < bestDist) {
+          bestDist = d;
+          best = entry;
+        }
+      }
+      return bestDist <= 1.0 ? best : null;
+    };
+
+    const candidateIndices: number[] = [];
+    for (let idx = 0; idx < sampleCount; idx++) {
+      const timeSec = Number((idx / cli.v2Fps).toFixed(4));
+      const tl = lookupTimeline(timeSec);
+      if (!tl?.inTransition) candidateIndices.push(idx);
+    }
+    // Repli : si toutes les frames semblent en animation/transition, on évalue tout pour ne jamais produire 0 échantillon.
+    const selectedIndices =
+      candidateIndices.length > 0 ? candidateIndices : Array.from({ length: sampleCount }, (_, i) => i);
+
+    const samples: V2SampleMetric[] = [];
+    for (const idx of selectedIndices) {
+      const timeSec = Number((idx / cli.v2Fps).toFixed(4));
+      const tl = lookupTimeline(timeSec);
+      const analysis = analyzeFramePairV2(
+        webV2Frames[idx]!,
+        refV2Frames[idx]!,
+        V2_ANALYSIS_WIDTH,
+        V2_ANALYSIS_HEIGHT,
+        {
+          zeroTextWeb: cli.mode === "playwright" && cli.zeroText,
+          sprites: tl && tl.sprites.length > 0 ? tl.sprites : undefined,
+        },
+      );
+      samples.push({
+        index: idx + 1,
+        timeSec,
+        refTimeSec: Number((effective.refStartSec + timeSec).toFixed(4)),
+        webTimeSec: Number((effective.webStartSec + timeSec).toFixed(4)),
+        page: tl?.page ?? null,
+        analysis,
+      });
+    }
+    v2Summary = summarizeV2Samples(samples, {
+      v2Fps: cli.v2Fps,
+      zeroTextWeb: cli.mode === "playwright" && cli.zeroText,
+    });
+  }
 
   let generatedClips = 0;
   if (cli.metricsOnly && cli.maxClips > 0 && clusters.length > 0) {
@@ -966,8 +1137,12 @@ async function main(): Promise<void> {
       metricsOnly: cli.metricsOnly,
       pixelFormat: cli.pixelFormat,
       encoder: usedEncoder,
+      metricsMode: cli.metricsMode,
+      zeroText: cli.mode === "playwright" ? cli.zeroText : false,
+      edgeSsim: cli.edgeSsim,
     },
     stats,
+    ...(v2Summary ? { v2: v2Summary } : {}),
     clusters,
     frames,
   };

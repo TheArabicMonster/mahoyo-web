@@ -3,7 +3,58 @@
  * (`tools/compare-video.ts`) — 0 token LLM, 100 % calculs mathématiques (SSIM + PSNR via ffmpeg).
  */
 
+import {
+  V2_DEFAULT_HYBRID_THRESHOLD,
+  type FrameAnalysisV2,
+  type RegionShiftResult,
+  type SpriteRoiDiagnostic,
+} from "./visual-metrics-lib.js";
+
+export {
+  V2_ANALYSIS_HEIGHT,
+  V2_ANALYSIS_WIDTH,
+  V2_DEFAULT_HYBRID_THRESHOLD,
+  V2_ZERO_TEXT_CSS,
+  affineNormalizeLumaIrls,
+  analyzeFramePairV2,
+  buildShiftPyramid,
+  combineMasks,
+  computeEdgeGrid16x9,
+  computeMaskedGradientMetrics,
+  computeMaskedSsimMetrics,
+  computeSobelGradients,
+  createStaticChromeMask,
+  detectRegionalShifts,
+  detectTextMaskRidge,
+  diagnoseSpriteRois,
+  evaluatePanPhaseScore,
+  evaluateRegionShift,
+  formatSpriteDiagnosticFr,
+  isSteadyRefFrame,
+  multiFeatureDistance,
+  rgbToLumaAndSat,
+  samplePanAnchorIndices,
+  stageRectToNormalizedBbox,
+  viterbiAlignClips,
+  type AffineLumaFit,
+  type AnalyzeFrameV2Options,
+  type FrameAnalysisV2,
+  type IndexedFrameLike,
+  type MaskedGradientMetrics,
+  type MaskedSsimMetrics,
+  type NamedRegion,
+  type NormalizedRect,
+  type RegionShiftResult,
+  type RegionalShiftSummary,
+  type SpriteDomBbox,
+  type SpriteRoiDiagnostic,
+  type ViterbiAlignmentOptions,
+  type ViterbiClipInput,
+} from "./visual-metrics-lib.js";
+
 export type CompareVideoMode = "manual" | "playwright";
+
+export type CompareVideoMetricsMode = "v2" | "legacy";
 
 export type CompareVideoLang = "fr" | "en" | "ja";
 
@@ -37,6 +88,10 @@ export type CompareVideoCli = {
   maxClips: number;
   pixelFormat: CompareVideoPixelFormat;
   encoder: CompareVideoEncoder;
+  metricsMode: CompareVideoMetricsMode;
+  zeroText: boolean;
+  v2Fps: number;
+  edgeSsim: boolean;
   script: string | null;
   fromPage: number;
   toPage: number | null;
@@ -133,6 +188,44 @@ export type OffsetSearchResult = {
   sampleFps: number;
 };
 
+export type V2SampleMetric = {
+  index: number;
+  timeSec: number;
+  refTimeSec: number;
+  webTimeSec: number;
+  page: number | null;
+  analysis: FrameAnalysisV2;
+};
+
+export type VideoCompareV2Summary = {
+  v2Fps: number;
+  zeroTextWeb: boolean;
+  hybridThresholdPct: number;
+  sampleCount: number;
+  flaggedCount: number;
+  shiftedCount: number;
+  meanHybridPct: number;
+  minHybridPct: number;
+  meanGmsPct: number;
+  meanEdgeCosPct: number;
+  meanSsimMaskedPct: number;
+  meanTileWorst3SsimPct: number;
+  topAnomalies: {
+    index: number;
+    timeSec: number;
+    refTimeSec: number;
+    page: number | null;
+    hybridScorePct: number;
+    gmsMeanPct: number;
+    edgeCosPct: number;
+    tileWorst3SsimPct: number;
+    shift: RegionShiftResult;
+    spriteDiagnostics: SpriteRoiDiagnostic[];
+    diagnosticSummary: string;
+  }[];
+  samples: V2SampleMetric[];
+};
+
 export type VideoCompareReport = {
   version: 1;
   generatedAt: string;
@@ -165,8 +258,12 @@ export type VideoCompareReport = {
     metricsOnly: boolean;
     pixelFormat: CompareVideoPixelFormat;
     encoder: string | null;
+    metricsMode?: CompareVideoMetricsMode;
+    zeroText?: boolean;
+    edgeSsim?: boolean;
   };
   stats: ComparisonStats;
+  v2?: VideoCompareV2Summary;
   clusters: DivergenceCluster[];
   frames: FrameMetric[];
 };
@@ -204,6 +301,11 @@ Options :
   --max-clips <n>          Nombre max de mini-clips générés en --metrics-only (défaut 5 ; 0 = aucun)
   --pixel-format <yuv|rgb> Espace colorimétrique SSIM/PSNR (défaut: yuv en --metrics-only, rgb sinon)
   --encoder <mode>         Encodeur H.264 : auto (videotoolbox sur macOS puis libx264), videotoolbox, libx264
+  --metrics <v2|legacy>    Moteur de métriques : v2 (masque texte + IRLS + GMS/EdgeCos + shifts Δx,Δy, défaut) ou legacy (SSIM/PSNR seul)
+  --v2-fps <n>             Cadence d'échantillonnage de l'analyse v2 (défaut 1 fps)
+  --edge-ssim              Applique un filtre Sobel avant SSIM dans ffmpeg (insensible au black-lift PS5)
+  --zero-text              Masque la boîte de texte Web en mode Playwright (défaut : actif en Playwright)
+  --no-zero-text           Conserve la boîte de texte visible en mode Playwright
   --script <fichier.ks>    Script KAG à rejouer (active le mode Playwright)
   --from-page <n>          Page de départ à enregistrer (défaut 0)
   --to-page <n>            Page d'arrêt (incluse, optionnel)
@@ -333,6 +435,10 @@ export function parseCompareVideoArgs(
   let maxClips = 5;
   let pixelFormatFlag: CompareVideoPixelFormat | null = null;
   let encoder: CompareVideoEncoder = "auto";
+  let metricsMode: CompareVideoMetricsMode = "v2";
+  let zeroTextFlag: boolean | null = null;
+  let v2Fps = 1;
+  let edgeSsim = false;
   let script: string | null = null;
   let fromPage = 0;
   let toPage: number | null = null;
@@ -435,6 +541,26 @@ export function parseCompareVideoArgs(
       }
       encoder = val;
       i++;
+    } else if (arg === "--metrics") {
+      const val = needValue(arg, i).trim().toLowerCase();
+      if (val !== "v2" && val !== "legacy") {
+        throw new Error(`--metrics invalide : ${val} (attendu v2 ou legacy)`);
+      }
+      metricsMode = val;
+      i++;
+    } else if (arg === "--v2-fps") {
+      const val = Number.parseFloat(needValue(arg, i));
+      if (!Number.isFinite(val) || val <= 0 || val > 30) {
+        throw new Error(`--v2-fps invalide : ${argv[i + 1]} (plage 0..30)`);
+      }
+      v2Fps = val;
+      i++;
+    } else if (arg === "--edge-ssim") {
+      edgeSsim = true;
+    } else if (arg === "--zero-text") {
+      zeroTextFlag = true;
+    } else if (arg === "--no-zero-text") {
+      zeroTextFlag = false;
     } else if (arg === "--script") {
       script = needValue(arg, i).trim();
       i++;
@@ -499,6 +625,10 @@ export function parseCompareVideoArgs(
       maxClips,
       pixelFormat: pixelFormatFlag ?? (metricsOnly ? "yuv" : "rgb"),
       encoder,
+      metricsMode,
+      zeroText: zeroTextFlag ?? Boolean(script),
+      v2Fps,
+      edgeSsim,
       script,
       fromPage,
       toPage,
@@ -535,6 +665,7 @@ export function parseCompareVideoArgs(
   // En mode Playwright, --auto-offset est actif par défaut sauf si --no-auto-offset ou --offset explicite.
   const autoOffset = autoOffsetFlag !== null ? autoOffsetFlag : mode === "playwright" && !offsetExplicit;
   const pixelFormat: CompareVideoPixelFormat = pixelFormatFlag ?? (metricsOnly ? "yuv" : "rgb");
+  const zeroText = zeroTextFlag ?? mode === "playwright";
 
   return {
     mode,
@@ -556,6 +687,10 @@ export function parseCompareVideoArgs(
     maxClips,
     pixelFormat,
     encoder,
+    metricsMode,
+    zeroText,
+    v2Fps,
+    edgeSsim,
     script,
     fromPage,
     toPage,
@@ -1018,6 +1153,95 @@ export function makeRunId(label: string, now: Date = new Date()): string {
 }
 
 /**
+ * Agrège une série d'analyses v2 échantillonnées sur la vidéo en un résumé de rapport.
+ */
+export function summarizeV2Samples(
+  samples: readonly V2SampleMetric[],
+  opts: { v2Fps: number; zeroTextWeb: boolean; hybridThresholdPct?: number },
+): VideoCompareV2Summary {
+  const hybridThresholdPct = opts.hybridThresholdPct ?? V2_DEFAULT_HYBRID_THRESHOLD;
+  const n = samples.length;
+  if (n === 0) {
+    return {
+      v2Fps: opts.v2Fps,
+      zeroTextWeb: opts.zeroTextWeb,
+      hybridThresholdPct,
+      sampleCount: 0,
+      flaggedCount: 0,
+      shiftedCount: 0,
+      meanHybridPct: 100,
+      minHybridPct: 100,
+      meanGmsPct: 100,
+      meanEdgeCosPct: 100,
+      meanSsimMaskedPct: 100,
+      meanTileWorst3SsimPct: 100,
+      topAnomalies: [],
+      samples: [],
+    };
+  }
+  let sumHyb = 0;
+  let minHyb = 100;
+  let sumGms = 0;
+  let sumEdge = 0;
+  let sumSsim = 0;
+  let sumTileSsim = 0;
+  let flaggedCount = 0;
+  let shiftedCount = 0;
+
+  for (const s of samples) {
+    const a = s.analysis;
+    sumHyb += a.hybridScorePct;
+    if (a.hybridScorePct < minHyb) minHyb = a.hybridScorePct;
+    sumGms += a.gmsMeanPct;
+    sumEdge += a.edgeCosPct;
+    sumSsim += a.ssimMaskedPct;
+    sumTileSsim += a.tileWorst3SsimPct;
+    if (a.flagged) flaggedCount++;
+    if (a.shift.shifted) shiftedCount++;
+  }
+
+  const topAnomalies = samples
+    .filter((s) => s.analysis.flagged)
+    .sort((a, b) => {
+      const sa = a.analysis.shift.shifted ? 1 : 0;
+      const sb = b.analysis.shift.shifted ? 1 : 0;
+      if (sa !== sb) return sb - sa;
+      return a.analysis.hybridScorePct - b.analysis.hybridScorePct;
+    })
+    .slice(0, 12)
+    .map((s) => ({
+      index: s.index,
+      timeSec: s.timeSec,
+      refTimeSec: s.refTimeSec,
+      page: s.page,
+      hybridScorePct: s.analysis.hybridScorePct,
+      gmsMeanPct: s.analysis.gmsMeanPct,
+      edgeCosPct: s.analysis.edgeCosPct,
+      tileWorst3SsimPct: s.analysis.tileWorst3SsimPct,
+      shift: s.analysis.shift,
+      spriteDiagnostics: s.analysis.spriteDiagnostics,
+      diagnosticSummary: s.analysis.diagnosticSummary,
+    }));
+
+  return {
+    v2Fps: opts.v2Fps,
+    zeroTextWeb: opts.zeroTextWeb,
+    hybridThresholdPct,
+    sampleCount: n,
+    flaggedCount,
+    shiftedCount,
+    meanHybridPct: roundTo(sumHyb / n, 2),
+    minHybridPct: roundTo(minHyb, 2),
+    meanGmsPct: roundTo(sumGms / n, 2),
+    meanEdgeCosPct: roundTo(sumEdge / n, 2),
+    meanSsimMaskedPct: roundTo(sumSsim / n, 2),
+    meanTileWorst3SsimPct: roundTo(sumTileSsim / n, 2),
+    topAnomalies,
+    samples: [...samples],
+  };
+}
+
+/**
  * Résumé CLI compact et lisible (top 5 des pires plages + chemins de sortie).
  */
 export function formatCliSummary(
@@ -1067,6 +1291,22 @@ export function formatCliSummary(
     }
   } else {
     lines.push("  Aucune frame sous le seuil de divergence.");
+  }
+
+  if (report.v2 && report.v2.sampleCount > 0) {
+    const v2 = report.v2;
+    lines.push("──────────────────────────────────────────────────────────────────────");
+    lines.push(
+      `  Algo v2     : Hybride moy ${v2.meanHybridPct.toFixed(1)}% (min ${v2.minHybridPct.toFixed(1)}%) | GMS ${v2.meanGmsPct.toFixed(1)}% | EdgeCos ${v2.meanEdgeCosPct.toFixed(1)}% | Tiled-SSIM(W3) ${v2.meanTileWorst3SsimPct.toFixed(1)}%`,
+    );
+    lines.push(
+      `  Anomalies   : ${v2.flaggedCount}/${v2.sampleCount} échantillon(s) signalé(s) (${v2.shiftedCount} décalage(s) géométrique(s)) | ${v2.zeroTextWeb ? "Zero-Text Web" : "Masque texte dual"}`,
+    );
+    for (const a of v2.topAnomalies.slice(0, 5)) {
+      lines.push(
+        `   [v2] ${formatTimestamp(a.timeSec)} (réf ${formatTimestamp(a.refTimeSec)}${a.page !== null ? `, p.${a.page}` : ""}) | Hyb ${a.hybridScorePct.toFixed(1)}% | ${a.diagnosticSummary}`,
+      );
+    }
   }
 
   lines.push("──────────────────────────────────────────────────────────────────────");
@@ -1177,6 +1417,67 @@ export function buildVideoCompareHtml(report: VideoCompareReport, videoFileName:
     report.mode === "playwright"
       ? `Playwright · ${inputs.script ?? ""} (p.${inputs.fromPage ?? 0}${inputs.toPage !== null ? `→${inputs.toPage}` : ""} · ${inputs.lang ?? "fr"})`
       : "2 vidéos manuelles";
+
+  const v2HtmlSection =
+    report.v2 && report.v2.sampleCount > 0
+      ? `<section class="panel">
+      <strong>Analyse visuelle v2 (IRLS + Masque texte crêtes 1D + GMS/EdgeCos + Détection décalages Δx,Δy)</strong>
+      <div class="cards">
+        <div class="card">
+          <span class="label">Score hybride v2</span>
+          <span class="val ${report.v2.minHybridPct < report.v2.hybridThresholdPct ? "bad" : "ok"}">${report.v2.meanHybridPct.toFixed(1)}%</span>
+          <span class="sub">Min : ${report.v2.minHybridPct.toFixed(1)}% (seuil ${report.v2.hybridThresholdPct}%)</span>
+        </div>
+        <div class="card">
+          <span class="label">GMS moyen</span>
+          <span class="val ${report.v2.meanGmsPct >= 84 ? "ok" : report.v2.meanGmsPct >= 78 ? "warn" : "bad"}">${report.v2.meanGmsPct.toFixed(1)}%</span>
+          <span class="sub">EdgeCos : ${report.v2.meanEdgeCosPct.toFixed(1)}%</span>
+        </div>
+        <div class="card">
+          <span class="label">Tiled SSIM (W3)</span>
+          <span class="val ${report.v2.meanTileWorst3SsimPct >= 45 ? "ok" : report.v2.meanTileWorst3SsimPct >= 30 ? "warn" : "bad"}">${report.v2.meanTileWorst3SsimPct.toFixed(1)}%</span>
+          <span class="sub">SSIM masqué : ${report.v2.meanSsimMaskedPct.toFixed(1)}%</span>
+        </div>
+        <div class="card">
+          <span class="label">Anomalies v2</span>
+          <span class="val ${report.v2.flaggedCount > 0 ? "bad" : "ok"}">${report.v2.flaggedCount} / ${report.v2.sampleCount}</span>
+          <span class="sub">${report.v2.shiftedCount} décalage(s) · ${report.v2.zeroTextWeb ? "Zero-Text" : "Masque dual"}</span>
+        </div>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Temps vidéo</th>
+              <th>Temps réf</th>
+              <th>Hybride</th>
+              <th>GMS</th>
+              <th>EdgeCos</th>
+              <th>Diagnostic (décalages Δx, Δy &amp; sprites)</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${
+              report.v2.topAnomalies.length === 0
+                ? `<tr><td colspan="6" class="empty">Aucune anomalie géométrique ou structurelle détectée par l'algo v2.</td></tr>`
+                : report.v2.topAnomalies
+                    .map(
+                      (a) => `<tr class="frame-row" data-jump-frame="${Math.max(1, Math.round(a.timeSec * stats.fps) + 1)}">
+              <td class="mono">${escapeHtml(formatTimestamp(a.timeSec))}</td>
+              <td class="mono">${escapeHtml(formatTimestamp(a.refTimeSec))}</td>
+              <td><span class="pill ${a.hybridScorePct < report.v2!.hybridThresholdPct ? "bad" : "warn"}">${a.hybridScorePct.toFixed(1)}%</span></td>
+              <td class="mono">${a.gmsMeanPct.toFixed(1)}%</td>
+              <td class="mono">${a.edgeCosPct.toFixed(1)}%</td>
+              <td style="white-space:normal">${escapeHtml(a.diagnosticSummary)}</td>
+            </tr>`,
+                    )
+                    .join("\n")
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>`
+      : "";
 
   return `<!doctype html>
 <html lang="fr">
@@ -1387,6 +1688,7 @@ export function buildVideoCompareHtml(report: VideoCompareReport, videoFileName:
     </section>
 
     <section class="tables">
+      ${v2HtmlSection}
       <div class="panel">
         <strong>Pires intervalles de divergence (&lt; ${stats.thresholdPct}%, triés du pire au moins pire)</strong>
         <div class="table-scroll">
