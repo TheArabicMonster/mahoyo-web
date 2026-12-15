@@ -1,21 +1,20 @@
 /**
  * Étage 2 — Comparaison Motion-Diff (Original vs Port Web) par clips dynamiques recalés.
  *
- * Contrairement à une comparaison d'images fixes, cet outil :
- * 1. Indexe la vidéo walkthrough originale (ffmpeg → flux RGB 64×36 à 5 fps) en extrayant pour
- *    chaque frame : empreinte couleur hors-texte, luminance L(t), énergie de mouvement M(t) et
- *    flux optique grossier (dx, dy). L'index (~1-2 Mo/h) est mis en cache dans `reports/`.
- * 2. Rejoue le(s) script(s) `.ks` dans Playwright en enregistrant la vidéo continue (recordVideo)
- *    + journal KAG milliseconde par milliseconde : saute les pauses de lecture mais laisse chaque
- *    transition, animation, tremblement et timeline se dérouler à vitesse réelle.
- * 3. Découpe automatiquement les clips dynamiques, les recale sur la vidéo originale (alignement
- *    monotone + DTW sur luminance/mouvement) et calcule 3 scores : Visuel, Transition/Luminance,
- *    Dynamique/Mouvement.
- * 4. Génère pour les pires écarts un mini-clip MP4 côte-à-côte en boucle (Original | Diff | Web)
- *    et un dashboard HTML interactif (`reports/motion-diff-*.html`, hors git).
+ * Pipeline v2 (0 token LLM) :
+ * 1. Indexe la vidéo walkthrough originale (ffmpeg → flux RGB 64×36 à 5 fps) : empreinte couleur
+ *    16×9 hors-texte, empreinte gradients Sobel 16×9 (insensible au black-lift PS5), luminance L(t),
+ *    énergie de mouvement M(t) et flux optique grossier (dx, dy). Cache sur disque dans `reports/`.
+ * 2. Rejoue le(s) script(s) `.ks` dans Playwright (mode Zero-Text par défaut : masque la textbox Web)
+ *    et journalise l'état KAG + boîtes englobantes DOM exactes des sprites visibles (Piste 5).
+ * 3. Découpe les clips, les recale globalement par programmation dynamique monotone (Viterbi DP +
+ *    filtrage d'états stables + ancrage 3 phases t0/t0.5/t1 pour panoramiques longs, Piste 4).
+ * 4. Analyse chaque scène posée en v2 (640×360) : masque texte crêtes 1D + normalisation affine IRLS +
+ *    GMS / Edge Cosine / Tiled Worst-3 SSIM + détection multi-échelle `(Δx, Δy)` par sprite DOM.
+ * 5. Génère les mini-clips MP4 3 panneaux pour les pires écarts et le dashboard HTML interactif.
  *
  * Usage :
- *   npx tsx tools/compare-motion.ts --script 1-0.ks --video "/chemin/Part 1 Beginning.webm"
+ *   npx tsx tools/compare-motion.ts --script 1-2.ks --video "/chemin/ref.webm" [--metrics v2|legacy] [--zero-text]
  */
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -23,6 +22,21 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeF
 import { createServer as createHttpServer, type Server } from "node:http";
 import { basename, extname, join, normalize, resolve } from "node:path";
 import { chromium } from "playwright";
+import {
+  V2_ANALYSIS_HEIGHT,
+  V2_ANALYSIS_WIDTH,
+  V2_ZERO_TEXT_CSS,
+  analyzeFramePairV2,
+  computeEdgeGrid16x9,
+  evaluatePanPhaseScore,
+  isSteadyRefFrame,
+  multiFeatureDistance,
+  stageRectToNormalizedBbox,
+  viterbiAlignClips,
+  type FrameAnalysisV2,
+  type SpriteDomBbox,
+  type ViterbiClipInput,
+} from "./visual-metrics-lib.js";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const DIST_DIR = join(ROOT, "dist");
@@ -55,6 +69,9 @@ const MIME: Record<string, string> = {
   ".ttf": "font/ttf",
 };
 
+type MetricsMode = "v2" | "legacy";
+type AlignMode = "viterbi" | "greedy";
+
 type Cli = {
   scripts: string[];
   video: string;
@@ -65,6 +82,11 @@ type Cli = {
   startHintSec: number;
   endHintSec: number | null;
   alignFromSec: number | null;
+  fromPage: number;
+  toPage: number | null;
+  metricsMode: MetricsMode;
+  alignMode: AlignMode;
+  zeroText: boolean;
 };
 
 function parseArgs(argv: readonly string[]): Cli {
@@ -78,6 +100,11 @@ function parseArgs(argv: readonly string[]): Cli {
     startHintSec: 0,
     endHintSec: null,
     alignFromSec: null,
+    fromPage: 0,
+    toPage: null,
+    metricsMode: "v2",
+    alignMode: "viterbi",
+    zeroText: true,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -85,11 +112,26 @@ function parseArgs(argv: readonly string[]): Cli {
     else if (a === "--video") cli.video = resolve(argv[++i] ?? "");
     else if (a === "--assets") cli.assets = resolve(argv[++i] ?? cli.assets);
     else if (a === "--out" || a === "--out-dir") cli.outDir = resolve(argv[++i] ?? cli.outDir);
-    else if (a === "--max-clips") cli.maxClips = Math.max(1, Number.parseInt(argv[++i] ?? "12", 10) || 12);
+    else if (a === "--max-clips") cli.maxClips = Math.max(0, Number.parseInt(argv[++i] ?? "12", 10) || 12);
     else if (a === "--max-time") cli.maxTimeSec = Math.max(10, Number.parseInt(argv[++i] ?? "180", 10) || 180);
     else if (a === "--start-sec") cli.startHintSec = Math.max(0, Number.parseFloat(argv[++i] ?? "0") || 0);
     else if (a === "--end-sec") cli.endHintSec = Number.parseFloat(argv[++i] ?? "") || null;
     else if (a === "--align-from") cli.alignFromSec = Number.parseFloat(argv[++i] ?? "") || null;
+    else if (a === "--from-page") cli.fromPage = Math.max(0, Number.parseInt(argv[++i] ?? "0", 10) || 0);
+    else if (a === "--to-page") cli.toPage = Number.parseInt(argv[++i] ?? "", 10);
+    else if (a === "--metrics") {
+      const m = (argv[++i] ?? "v2").trim().toLowerCase();
+      if (m !== "v2" && m !== "legacy") throw new Error(`--metrics invalide : ${m} (attendu v2 ou legacy)`);
+      cli.metricsMode = m;
+    } else if (a === "--align") {
+      const m = (argv[++i] ?? "viterbi").trim().toLowerCase();
+      if (m !== "viterbi" && m !== "greedy") throw new Error(`--align invalide : ${m} (attendu viterbi ou greedy)`);
+      cli.alignMode = m;
+    } else if (a === "--zero-text") {
+      cli.zeroText = true;
+    } else if (a === "--no-zero-text") {
+      cli.zeroText = false;
+    }
   }
   if (!cli.video) throw new Error("Option --video <fichier.webm|mp4> obligatoire");
   return cli;
@@ -98,6 +140,8 @@ function parseArgs(argv: readonly string[]): Cli {
 type FrameFeature = {
   /** Grille 16×9 RGB (432 entiers 0..255). */
   sig: number[];
+  /** Grille 16×9 d'énergie de gradients Sobel (144 entiers 0..255, v2). */
+  edgeSig?: number[];
   /** Luminance moyenne (0..255). */
   luma: number;
   /** Énergie de mouvement inter-frames (0..255). */
@@ -110,6 +154,7 @@ type FrameFeature = {
 type VideoIndex = {
   video: string;
   fps: number;
+  version?: number;
   frames: FrameFeature[];
 };
 
@@ -126,7 +171,6 @@ const CELL_WEIGHTS: number[] = (() => {
 })();
 
 function extractFrameFeature(cur: Uint8Array, prev: Uint8Array | null): FrameFeature {
-  // 1. Signature 16×9 (blocs 4×4 de 64×36) + luminance moyenne
   const sig = new Array<number>(GW * GH * 3);
   let lumaSum = 0;
   for (let gy = 0; gy < GH; gy++) {
@@ -155,10 +199,10 @@ function extractFrameFeature(cur: Uint8Array, prev: Uint8Array | null): FrameFea
     }
   }
   const luma = Math.round((lumaSum / (GW * GH)) * 10) / 10;
+  const edgeSig = computeEdgeGrid16x9(cur, FW, FH);
 
-  if (!prev) return { sig, luma, motion: 0, dx: 0, dy: 0 };
+  if (!prev) return { sig, edgeSig, luma, motion: 0, dx: 0, dy: 0 };
 
-  // 2. Énergie de mouvement (hors texte bas/centre pondéré)
   let diffSum = 0;
   let weightSum = 0;
   for (let y = 0; y < FH; y++) {
@@ -171,7 +215,6 @@ function extractFrameFeature(cur: Uint8Array, prev: Uint8Array | null): FrameFea
   }
   const motion = Math.round((diffSum / weightSum) * 10) / 10;
 
-  // 3. Flux optique grossier par recherche SAD ±3 px sur la zone centrale 48×24 (si mouvement notable)
   let bestDx = 0;
   let bestDy = 0;
   if (motion > 1.5) {
@@ -194,23 +237,23 @@ function extractFrameFeature(cur: Uint8Array, prev: Uint8Array | null): FrameFea
       }
     }
   }
-  return { sig, luma, motion, dx: bestDx, dy: bestDy };
+  return { sig, edgeSig, luma, motion, dx: bestDx, dy: bestDy };
 }
 
 /** Extrait (ou charge depuis cache) les features temporelles d'une vidéo via ffmpeg pipe. */
 async function indexVideo(videoPath: string, cacheDir: string, startSec = 0, endSec: number | null = null): Promise<VideoIndex> {
   const st = statSync(videoPath);
   const hash = createHash("sha1")
-    .update(`${videoPath}:${st.size}:${st.mtimeMs}:${INDEX_FPS}:${startSec}:${endSec ?? "end"}`)
+    .update(`v2:${videoPath}:${st.size}:${st.mtimeMs}:${INDEX_FPS}:${startSec}:${endSec ?? "end"}`)
     .digest("hex")
     .slice(0, 12);
-  const cachePath = join(cacheDir, `index-${basename(videoPath).replace(/[^a-z0-9._-]/gi, "_").slice(0, 40)}-${hash}.json`);
+  const cachePath = join(cacheDir, `index-v2-${basename(videoPath).replace(/[^a-z0-9._-]/gi, "_").slice(0, 40)}-${hash}.json`);
   if (existsSync(cachePath)) {
-    console.log(`[compare-motion] index en cache : ${cachePath}`);
+    console.log(`[compare-motion] index v2 en cache : ${cachePath}`);
     return JSON.parse(readFileSync(cachePath, "utf8")) as VideoIndex;
   }
 
-  console.log(`[compare-motion] indexation ffmpeg (${INDEX_FPS} fps) : ${basename(videoPath)}...`);
+  console.log(`[compare-motion] indexation ffmpeg v2 (${INDEX_FPS} fps, RGB+Sobel) : ${basename(videoPath)}...`);
   const args = ["-v", "error"];
   if (startSec > 0) args.push("-ss", String(startSec));
   if (endSec !== null && endSec > startSec) args.push("-t", String(endSec - startSec));
@@ -230,7 +273,7 @@ async function indexVideo(videoPath: string, cacheDir: string, startSec = 0, end
       while (offset + FRAME_BYTES <= buf.length) {
         const frame = new Uint8Array(buf.subarray(offset, offset + FRAME_BYTES));
         frames.push(extractFrameFeature(frame, prev));
-        prev = new Uint8Array(frame); // copie dédiée
+        prev = new Uint8Array(frame);
         offset += FRAME_BYTES;
       }
       leftover = offset < buf.length ? Buffer.from(buf.subarray(offset)) : Buffer.alloc(0);
@@ -242,25 +285,39 @@ async function indexVideo(videoPath: string, cacheDir: string, startSec = 0, end
     });
   });
 
-  const index: VideoIndex = { video: videoPath, fps: INDEX_FPS, frames };
+  const index: VideoIndex = { video: videoPath, fps: INDEX_FPS, version: 2, frames };
   mkdirSync(cacheDir, { recursive: true });
   writeFileSync(cachePath, JSON.stringify(index));
   console.log(`[compare-motion] ${frames.length} frames indexées (${(frames.length / INDEX_FPS).toFixed(1)}s)`);
   return index;
 }
 
-/** Distance visuelle pondérée (0 = identique, 255 = opposé) entre deux signatures 16×9 RGB. */
-function visualDistance(a: readonly number[], b: readonly number[]): number {
-  let sum = 0;
-  let wSum = 0;
-  for (let cell = 0; cell < GW * GH; cell++) {
-    const w = CELL_WEIGHTS[cell]!;
-    const i = cell * 3;
-    const d = (Math.abs(a[i]! - b[i]!) + Math.abs(a[i + 1]! - b[i + 1]!) + Math.abs(a[i + 2]! - b[i + 2]!)) / 3;
-    sum += d * w;
-    wSum += w;
-  }
-  return sum / wSum;
+/** Extrait une unique frame RGB24 à la résolution cible via ffmpeg (rapide avec `-ss` avant `-i`). */
+function extractSingleFrameRgb(videoPath: string, timeSec: number, width: number, height: number): Uint8Array | null {
+  const expected = width * height * 3;
+  const res = spawnSync(
+    "ffmpeg",
+    [
+      "-v",
+      "error",
+      "-ss",
+      Math.max(0, timeSec).toFixed(3),
+      "-i",
+      videoPath,
+      "-frames:v",
+      "1",
+      "-vf",
+      `scale=${width}:${height}:flags=bicubic,setsar=1`,
+      "-f",
+      "rawvideo",
+      "-pix_fmt",
+      "rgb24",
+      "pipe:1",
+    ],
+    { maxBuffer: expected + 1024 * 64 },
+  );
+  if (res.status !== 0 || !res.stdout || res.stdout.length < expected) return null;
+  return new Uint8Array(res.stdout.subarray(0, expected));
 }
 
 function pearson(a: readonly number[], b: readonly number[]): number {
@@ -311,6 +368,7 @@ type KagEventLog = {
   state: string;
   bg: string | null;
   sprites: string[];
+  spriteRects: SpriteDomBbox[];
   transition: string | null;
   activeAnims: number;
 };
@@ -362,21 +420,18 @@ function startStaticServer(distDir: string, assetsRoot: string): Promise<{ serve
   });
 }
 
-/** Enregistre les scripts cibles en vidéo continue WebM + journal KAG horodaté. */
+/** Enregistre les scripts cibles en vidéo continue WebM + journal KAG horodaté + BBox DOM des sprites. */
 async function captureWebSession(
-  scripts: readonly string[],
-  assetsRoot: string,
-  outDir: string,
-  maxTimeSec: number,
+  cli: Cli,
 ): Promise<{ videoPath: string; events: KagEventLog[] }> {
-  const { server, baseUrl } = await startStaticServer(DIST_DIR, assetsRoot);
+  const { server, baseUrl } = await startStaticServer(DIST_DIR, cli.assets);
   const browser = await chromium.launch({ headless: true });
-  const rawVideoDir = join(outDir, "raw-web");
+  const rawVideoDir = join(cli.outDir, "raw-web");
   mkdirSync(rawVideoDir, { recursive: true });
 
   const chainNext: Record<string, { to: string }[]> = {};
-  for (let i = 0; i < scripts.length - 1; i++) {
-    chainNext[scripts[i]!] = [{ to: scripts[i + 1]! }];
+  for (let i = 0; i < cli.scripts.length - 1; i++) {
+    chainNext[cli.scripts[i]!] = [{ to: cli.scripts[i + 1]! }];
   }
 
   const events: KagEventLog[] = [];
@@ -384,7 +439,7 @@ async function captureWebSession(
 
   try {
     const context = await browser.newContext({
-      viewport: { width: 1280, height: 720 },
+      viewport: { width: 1024, height: 576 },
       serviceWorkers: "block",
       recordVideo: { dir: rawVideoDir, size: { width: 640, height: 360 } },
     });
@@ -398,12 +453,13 @@ async function captureWebSession(
           "mahoyo.settings",
           JSON.stringify({
             language: "fr",
-            skipUnread: false,
+            skipUnread: true,
             display: {
               textSpeedUnread: 0,
               textSpeedRead: 0,
               instantUnreadPage: true,
               instantReadPage: true,
+              fastForwardScope: "all",
               stopAnimations: false,
               reduceMotion: false,
             },
@@ -420,38 +476,42 @@ async function captureWebSession(
         contentType: "application/json",
         body: JSON.stringify({
           version: 1,
-          first: scripts[0]!,
+          first: cli.scripts[0]!,
           next: chainNext,
-          chapters: [{ id: "cmp", label: "Compare", file: scripts[0]!, arc: "Compare" }],
+          chapters: [{ id: "cmp", label: "Compare", file: cli.scripts[0]!, arc: "Compare" }],
         }),
       }),
     );
 
-    await page.goto(`${baseUrl}/?review=1#/title`, { waitUntil: "domcontentloaded", timeout: 20_000 });
-    await page.locator(".mh-ui-new-game").waitFor({ state: "visible", timeout: 20_000 });
+    await page.goto(`${baseUrl}/?review=1#/title`, { waitUntil: "domcontentloaded", timeout: 25_000 });
+    await page.locator(".mh-ui-new-game").waitFor({ state: "visible", timeout: 25_000 });
     await page.locator(".mh-ui-new-game").click();
 
-    // Masque le HUD de revue pour ne pas polluer les captures comparatives
-    await page.addStyleTag({ content: "#mh-review-hud, #mh-review-help, #mh-review-toast { display: none !important; }" });
+    const hideCss = [
+      "#mh-review-hud, #mh-review-help, #mh-review-toast { display: none !important; }",
+      cli.zeroText ? V2_ZERO_TEXT_CSS : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    await page.addStyleTag({ content: hideCss });
 
-    let seenGame = false;
-    let lastStaticAt = 0;
-    const deadline = Date.now() + maxTimeSec * 1000;
-
-    while (Date.now() < deadline) {
-      const sample = await page.evaluate(() => {
+    const readSample = async () =>
+      page.evaluate(() => {
         const rev = (window as unknown as {
           __mhReview?: {
             snapshot(): {
               state: string;
+              mode: string;
               script: { scriptName: string | null; page: number | null; instruction: number | null };
-              scene: { bg: string | null; sprites: { storage: string }[] };
-              transition: { method: string; time: number } | null;
+              scene: {
+                bg: string | null;
+                sprites: { id: string; storage: string; x: number; y: number; z: number; opacity: number; visible?: boolean }[];
+              };
+              transition: { method: string; timeMs?: number; time?: number } | null;
             };
           };
         }).__mhReview;
         const snap = rev?.snapshot() ?? null;
-        // Compte uniquement les animations FINIES de scène (ignore l'indicateur de clic ET les boucles infinies loop=1).
         const activeAnims = document.getAnimations().filter((a) => {
           const eff = a.effect as KeyframeEffect | null;
           const target = eff?.target as HTMLElement | null;
@@ -462,24 +522,154 @@ async function captureWebSession(
           return a.playState === "running";
         }).length;
         const choices = document.querySelectorAll(".mh-ui-choices button").length;
-        return { snap, activeAnims, choices };
+
+        const stageEl = document.getElementById("stage");
+        const stageRect = stageEl?.getBoundingClientRect() ?? null;
+        const rawSpriteRects: {
+          id: string;
+          storage: string;
+          left: number;
+          top: number;
+          width: number;
+          height: number;
+          stageX?: number;
+          stageY?: number;
+          z?: number;
+        }[] = [];
+
+        if (stageRect && snap) {
+          const metaById = new Map(snap.scene.sprites.map((s) => [s.id, s]));
+          const els = document.querySelectorAll<HTMLElement>("#stage-sprites [data-sprite-id]");
+          for (const el of els) {
+            const id = el.dataset.spriteId ?? "";
+            const meta = metaById.get(id);
+            if (!meta || meta.visible === false || meta.opacity <= 0.05) continue;
+            const style = getComputedStyle(el);
+            if (style.display === "none" || style.visibility === "hidden" || Number.parseFloat(style.opacity || "1") <= 0.05) {
+              continue;
+            }
+            const r = el.getBoundingClientRect();
+            if (r.width <= 1 || r.height <= 1) continue;
+            rawSpriteRects.push({
+              id,
+              storage: meta.storage,
+              left: r.left,
+              top: r.top,
+              width: r.width,
+              height: r.height,
+              stageX: meta.x,
+              stageY: meta.y,
+              z: meta.z,
+            });
+          }
+        }
+        return {
+          snap,
+          activeAnims,
+          choices,
+          stageRect: stageRect
+            ? { left: stageRect.left, top: stageRect.top, width: stageRect.width, height: stageRect.height }
+            : null,
+          rawSpriteRects,
+        };
       });
 
+    // Attente démarrage (sortie de l'écran titre)
+    const bootDeadline = Date.now() + 20_000;
+    while (Date.now() < bootDeadline) {
+      const { snap } = await readSample();
+      if (snap && snap.state !== "title" && snap.state !== "loading") break;
+      await page.waitForTimeout(40);
+    }
+
+    // Avance rapide optionnelle jusqu'à `--from-page`
+    if (cli.fromPage > 0) {
+      console.log(`[compare-motion] avance rapide jusqu'à la page ${cli.fromPage}…`);
+      let ctrlHeld = false;
+      const ffDeadline = Date.now() + 120_000;
+      while (Date.now() < ffDeadline) {
+        const { snap, choices } = await readSample();
+        if (!snap) {
+          await page.waitForTimeout(40);
+          continue;
+        }
+        if (snap.state === "title") break;
+        const curPage = snap.script.page;
+        if (curPage !== null && curPage >= cli.fromPage) break;
+        if (snap.state === "waiting-choice" && choices > 0) {
+          if (ctrlHeld) {
+            await page.keyboard.up("Control").catch(() => undefined);
+            ctrlHeld = false;
+          }
+          await page.locator(".mh-ui-choices button").first().click().catch(() => undefined);
+          await page.waitForTimeout(40);
+          continue;
+        }
+        const remaining = curPage !== null ? cli.fromPage - curPage : 10;
+        if (remaining > 2) {
+          if (!ctrlHeld) {
+            await page.keyboard.down("Control").catch(() => undefined);
+            ctrlHeld = true;
+          }
+          await page.waitForTimeout(40);
+        } else {
+          if (ctrlHeld) {
+            await page.keyboard.up("Control").catch(() => undefined);
+            ctrlHeld = false;
+          }
+          if (snap.state === "waiting-click") {
+            await page.keyboard.press("Enter").catch(() => undefined);
+            await page.waitForTimeout(60);
+          } else {
+            await page.waitForTimeout(40);
+          }
+        }
+      }
+      if (ctrlHeld) await page.keyboard.up("Control").catch(() => undefined);
+    }
+
+    let seenGame = false;
+    let lastStaticAt = 0;
+    const deadline = Date.now() + cli.maxTimeSec * 1000;
+
+    while (Date.now() < deadline) {
+      const sample = await readSample();
       const tSec = Math.round(((Date.now() - recordStart) / 1000) * 100) / 100;
       const snap = sample.snap;
       if (snap) {
         if (snap.state !== "title" && snap.state !== "loading") seenGame = true;
         if (seenGame && snap.state === "title") break;
+        if (cli.toPage !== null && snap.script.page !== null && snap.script.page > cli.toPage) break;
 
+        const spriteRects: SpriteDomBbox[] = [];
+        if (sample.stageRect) {
+          for (const sr of sample.rawSpriteRects) {
+            const bbox = stageRectToNormalizedBbox(sr, sample.stageRect);
+            if (!bbox) continue;
+            // Ignore les fonds noirs/pleins écrans qui couvrent >= 95 % de la scène
+            if (sr.storage === "black" || (bbox.x1 - bbox.x0 >= 0.96 && bbox.y1 - bbox.y0 >= 0.96)) continue;
+            spriteRects.push({
+              id: sr.id,
+              storage: sr.storage,
+              bbox,
+              stageX: sr.stageX,
+              stageY: sr.stageY,
+              z: sr.z,
+            });
+          }
+        }
+
+        const transMs = snap.transition?.timeMs ?? snap.transition?.time ?? 0;
         events.push({
           tSec,
-          script: snap.script.scriptName ?? scripts[0]!,
+          script: snap.script.scriptName ?? cli.scripts[0]!,
           page: snap.script.page,
           instruction: snap.script.instruction,
           state: snap.state,
           bg: snap.scene.bg,
           sprites: snap.scene.sprites.map((s) => s.storage),
-          transition: snap.transition ? `${snap.transition.method}(${snap.transition.time}ms)` : null,
+          spriteRects,
+          transition: snap.transition ? `${snap.transition.method}(${transMs}ms)` : null,
           activeAnims: sample.activeAnims,
         });
 
@@ -488,11 +678,9 @@ async function captureWebSession(
           lastStaticAt = 0;
         } else if (snap.state === "waiting-click") {
           if (sample.activeAnims > 0 || snap.transition) {
-            // Laisse les animations et transitions se dérouler en temps réel !
             lastStaticAt = 0;
           } else {
             if (lastStaticAt === 0) lastStaticAt = Date.now();
-            // Maintient 350 ms sur l'état posé (pour capturer les effets continus) puis avance
             if (Date.now() - lastStaticAt >= 350) {
               await page.keyboard.press("Enter").catch(() => {});
               lastStaticAt = 0;
@@ -532,18 +720,19 @@ type DynamicClip = {
   motionScore: number;
   overallScore: number;
   cutsDetected: number;
+  isLongPan?: boolean;
+  panPhaseScore?: number;
+  v2?: FrameAnalysisV2 | null;
   clipFile: string | null;
 };
 
-/** Découpe les segments dynamiques du web (où mouvement ou transition active) en clips de 1.2 à 8s. */
-function segmentWebClips(webIndex: VideoIndex, events: readonly KagEventLog[]): { startF: number; endF: number; ev: KagEventLog }[] {
+/** Découpe les segments dynamiques/changements de scène du web en clips de 1.2 à 8s. */
+function segmentWebClips(webIndex: VideoIndex, events: readonly KagEventLog[]): { startF: number; endF: number; ev: KagEventLog; settledF: number }[] {
   const fps = webIndex.fps;
   const n = webIndex.frames.length;
-  // Ignorer l'écran titre initial (premiers événements avant state !== "title" et !== "loading")
   const firstGameEv = events.find((e) => e.state !== "title" && e.state !== "loading");
   const startMinF = firstGameEv ? Math.max(0, Math.floor(firstGameEv.tSec * fps)) : 0;
 
-  // Marque chaque frame active (mouvement > 2.2 OU transition/anim KAG en cours OU changement de bg)
   const active = new Uint8Array(n);
   for (let i = startMinF; i < n; i++) {
     if (webIndex.frames[i]!.motion > 2.2) active[i] = 1;
@@ -564,11 +753,10 @@ function segmentWebClips(webIndex: VideoIndex, events: readonly KagEventLog[]): 
       i++;
       continue;
     }
-    const s = Math.max(startMinF, i - 2); // 0.4s avant
+    const s = Math.max(startMinF, i - 2);
     while (i < n && (active[i] || (i + 2 < n && active[i + 2]))) i++;
-    const e = Math.min(n - 1, i + 2); // 0.4s après
+    const e = Math.min(n - 1, i + 2);
     if (e - s >= 5) {
-      // Découpe les très longs clips (> 8s) en tranches de 6s pour un recalage DTW précis
       for (let cur = s; cur < e; cur += 30) {
         const end = Math.min(e, cur + 35);
         if (end - cur >= 5) raw.push({ startF: cur, endF: end });
@@ -585,85 +773,77 @@ function segmentWebClips(webIndex: VideoIndex, events: readonly KagEventLog[]): 
       state: "playing",
       bg: null,
       sprites: [],
+      spriteRects: [],
       transition: null,
       activeAnims: 0,
     };
     for (const e of events) {
-      if (e.tSec <= sec + 0.2) best = e;
+      if (e.tSec <= sec + 0.25) best = e;
       else break;
     }
     return best;
   };
 
-  return raw.map((seg) => ({ ...seg, ev: eventAt(((seg.startF + seg.endF) / 2) / fps) }));
+  return raw.map((seg) => {
+    // Choisit la frame web la plus posée (motion minimale dans la seconde moitié du clip) pour le scoring v2
+    const halfStart = Math.min(seg.endF, seg.startF + Math.floor((seg.endF - seg.startF) * 0.55));
+    let settledF = seg.endF;
+    let bestMot = Infinity;
+    for (let f = halfStart; f <= seg.endF; f++) {
+      const m = webIndex.frames[f]?.motion ?? 99;
+      if (m < bestMot) {
+        bestMot = m;
+        settledF = f;
+      }
+    }
+    return { ...seg, settledF, ev: eventAt(settledF / fps) };
+  });
 }
 
-/** Aligne un clip web sur la vidéo de référence (fenêtre glissante monotone + multi-échelle durée). */
-function alignClipToReference(
+/** Raffine localement un clip web autour d'un ancrage de référence (multi-échelle durée + panoramique 3 phases). */
+function refineClipAtAnchor(
   webFrames: readonly FrameFeature[],
   refFrames: readonly FrameFeature[],
-  searchFromF: number,
-  searchToF: number,
+  anchorRefF: number,
+  windowRadius = 20,
 ): {
   refStartF: number;
   refEndF: number;
+  refSettledF: number;
   visualScore: number;
   transitionScore: number;
   motionScore: number;
   overallScore: number;
   cutsDetected: number;
+  isLongPan: boolean;
+  panPhaseScore: number | undefined;
 } {
   const len = webFrames.length;
-  const midWeb = webFrames[Math.floor(len / 2)]!;
-  const startWeb = webFrames[0]!;
-  const endWeb = webFrames[len - 1]!;
+  const wLuma = webFrames.map((f) => f.luma);
+  const wMotion = webFrames.map((f) => f.motion);
+  const wFlow = webFrames.map((f) => Math.hypot(f.dx, f.dy));
+  const meanMotion = wMotion.reduce((a, b) => a + b, 0) / Math.max(1, len);
+  const isLongPan = len >= 18 && meanMotion >= 1.4;
 
-  // Passe 1 : recherche rapide du meilleur ancrage par 3 frames clés (début, milieu, fin)
-  let bestCenter = Math.min(refFrames.length - 1, Math.max(0, searchFromF));
-  let bestCoarse = Infinity;
-  const lo = Math.max(0, searchFromF);
-  const hi = Math.min(refFrames.length - len, searchToF);
-
-  for (let s = lo; s <= hi; s += 2) {
-    const m = Math.min(refFrames.length - 1, s + Math.floor(len / 2));
-    const e = Math.min(refFrames.length - 1, s + len - 1);
-    // Légère pénalité temporelle plafonnée (+4 unités RGB / 3 min, max +12) uniquement
-    // après le premier ancrage (lo > 0) pour éviter les sauts sur écrans blancs/noirs.
-    const timePenalty = lo > 0 ? Math.min(12, ((s - lo) / (INDEX_FPS * 180)) * 4) : 0;
-    const d =
-      visualDistance(startWeb.sig, refFrames[s]!.sig) * 0.3 +
-      visualDistance(midWeb.sig, refFrames[m]!.sig) * 0.4 +
-      visualDistance(endWeb.sig, refFrames[e]!.sig) * 0.3 +
-      timePenalty;
-    if (d < bestCoarse) {
-      bestCoarse = d;
-      bestCenter = s;
-    }
-  }
-
-  // Passe 2 : raffinement local (±15 frames et échelles durée 0.75×..1.35×)
-  let bestS = bestCenter;
+  let bestS = Math.max(0, Math.min(refFrames.length - len, anchorRefF));
   let bestLen = len;
   let bestScore = -1;
   let bestVisual = 0;
   let bestTrans = 0;
   let bestMotion = 0;
+  let bestPanPhase: number | undefined;
 
-  const wLuma = webFrames.map((f) => f.luma);
-  const wMotion = webFrames.map((f) => f.motion);
-  const wFlow = webFrames.map((f) => Math.hypot(f.dx, f.dy));
-
-  const scales = [0.8, 1.0, 1.25];
+  const scales = isLongPan ? [0.75, 1.0, 1.35, 1.75] : [0.8, 1.0, 1.25];
   for (const scale of scales) {
     const candLen = Math.max(4, Math.round(len * scale));
-    const sLo = Math.max(0, bestCenter - 15);
-    const sHi = Math.min(refFrames.length - candLen, bestCenter + 15);
+    const sLo = Math.max(0, anchorRefF - windowRadius);
+    const sHi = Math.min(refFrames.length - candLen, anchorRefF + windowRadius);
     for (let s = sLo; s <= sHi; s++) {
       const slice = refFrames.slice(s, s + candLen);
       let visDistSum = 0;
       for (let k = 0; k < len; k++) {
         const rk = Math.min(slice.length - 1, Math.round((k * (slice.length - 1)) / Math.max(1, len - 1)));
-        visDistSum += visualDistance(webFrames[k]!.sig, slice[rk]!.sig);
+        visDistSum += multiFeatureDistance(webFrames[k]!, slice[rk]!, CELL_WEIGHTS);
       }
       const meanVisDist = visDistSum / len;
       const visualScore = Math.max(0, Math.min(100, Math.round((1 - meanVisDist / 90) * 100)));
@@ -683,7 +863,16 @@ function alignClipToReference(
         Math.min(100, Math.round((motionCorr * 0.45 + Math.max(0, 1 - motionMagDiff / 15) * 0.35 + Math.max(0, 1 - flowDiff / 2.5) * 0.2) * 100)),
       );
 
-      const overall = Math.round(visualScore * 0.5 + transitionScore * 0.25 + motionScore * 0.25);
+      let panScoreVal: number | undefined;
+      let overall: number;
+      if (isLongPan) {
+        const pan = evaluatePanPhaseScore(webFrames, slice, CELL_WEIGHTS);
+        panScoreVal = pan.panScore;
+        overall = Math.round(visualScore * 0.35 + pan.panScore * 0.35 + transitionScore * 0.15 + motionScore * 0.15);
+      } else {
+        overall = Math.round(visualScore * 0.5 + transitionScore * 0.25 + motionScore * 0.25);
+      }
+
       if (overall > bestScore) {
         bestScore = overall;
         bestS = s;
@@ -691,11 +880,11 @@ function alignClipToReference(
         bestVisual = visualScore;
         bestTrans = transitionScore;
         bestMotion = motionScore;
+        bestPanPhase = panScoreVal;
       }
     }
   }
 
-  // Détecte les sauts/cuts isolés dans le web qui n'existent pas dans la référence
   let cutsDetected = 0;
   const rSlice = refFrames.slice(bestS, bestS + bestLen);
   const rLumaResampled = resample(rSlice.map((f) => f.luma), len);
@@ -705,15 +894,67 @@ function alignClipToReference(
     if (dw > 35 && dr < 15) cutsDetected += 1;
   }
 
+  // Steady-state gating : sélectionne la frame de référence posée dans la seconde moitié du clip (+3 frames de marge)
+  const webSettled = webFrames[len - 1]!;
+  const candLo = Math.min(refFrames.length - 1, bestS + Math.floor(bestLen * 0.5));
+  const candHi = Math.min(refFrames.length - 1, bestS + bestLen + 5);
+  let refSettledF = Math.min(refFrames.length - 1, bestS + bestLen - 1);
+  let bestSettledCost = Infinity;
+  for (let rf = candLo; rf <= candHi; rf++) {
+    const d = multiFeatureDistance(webSettled, refFrames[rf]!, CELL_WEIGHTS);
+    const steadyPen = isSteadyRefFrame(refFrames, rf, 2, 1.4) ? 0 : 8.0;
+    if (d + steadyPen < bestSettledCost) {
+      bestSettledCost = d + steadyPen;
+      refSettledF = rf;
+    }
+  }
+
   return {
     refStartF: bestS,
     refEndF: bestS + bestLen - 1,
+    refSettledF,
     visualScore: bestVisual,
     transitionScore: bestTrans,
     motionScore: bestMotion,
     overallScore: Math.max(0, bestScore - cutsDetected * 8),
     cutsDetected,
+    isLongPan,
+    panPhaseScore: bestPanPhase,
   };
+}
+
+/** Aligne un clip web sur la référence en mode glouton (repli `--align greedy`). */
+function alignClipGreedy(
+  webFrames: readonly FrameFeature[],
+  refFrames: readonly FrameFeature[],
+  searchFromF: number,
+  searchToF: number,
+) {
+  const len = webFrames.length;
+  const midWeb = webFrames[Math.floor(len / 2)]!;
+  const startWeb = webFrames[0]!;
+  const endWeb = webFrames[len - 1]!;
+
+  let bestCenter = Math.min(refFrames.length - 1, Math.max(0, searchFromF));
+  let bestCoarse = Infinity;
+  const lo = Math.max(0, searchFromF);
+  const hi = Math.min(refFrames.length - len, searchToF);
+
+  for (let s = lo; s <= hi; s += 2) {
+    const m = Math.min(refFrames.length - 1, s + Math.floor(len / 2));
+    const e = Math.min(refFrames.length - 1, s + len - 1);
+    const timePenalty = lo > 0 ? Math.min(12, ((s - lo) / (INDEX_FPS * 180)) * 4) : 0;
+    const d =
+      multiFeatureDistance(startWeb, refFrames[s]!, CELL_WEIGHTS) * 0.3 +
+      multiFeatureDistance(midWeb, refFrames[m]!, CELL_WEIGHTS) * 0.4 +
+      multiFeatureDistance(endWeb, refFrames[e]!, CELL_WEIGHTS) * 0.3 +
+      timePenalty;
+    if (d < bestCoarse) {
+      bestCoarse = d;
+      bestCenter = s;
+    }
+  }
+  return refineClipAtAnchor(webFrames, refFrames, bestCenter, 15);
 }
 
 /** Génère un mini-clip MP4 3 panneaux (Original | Diff amplifié | Web) synchronisé. */
@@ -780,7 +1021,7 @@ function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
 
-function buildHtmlReport(scripts: readonly string[], refVideo: string, clips: readonly DynamicClip[]): string {
+function buildHtmlReport(cli: Cli, clips: readonly DynamicClip[]): string {
   const groups = new Map<string, DynamicClip[]>();
   for (const c of clips) {
     const arr = groups.get(c.category) ?? [];
@@ -788,21 +1029,39 @@ function buildHtmlReport(scripts: readonly string[], refVideo: string, clips: re
     groups.set(c.category, arr);
   }
   const avgOverall = clips.length ? Math.round(clips.reduce((s, c) => s + c.overallScore, 0) / clips.length) : 0;
-  const badCount = clips.filter((c) => c.overallScore < 75).length;
+  const badCount = clips.filter((c) => (c.v2 ? c.v2.flagged : c.overallScore < 75)).length;
+  const shiftedCount = clips.filter((c) => c.v2?.shift.shifted).length;
 
-  const badge = (score: number): string => {
-    const cls = score >= 85 ? "ok" : score >= 70 ? "warn" : "bad";
-    return `<span class="badge ${cls}">${score}%</span>`;
+  const badge = (score: number, okThresh = 85, warnThresh = 70): string => {
+    const cls = score >= okThresh ? "ok" : score >= warnThresh ? "warn" : "bad";
+    return `<span class="badge ${cls}">${Math.round(score)}%</span>`;
   };
 
   const cards = clips
-    .map(
-      (c) => `
+    .map((c) => {
+      const v2Block = c.v2
+        ? `<div class="v2-box ${c.v2.flagged ? "flagged" : "clean"}">
+             <div><strong>Algo v2</strong> : Hybride ${badge(c.v2.hybridScorePct, 40, 18)} · GMS ${badge(c.v2.gmsMeanPct, 84, 78)} · EdgeCos ${badge(c.v2.edgeCosPct, 55, 38)} · Tiled-SSIM(W3) ${badge(c.v2.tileWorst3SsimPct, 45, 30)} · Masque ${c.v2.maskedPct.toFixed(0)}%</div>
+             <div class="v2-diag">${escapeHtml(c.v2.diagnosticSummary)}</div>
+             ${
+               c.v2.spriteDiagnostics.length > 0
+                 ? `<ul class="sprite-list">${c.v2.spriteDiagnostics
+                     .map(
+                       (sp) =>
+                         `<li class="${sp.shifted ? "shifted" : "aligned"}">${escapeHtml(sp.summary)} <span class="meta">(pic ${sp.peakScore.toFixed(2)} vs ${sp.alignedScore.toFixed(2)})</span></li>`,
+                     )
+                     .join("")}</ul>`
+                 : ""
+             }
+           </div>`
+        : "";
+
+      return `
     <article class="card" data-cat="${escapeHtml(c.category)}" data-score="${c.overallScore}">
       <header>
         <div>
           <strong>#${c.id} — ${escapeHtml(c.script)} p${c.page ?? "?"}:i${c.instruction ?? "?"}</strong>
-          <span class="meta">catégorie: <code>${escapeHtml(c.category)}</code> · bg: <code>${escapeHtml(c.bg ?? "none")}</code>${c.transition ? ` · ${escapeHtml(c.transition)}` : ""}</span>
+          <span class="meta">catégorie: <code>${escapeHtml(c.category)}</code> · bg: <code>${escapeHtml(c.bg ?? "none")}</code>${c.transition ? ` · ${escapeHtml(c.transition)}` : ""}${c.isLongPan ? ` · panoramique (phase ${c.panPhaseScore ?? "?"}%)` : ""}</span>
         </div>
         <div class="scores">
           Global ${badge(c.overallScore)} · Visuel ${badge(c.visualScore)} · Transition ${badge(c.transitionScore)} · Mouvement ${badge(c.motionScore)}
@@ -810,6 +1069,7 @@ function buildHtmlReport(scripts: readonly string[], refVideo: string, clips: re
         </div>
       </header>
       <p class="times">Original: ${c.refStartSec.toFixed(1)}s → ${c.refEndSec.toFixed(1)}s | Web: ${c.webStartSec.toFixed(1)}s → ${c.webEndSec.toFixed(1)}s | Sprites: <code>${escapeHtml(c.sprites.join(", ") || "aucun")}</code></p>
+      ${v2Block}
       ${
         c.clipFile
           ? `<div class="video-wrap">
@@ -823,17 +1083,17 @@ function buildHtmlReport(scripts: readonly string[], refVideo: string, clips: re
                 <button type="button" onclick="step(this, 1/15)">+1 img ▶</button>
               </div>
             </div>`
-          : `<p class="meta">Clip vidéo non généré (score au-dessus du top ${clips.filter((x) => x.clipFile).length} pires écarts).</p>`
+          : `<p class="meta">Clip vidéo non généré (hors top ${clips.filter((x) => x.clipFile).length} pires écarts).</p>`
       }
-    </article>`,
-    )
+    </article>`;
+    })
     .join("\n");
 
   return `<!doctype html>
 <html lang="fr">
 <head>
 <meta charset="utf-8" />
-<title>Motion-Diff — ${escapeHtml(scripts.join(", "))}</title>
+<title>Motion-Diff (${cli.metricsMode}) — ${escapeHtml(cli.scripts.join(", "))}</title>
 <style>
   body { margin: 0; padding: 24px; background: #0c141d; color: #e8f1f3; font: 14px/1.5 system-ui, sans-serif; }
   h1 { margin: 0 0 6px; font-size: 20px; }
@@ -846,6 +1106,12 @@ function buildHtmlReport(scripts: readonly string[], refVideo: string, clips: re
   .badge.ok { background: #164438; color: #7af0c2; }
   .badge.warn { background: #4d3b14; color: #ffd479; }
   .badge.bad { background: #5a1c22; color: #ff9aa2; }
+  .v2-box { margin: 8px 0 12px; padding: 8px 12px; border-radius: 6px; font-size: 12.5px; background: #0e1a26; border-left: 3px solid #2e6b5e; }
+  .v2-box.flagged { border-left-color: #e05263; background: #1d141c; }
+  .v2-diag { margin-top: 4px; font-weight: 600; color: #f0f6f8; }
+  .sprite-list { margin: 6px 0 0 18px; padding: 0; }
+  .sprite-list li.shifted { color: #ff9aa2; font-weight: 600; }
+  .sprite-list li.aligned { color: #8fd9bf; }
   .video-wrap { max-width: 1120px; }
   .labels { display: grid; grid-template-columns: repeat(3, 1fr); font-size: 12px; color: #9ec5d4; text-align: center; margin-bottom: 4px; }
   video { width: 100%; border-radius: 6px; background: #000; display: block; }
@@ -855,12 +1121,12 @@ function buildHtmlReport(scripts: readonly string[], refVideo: string, clips: re
 </style>
 </head>
 <body>
-  <h1>Comparaison Motion-Diff : ${escapeHtml(scripts.join(" → "))}</h1>
-  <p class="meta">Référence : <code>${escapeHtml(basename(refVideo))}</code> · Trié du plus gros écart au plus petit</p>
+  <h1>Comparaison Motion-Diff (${escapeHtml(cli.metricsMode.toUpperCase())} · ${escapeHtml(cli.alignMode)} · ${cli.zeroText ? "Zero-Text" : "Texte visible"}) : ${escapeHtml(cli.scripts.join(" → "))}</h1>
+  <p class="meta">Référence : <code>${escapeHtml(basename(cli.video))}</code> · Trié par sévérité</p>
   <div class="summary">
-    <div><strong>${clips.length}</strong> clips dynamiques analysés</div>
-    <div>Score moyen : ${badge(avgOverall)}</div>
-    <div>Clips &lt; 75 % : <strong>${badCount}</strong></div>
+    <div><strong>${clips.length}</strong> clips analysés</div>
+    <div>Score motion moyen : ${badge(avgOverall)}</div>
+    <div>Anomalies signalées : <strong>${badCount}</strong>${cli.metricsMode === "v2" ? ` (dont <strong>${shiftedCount}</strong> décalage(s) géométrique(s))` : ""}</div>
     <div>Classes : ${[...groups.entries()].map(([k, v]) => `<code>${escapeHtml(k)}</code> (${v.length})`).join(" · ")}</div>
   </div>
   ${cards}
@@ -888,24 +1154,46 @@ async function main(): Promise<void> {
   mkdirSync(cli.outDir, { recursive: true });
   const cacheDir = join(ROOT, "reports", "video-cache");
 
-  // 1. Indexation de la vidéo de référence (mise en cache sur disque)
+  // 1. Indexation de la vidéo de référence (RGB + Sobel 16×9, mise en cache sur disque)
   const refIndex = await indexVideo(cli.video, cacheDir, cli.startHintSec, cli.endHintSec);
 
-  // 2. Capture vidéo continue + journal KAG du port Web
-  console.log(`[compare-motion] capture Playwright : ${cli.scripts.join(" → ")}...`);
-  const { videoPath: webVideo, events } = await captureWebSession(cli.scripts, cli.assets, cli.outDir, cli.maxTimeSec);
+  // 2. Capture vidéo continue + journal KAG + BBox DOM sprites
+  console.log(
+    `[compare-motion] capture Playwright : ${cli.scripts.join(" → ")} (metrics=${cli.metricsMode}, align=${cli.alignMode}, zeroText=${cli.zeroText})...`,
+  );
+  const { videoPath: webVideo, events } = await captureWebSession(cli);
   if (!webVideo || !existsSync(webVideo)) throw new Error("Échec de l'enregistrement vidéo Playwright");
   const webIndex = await indexVideo(webVideo, cli.outDir);
 
-  // 3. Découpage en clips dynamiques + alignement monotone sur la référence
+  // 3. Découpage en clips + alignement global Viterbi DP (ou repli greedy)
   const segments = segmentWebClips(webIndex, events);
-  console.log(`[compare-motion] ${segments.length} clip(s) dynamique(s) détecté(s)`);
+  console.log(`[compare-motion] ${segments.length} clip(s) détecté(s)`);
+
+  const startMinRefF =
+    cli.alignFromSec !== null ? Math.max(0, Math.round((cli.alignFromSec - cli.startHintSec) * INDEX_FPS)) : 0;
+
+  let viterbiAnchors: number[] | null = null;
+  if (cli.alignMode === "viterbi" && segments.length > 0) {
+    const vInputs: ViterbiClipInput[] = segments.map((seg) => {
+      const subFrames = webIndex.frames.slice(seg.startF, seg.endF + 1);
+      const meanLuma = subFrames.reduce((acc, f) => acc + f.luma, 0) / Math.max(1, subFrames.length);
+      const meanMotion = subFrames.reduce((acc, f) => acc + f.motion, 0) / Math.max(1, subFrames.length);
+      return {
+        frames: subFrames,
+        isSolid: meanLuma < 12 || meanLuma > 243,
+        preferSteady: !seg.ev.transition && meanMotion < 1.8,
+      };
+    });
+    viterbiAnchors = viterbiAlignClips(vInputs, refIndex.frames, {
+      fps: INDEX_FPS,
+      cellWeights: CELL_WEIGHTS,
+      startMinRefF,
+      stride: 2,
+    });
+  }
 
   const clips: DynamicClip[] = [];
-  let cursorRefF =
-    cli.alignFromSec !== null
-      ? Math.max(0, Math.round((cli.alignFromSec - cli.startHintSec) * INDEX_FPS))
-      : 0;
+  let cursorRefF = startMinRefF;
   let anchored = cli.alignFromSec !== null;
 
   for (let i = 0; i < segments.length; i++) {
@@ -913,16 +1201,35 @@ async function main(): Promise<void> {
     const subFrames = webIndex.frames.slice(seg.startF, seg.endF + 1);
     const meanLuma = subFrames.reduce((acc, f) => acc + f.luma, 0) / Math.max(1, subFrames.length);
     const isSolidClip = meanLuma < 12 || meanLuma > 243;
-    // Avant le premier ancrage sur une scène non-unie, on balaie toute la vidéo de référence
-    // afin qu'un script en milieu de vidéo (ex. 1-4.ks, 1-5.ks) s'ancre à la bonne minute.
-    const searchFrom = anchored ? Math.max(0, cursorRefF - 25) : cursorRefF;
-    const searchTo = anchored
-      ? Math.min(refIndex.frames.length - 1, cursorRefF + 360 * INDEX_FPS)
-      : refIndex.frames.length - 1;
-    const match = alignClipToReference(subFrames, refIndex.frames, searchFrom, searchTo);
-    if (!isSolidClip && match.overallScore >= 60) {
+
+    const match =
+      viterbiAnchors !== null
+        ? refineClipAtAnchor(subFrames, refIndex.frames, viterbiAnchors[i]!, 20)
+        : alignClipGreedy(
+            subFrames,
+            refIndex.frames,
+            anchored ? Math.max(0, cursorRefF - 25) : cursorRefF,
+            anchored ? Math.min(refIndex.frames.length - 1, cursorRefF + 360 * INDEX_FPS) : refIndex.frames.length - 1,
+          );
+
+    if (viterbiAnchors === null && !isSolidClip && match.overallScore >= 60) {
       cursorRefF = Math.max(cursorRefF, match.refStartF);
       anchored = true;
+    }
+
+    // Analyse v2 sur la paire de frames posées (Pistes 1, 2, 3 & 5)
+    let v2Result: FrameAnalysisV2 | null = null;
+    if (cli.metricsMode === "v2" && !isSolidClip) {
+      const webSettledSec = seg.settledF / webIndex.fps;
+      const refSettledSec = cli.startHintSec + match.refSettledF / refIndex.fps;
+      const webRgb = extractSingleFrameRgb(webVideo, webSettledSec, V2_ANALYSIS_WIDTH, V2_ANALYSIS_HEIGHT);
+      const refRgb = extractSingleFrameRgb(cli.video, refSettledSec, V2_ANALYSIS_WIDTH, V2_ANALYSIS_HEIGHT);
+      if (webRgb && refRgb) {
+        v2Result = analyzeFramePairV2(webRgb, refRgb, V2_ANALYSIS_WIDTH, V2_ANALYSIS_HEIGHT, {
+          zeroTextWeb: cli.zeroText,
+          sprites: seg.ev.spriteRects.length > 0 ? seg.ev.spriteRects : undefined,
+        });
+      }
     }
 
     const cat = seg.ev.transition
@@ -951,12 +1258,25 @@ async function main(): Promise<void> {
       motionScore: match.motionScore,
       overallScore: match.overallScore,
       cutsDetected: match.cutsDetected,
+      isLongPan: match.isLongPan,
+      panPhaseScore: match.panPhaseScore,
+      v2: v2Result,
       clipFile: null,
     });
   }
 
-  // Tri du pire écart au meilleur
-  clips.sort((a, b) => a.overallScore - b.overallScore);
+  // Tri : en mode v2, les clips signalés en premier (du pire score hybride au meilleur), sinon score global
+  clips.sort((a, b) => {
+    if (cli.metricsMode === "v2") {
+      const fa = a.v2?.flagged ? 1 : 0;
+      const fb = b.v2?.flagged ? 1 : 0;
+      if (fa !== fb) return fb - fa;
+      const ha = a.v2?.hybridScorePct ?? a.overallScore;
+      const hb = b.v2?.hybridScorePct ?? b.overallScore;
+      if (ha !== hb) return ha - hb;
+    }
+    return a.overallScore - b.overallScore;
+  });
 
   // 4. Génération des mini-clips MP4 côte-à-côte pour les top N pires écarts
   const clipsDir = join(cli.outDir, "clips");
@@ -980,15 +1300,36 @@ async function main(): Promise<void> {
   const slug = cli.scripts.join("_").replace(/[^a-z0-9_-]/gi, "");
   const jsonPath = join(cli.outDir, `motion-diff-${slug}.json`);
   const htmlPath = join(cli.outDir, `motion-diff-${slug}.html`);
-  writeFileSync(jsonPath, JSON.stringify({ generatedAt: new Date().toISOString(), scripts: cli.scripts, video: cli.video, clips }, null, 2));
-  writeFileSync(htmlPath, buildHtmlReport(cli.scripts, cli.video, clips));
+  writeFileSync(
+    jsonPath,
+    JSON.stringify(
+      {
+        generatedAt: new Date().toISOString(),
+        metricsMode: cli.metricsMode,
+        alignMode: cli.alignMode,
+        zeroText: cli.zeroText,
+        scripts: cli.scripts,
+        video: cli.video,
+        clips,
+      },
+      null,
+      2,
+    ),
+  );
+  writeFileSync(htmlPath, buildHtmlReport(cli, clips));
 
   const avg = clips.length ? Math.round(clips.reduce((s, c) => s + c.overallScore, 0) / clips.length) : 0;
-  console.log(`\n=== RÉSUMÉ MOTION-DIFF (${cli.scripts.join(" → ")}) ===`);
-  console.log(`Clips analysés : ${clips.length} | Score moyen : ${avg}% | MP4 générés : ${clips.filter((c) => c.clipFile).length}`);
-  for (const c of clips.slice(0, 8)) {
+  const flaggedCount = clips.filter((c) => c.v2?.flagged).length;
+  console.log(`\n=== RÉSUMÉ MOTION-DIFF (${cli.scripts.join(" → ")} | ${cli.metricsMode} | ${cli.alignMode}) ===`);
+  console.log(
+    `Clips analysés : ${clips.length} | Score motion moyen : ${avg}% | Signalés v2 : ${flaggedCount} | MP4 générés : ${clips.filter((c) => c.clipFile).length}`,
+  );
+  for (const c of clips.slice(0, 10)) {
+    const v2Info = c.v2
+      ? ` | v2=${c.v2.hybridScorePct.toFixed(1)}% (GMS=${c.v2.gmsMeanPct.toFixed(1)}% EdgeCos=${c.v2.edgeCosPct.toFixed(1)}%) [${c.v2.diagnosticSummary}]`
+      : "";
     console.log(
-      `  #${String(c.id).padStart(2)} ${c.script} p${c.page}:i${c.instruction} global=${c.overallScore}% (vis=${c.visualScore}% trans=${c.transitionScore}% mot=${c.motionScore}% cuts=${c.cutsDetected}) ref=${c.refStartSec.toFixed(1)}s bg=${c.bg}`,
+      `  #${String(c.id).padStart(2)} ${c.script} p${c.page}:i${c.instruction} mot=${c.overallScore}% ref=${c.refStartSec.toFixed(1)}s bg=${c.bg}${v2Info}`,
     );
   }
   console.log(`Dashboard HTML : ${htmlPath}`);
