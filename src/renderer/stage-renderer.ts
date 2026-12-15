@@ -2068,15 +2068,23 @@ export class DomStageRenderer implements StageRenderer {
     wrapper: HTMLElement,
     centerX: number,
     centerY: number,
-    crop: { width: number; height: number; borderSize?: number },
+    crop: { width: number; height: number; borderSize?: number; borderColor?: string },
   ): void {
     const raw = crop.borderSize ?? 32;
     const feather = Math.max(0, Math.min(raw, Math.floor(Math.min(crop.width, crop.height) / 2)));
+    const borderMatch = crop.borderColor && crop.borderColor !== "none"
+      ? /^(?:0x|#)?([0-9a-f]{6})$/i.exec(crop.borderColor.trim())
+      : null;
+    const borderHex = borderMatch ? `#${borderMatch[1]}` : null;
+    const removeBorderOverlay = () => {
+      wrapper.querySelector(":scope > .mh-stage-partbg-border")?.remove();
+    };
     if (feather <= 0) {
       wrapper.style.removeProperty("mask-image");
       wrapper.style.removeProperty("-webkit-mask-image");
       wrapper.style.removeProperty("mask-composite");
       wrapper.style.removeProperty("-webkit-mask-composite");
+      removeBorderOverlay();
       return;
     }
     // Variable animable par `@partbgact` (prop `bordersize`) ; fallback = valeur statique.
@@ -2102,6 +2110,7 @@ export class DomStageRenderer implements StageRenderer {
       wrapper.style.removeProperty("-webkit-mask-image");
       wrapper.style.removeProperty("mask-composite");
       wrapper.style.removeProperty("-webkit-mask-composite");
+      removeBorderOverlay();
       return;
     }
     const value = masks.join(", ");
@@ -2113,6 +2122,29 @@ export class DomStageRenderer implements StageRenderer {
     } else {
       wrapper.style.removeProperty("mask-composite");
       wrapper.style.removeProperty("-webkit-mask-composite");
+    }
+    // Bordure colorée douce (`bordercolor=0xRRGGBB`, ex. 0xFFFFFF sur 1-2.ks:889) :
+    // le masque alpha externe crée déjà la rampe 0→1 sur [0, F], et ce voile interne
+    // fond la couleur de bordure de 1→0 sur [F, 2.4*F] vers l'intérieur du cadre.
+    if (borderHex) {
+      const bgs: string[] = [];
+      // `--mh-feather` est enregistré avec `inherits: false` : on résout les bornes en px directement.
+      const solidEnd = `${Math.round(feather * 1.2)}px`;
+      const fadeEnd = `${Math.round(feather * 2.4)}px`;
+      if (leftIn) bgs.push(`linear-gradient(to right, ${borderHex} 0px, ${borderHex} ${solidEnd}, transparent ${fadeEnd})`);
+      if (rightIn) bgs.push(`linear-gradient(to left, ${borderHex} 0px, ${borderHex} ${solidEnd}, transparent ${fadeEnd})`);
+      if (topIn) bgs.push(`linear-gradient(to bottom, ${borderHex} 0px, ${borderHex} ${solidEnd}, transparent ${fadeEnd})`);
+      if (bottomIn) bgs.push(`linear-gradient(to top, ${borderHex} 0px, ${borderHex} ${solidEnd}, transparent ${fadeEnd})`);
+      let overlay = wrapper.querySelector<HTMLElement>(":scope > .mh-stage-partbg-border");
+      if (!overlay) {
+        overlay = document.createElement("div");
+        overlay.className = "mh-stage-partbg-border";
+        overlay.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:1;";
+        wrapper.appendChild(overlay);
+      }
+      overlay.style.backgroundImage = bgs.join(", ");
+    } else {
+      removeBorderOverlay();
     }
   }
 

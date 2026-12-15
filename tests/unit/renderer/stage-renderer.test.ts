@@ -2375,4 +2375,67 @@ describe("Sprites — dimensions réservées et clip partbgid (#315)", () => {
       HTMLElement.prototype.animate = origAnimate;
     }
   });
+
+  it("rend la bordure colorée douce (@partbg bordercolor=0xFFFFFF) et la retire pour none", async () => {
+    const sig = () => new AbortController().signal;
+    await renderer.apply(
+      [
+        {
+          kind: "scene",
+          scene: {
+            bg: "white",
+            bgLeft: 0,
+            bgTop: 0,
+            sprites: [
+              {
+                id: "pb-white",
+                storage: "panel",
+                x: 522,
+                y: 288,
+                z: 1400,
+                opacity: 1,
+                crop: { width: 590, height: 576, srcLeft: 0, srcTop: 0, srcZoomX: 100, srcZoomY: 100, borderColor: "0xFFFFFF" },
+              },
+            ],
+            effect: null,
+          },
+          transition: { method: "none" },
+        },
+      ],
+      { instant: true, signal: sig() },
+    );
+    const borderEl = root.querySelector<HTMLElement>('[data-sprite-id="pb-white"] > .mh-stage-partbg-border');
+    expect(borderEl).not.toBeNull();
+    expect(borderEl!.style.backgroundImage).toContain("linear-gradient(to right,");
+    expect(borderEl!.style.backgroundImage).toContain("linear-gradient(to left,");
+
+    // Passage à borderColor="none" : le voile de bordure est retiré.
+    await renderer.apply(
+      [
+        {
+          kind: "scene",
+          scene: {
+            bg: "white",
+            bgLeft: 0,
+            bgTop: 0,
+            sprites: [
+              {
+                id: "pb-white",
+                storage: "panel",
+                x: 522,
+                y: 288,
+                z: 1400,
+                opacity: 1,
+                crop: { width: 590, height: 576, srcLeft: 0, srcTop: 0, srcZoomX: 100, srcZoomY: 100, borderColor: "none" },
+              },
+            ],
+            effect: null,
+          },
+          transition: { method: "none" },
+        },
+      ],
+      { instant: true, signal: sig() },
+    );
+    expect(root.querySelector('[data-sprite-id="pb-white"] > .mh-stage-partbg-border')).toBeNull();
+  });
 });
