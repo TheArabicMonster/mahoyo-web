@@ -1915,6 +1915,19 @@ describe("Sprites — dimensions réservées et clip partbgid (#315)", () => {
     expect(sharp.style.getPropertyValue("-webkit-mask-image")).toBe("");
   });
 
+  it("@partbg sans bordercolor : cadre noir par défaut de 40 px (partbgplugin.tjs) ; bordercolor=none : simple fondu", async () => {
+    const crop = { width: 775, height: 576, srcLeft: 0, srcTop: 0, srcZoomX: 100, srcZoomY: 100 };
+    await applyScene([
+      { id: "pb-def", storage: "bgwin", x: 626, y: 288, z: 1000, opacity: 1, crop },
+      { id: "pb-none", storage: "bgwin", x: 300, y: 288, z: 1100, opacity: 1, crop: { ...crop, width: 300, borderColor: "none" } },
+    ]);
+    const def = root.querySelector<HTMLElement>('[data-sprite-id="pb-def"]')!;
+    const none = root.querySelector<HTMLElement>('[data-sprite-id="pb-none"]')!;
+    expect(def.style.getPropertyValue("-webkit-mask-image")).toContain("40px");
+    expect(def.querySelector<HTMLElement>(":scope > .mh-stage-partbg-border")?.style.backgroundImage).toContain("rgb(0, 0, 0)");
+    expect(none.querySelector(":scope > .mh-stage-partbg-border")).toBeNull();
+  });
+
   it("propage le fondu de bordure du @partbg parent aux sprites partbgid", async () => {
     await applyScene([
       {

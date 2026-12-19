@@ -83,6 +83,10 @@ const FRAME_TEXT_LETTER_SPACING = "0";
 const READ_TEXT_OPACITY = 0.4;
 /** Hauteur du stage en repère logique (1024×576), repli quand le conteneur n'a pas de mise en page. */
 const STAGE_WIDTH = 1024;
+/** `partbgplugin.tjs` (`PartBgKeysInit`) : largeur de cadre par défaut « 40px ». */
+const PARTBG_DEFAULT_BORDER_SIZE = 40;
+/** `partbgplugin.tjs` : couleur de cadre par défaut (noir). */
+const PARTBG_DEFAULT_BORDER_COLOR = "0x000000";
 const STAGE_HEIGHT = 576;
 
 /**
@@ -2035,7 +2039,7 @@ export class DomStageRenderer implements StageRenderer {
     originX: number,
     originY: number,
   ): void {
-    const raw = borderSize ?? 32;
+    const raw = borderSize ?? PARTBG_DEFAULT_BORDER_SIZE;
     const feather = clip ? Math.max(0, Math.min(raw, Math.floor(Math.min(clip.width, clip.height) / 2))) : 0;
     if (!clip || feather <= 0) {
       el.style.removeProperty("mask-image");
@@ -2096,7 +2100,7 @@ export class DomStageRenderer implements StageRenderer {
   }
 
   /**
-   * Adoucit les bords intérieurs d'un `@partbg` (`bordersize` défaut 32 px, `0` = net) par un
+   * Adoucit les bords intérieurs d'un `@partbg` (`bordersize` défaut 40 px, `0` = net) par un
    * masque CSS en dégradé linéaire, fidèle au fondu de bordure du moteur Mahoyo.
    */
   private applyPartbgFeather(
@@ -2105,10 +2109,14 @@ export class DomStageRenderer implements StageRenderer {
     centerY: number,
     crop: { width: number; height: number; borderSize?: number; borderColor?: string },
   ): void {
-    const raw = crop.borderSize ?? 32;
+    const raw = crop.borderSize ?? PARTBG_DEFAULT_BORDER_SIZE;
     const feather = Math.max(0, Math.min(raw, Math.floor(Math.min(crop.width, crop.height) / 2)));
-    const borderMatch = crop.borderColor && crop.borderColor !== "none"
-      ? /^(?:0x|#)?([0-9a-f]{6})$/i.exec(crop.borderColor.trim())
+    // `partbgplugin.tjs` : sans `bordercolor`, le cadre est **noir** (défaut 0x00000000) ; seul
+    // `bordercolor=none` donne un simple fondu alpha (`drawOuterMask`). Le voile de couleur double
+    // la largeur visible du dégradé (bande pleine [0, bs] puis fondu [bs, 2·bs]).
+    const borderColor = crop.borderColor ?? PARTBG_DEFAULT_BORDER_COLOR;
+    const borderMatch = borderColor !== "none"
+      ? /^(?:0x|#)?(?:[0-9a-f]{2})?([0-9a-f]{6})$/i.exec(borderColor.trim())
       : null;
     const borderHex = borderMatch ? `#${borderMatch[1]}` : null;
     const removeBorderOverlay = () => {
