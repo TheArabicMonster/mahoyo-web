@@ -3319,8 +3319,14 @@ export class Runtime {
         events.push({ kind: "effect", effect: null });
         break;
       case "stopaction":
-        // Arrête toutes les animations de calques.
-        events.push({ kind: "stopAnimation" });
+        // Après @trans les pistes révélées appartiennent à fore (#408, #435).
+        // Seules les pistes encore en attente appartiennent à back.
+        if (instruction.page === "back") {
+          this.pendingBackAnimations = [];
+          this.pendingBackBgTracks = [];
+        } else {
+          events.push({ kind: "stopAnimation" });
+        }
         break;
       case "action": {
         const res = this.applyAction(instruction);

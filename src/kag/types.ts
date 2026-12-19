@@ -371,7 +371,7 @@ export type Instruction =
   | { kind: "visibleframe" }
   | { kind: "noise"; opacity: number; monocro?: boolean; page?: PageLayer }
   | { kind: "stopnoise" }
-  | { kind: "stopaction" }
+  | { kind: "stopaction"; page?: "fore" | "back" }
   | { kind: "stoptrans" }
   | { kind: "haze"; power: number; delta: number; omega: number; page?: PageLayer }
   | { kind: "stophaze"; page?: PageLayer }

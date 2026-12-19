@@ -830,7 +830,7 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
     case "stopnoise":
       return { kind: "stopnoise" };
     case "stopaction":
-      return { kind: "stopaction" };
+      return { kind: "stopaction", page: parsePageLayer(args.page) };
     case "stoptrans":
       return { kind: "stoptrans" };
     case "beginploy":

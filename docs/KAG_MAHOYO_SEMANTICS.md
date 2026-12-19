@@ -538,8 +538,13 @@ sur la **page entière** avant la frappe, donc sans changement de taille en cour
 - `@noise monocro=1 opacity=60 type=ltPsScreen` : bruit animé + niveaux de gris
   + mode de fusion `screen`.
 - `@stopnoise` : arrête le bruit (sinon il ne s'arrête jamais).
-- `@stopaction` : arrête toutes les animations de calques (fige la valeur
-  courante : `commitStyles` puis `cancel`).
+- `@stopaction` sans page ou avec `page=fore` fige les animations de calques
+  visibles à leur valeur courante (`commitStyles` puis `cancel`).
+- `@stopaction page=back` annule uniquement les animations de personnages
+  et les pistes de fond encore préparées en arrière-plan. À la transition,
+  ces pistes passent au premier plan. Un arrêt de la page arrière après
+  `@trans` ou `@wt` laisse donc se poursuivre les déplacements et les
+  variations d’opacité déjà révélés (#408, #435).
 - Un seul slot `effect` est insuffisant : `@stophaze` couperait aussi `noise`.
   Garder des slots séparés.
 
