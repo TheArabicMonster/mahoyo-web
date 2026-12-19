@@ -187,9 +187,12 @@ height=576 type=13 effect=monocro noclear=1 srczoom=400 id=pb1`
   Un pivot au coin haut gauche repoussait l'image dans un coin de la fenêtre dès que
   `srcleft`/`srctop` sont négatifs (636 des 2 171 `@partbg` du corpus japonais) — correction #169
   conservée.
-- `bordersize=N` / `bordercolor=` : largeur (px logiques, **défaut 32**, `0` = bord net) du fondu
+- `bordersize=N` / `bordercolor=` : largeur (px logiques, **défaut 40**, `0` = bord net) du fondu
   appliqué aux bords **intérieurs** du recadrage. Rendu par un masque CSS en dégradé linéaire
-  (`applyPartbgFeather`), borné à la moitié de la plus petite dimension du rect. Les bords qui
+  (`applyPartbgFeather`), borné à la moitié de la plus petite dimension du rect. Sans
+  `bordercolor`, le cadre est **noir** (`partbgplugin.tjs`, défaut `0x00000000`) : un voile de
+  couleur prolonge le fondu vers l'intérieur, ce qui double la largeur visible du dégradé ;
+  seul `bordercolor=none` donne un simple fondu alpha (`drawOuterMask`) (#428). Les bords qui
   touchent le bord de l'écran ne sont pas adoucis. `bordersize` animé dans `@partbgact` : voir
   étape 2 de la feuille de route (non encore implémenté).
 - `partbg=<storage>` (155 occurrences) : forme alternative désignant l'image source du recadrage.
@@ -230,7 +233,10 @@ keys=(time,accel,interp,<cols props>)(...)
     rotate, zoomx, zoomy, effect, contrast, visible`.
   - `absolute` = **z-index** (n'apparaît que sur certaines lignes).
 - **Cellule vide** : reprend la valeur de la keyframe précédente.
-- **`~`** : valeur inconnue → traiter comme une reprise + warning.
+- **`~`** : valeur « intermédiaire » (`meansMiddle` de `keyframeactionhandler.tjs`) → **pas de clé**
+  pour cette propriété : le moteur interpole directement de la clé précédente à la suivante. Le
+  port pose à cet instant la valeur interpolée linéairement ; sans clé explicite suivante, il
+  reprend la valeur précédente (#427). Une cellule vide, elle, reste une clé à la valeur reprise.
 - `opacity` est en /255, `zoomx/zoomy` en /100, `rotate` en degrés.
 - `loop=1` : boucle infinie (le prologue fait clignoter 3 calques a→b→c sur
   1,8 s).

@@ -105,3 +105,23 @@ Validation après correctif (même outil, assets réels) : **Δx = −10,0 px (0
 Tests : plan rapproché 304×672→608 et image 2048×1152→1024×608 dans
 `tests/unit/renderer/sprite-placement.test.ts`. L'échelle horizontale n'est pas plafonnée pour une
 image plus étroite que le stage (304 < 1024).
+
+## Sprites composés : expressions `|x` et corrections de position (#426)
+
+Le moteur (`data/override/compositionlayer.tjs`) compose chaque sprite de personnage :
+
+- **Expression** : `@fg storage=山城01(近)|c` désigne l'image de base `山城01(近)` et l'expression
+  `c`. La bande `<base>-mono` contient une case par expression (largeur `width` des tags, case 0 =
+  défaut) ; la case `names.indexOf(partie)` est **copiée** (alpha compris) en `(left, top)` sur la
+  base. Le parser garde les parties dans `parts` (`@fg`, `@chgfg` ; un `@chgfg` sans suffixe revient
+  au défaut) et le renderer compose l'image dans un canvas (`src/renderer/sprite-compose.ts`, cache
+  LRU d'URL `blob:`), l'image de base restant affichée le temps de la composition.
+- **Placement** : `left = center − w/2 − centerCorrect`, `top = vcenter − h/2 − verticalCorrect`,
+  soit une ancre image `(w/2 + centerCorrect, h/2 + verticalCorrect)` posée sur `(center, vcenter)`.
+  Les ancres heuristiques des plans `(近)/(大)/(全)` ne servent plus qu'en repli.
+
+Ces valeurs sont dans les **tags des fichiers TLG** (section `tags` du conteneur `TLG0.0\0sds`,
+paires `n:nom=m:valeur,` en octets Shift-JIS). `npm run assets:sprite-meta -- --tlg-dir <dossier>`
+(`tools/sprite-meta.ts`) les lit dans les `.tlg` de l'utilisateur (en clair ou chiffrés par XOR) et
+écrit `public/assets/sprite-meta.json`, **jamais versionné**. Sans ce fichier, le player garde les
+ancres de repli et l'expression par défaut.
