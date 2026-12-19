@@ -54,6 +54,19 @@ export function storageKey(raw: string): string {
 }
 
 /**
+ * Parties d'expression d'une référence storage (`山城01(近)|c` → `["c"]`, `a|b|c` → `["b", "c"]`).
+ * Le moteur (`compositionlayer.tjs`) compose l'image de base avec ces parties ; une partie vide est
+ * ignorée. Sans suffixe : tableau vide (expression par défaut).
+ */
+export function storageParts(raw: string | undefined): string[] {
+  if (!raw) return [];
+  let s = raw.trim();
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) s = s.slice(1, -1);
+  const parts = s.split("|").slice(1);
+  return parts.map((p) => p.replace(/\.[a-z0-9]+$/i, "").trim()).filter((p) => p !== "");
+}
+
+/**
  * Détermine si une clé de storage correspond à une couleur solide
  * (black, white, red, etc.) plutôt qu'un fichier.
  */

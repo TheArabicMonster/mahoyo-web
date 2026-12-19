@@ -1133,6 +1133,7 @@ export class Runtime {
     const sprite: SpriteState = {
       id: layer.id,
       storage: layer.storage,
+      ...(layer.parts && layer.parts.length > 0 ? { parts: [...layer.parts] } : {}),
       x: layer.center,
       y: layer.vcenter,
       z: layer.index,
@@ -1371,6 +1372,7 @@ export class Runtime {
     const layer: Layer = {
       id,
       storage: instruction.storage,
+      ...(instruction.parts && instruction.parts.length > 0 ? { parts: [...instruction.parts] } : {}),
       center: instruction.center,
       vcenter: instruction.vcenter,
       index: instruction.index,
@@ -1558,6 +1560,9 @@ export class Runtime {
       ...(instruction.index === undefined ? {} : { index: instruction.index }),
       // Conserve crop/partbgId/apparence du calque source (même personnage, autre image).
     };
+    // Nouvelle image : ses parties d'expression remplacent celles du calque source (défaut si absentes).
+    if (instruction.parts && instruction.parts.length > 0) changed.parts = [...instruction.parts];
+    else delete changed.parts;
     patchTransform(changed, instruction);
     // `@chgfg` change l'image mais conserve position/z/opacité : les attributs d'apparence
     // ne sont remplacés que s'ils sont précisés.

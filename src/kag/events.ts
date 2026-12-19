@@ -38,6 +38,8 @@ export type SpriteState = {
   /** Identifiant stable du layer KAG (valeur de `layer=` ou index). */
   id: string;
   storage: AssetRef;
+  /** Parties d'expression `|x` à composer sur l'image de base (#426) ; absent = défaut. */
+  parts?: string[];
   /** Position horizontale (center), en pixels dans la résolution 1280×720. */
   x: number;
   /** Position verticale (vcenter), en pixels dans la résolution 1280×720. */
