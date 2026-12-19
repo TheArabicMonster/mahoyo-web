@@ -72,6 +72,8 @@ export type Layer = {
   /** Identité stable du calque : id= explicite, sinon storage. Jamais parseInt. */
   id: string;
   storage: string;
+  /** Parties d'expression `|x` (`@fg storage=山城01(近)|c` → `["c"]`) ; absent = expression par défaut. */
+  parts?: string[];
   center: number;
   vcenter: number;
   /** z-index (= index= / absolute=). */
@@ -226,8 +228,8 @@ export type AppearanceArgs = {
 export type Instruction =
   | ({ kind: "bg"; storage: string; time: number; rule?: string; page?: PageLayer; left?: number; top?: number; noclear?: boolean; nowait?: boolean; canskip?: boolean } & TransformArgs & AppearanceArgs)
   | ({ kind: "bgact"; storage: string; page?: PageLayer; keyframes: AnimKeyframe[] })
-  | ({ kind: "fg"; storage: string; center: number; vcenter: number; index: number; opacity?: number; page?: PageLayer; id?: string; partbgId?: string; time?: number; rule?: string; nowait?: boolean; canskip?: boolean } & TransformArgs & AppearanceArgs)
-  | ({ kind: "chgfg"; storage: string; id?: string; index?: number; page?: PageLayer; center?: number; vcenter?: number; time?: number; rule?: string; nowait?: boolean; canskip?: boolean } & TransformArgs & AppearanceArgs)
+  | ({ kind: "fg"; storage: string; parts?: string[]; center: number; vcenter: number; index: number; opacity?: number; page?: PageLayer; id?: string; partbgId?: string; time?: number; rule?: string; nowait?: boolean; canskip?: boolean } & TransformArgs & AppearanceArgs)
+  | ({ kind: "chgfg"; storage: string; parts?: string[]; id?: string; index?: number; page?: PageLayer; center?: number; vcenter?: number; time?: number; rule?: string; nowait?: boolean; canskip?: boolean } & TransformArgs & AppearanceArgs)
   | ({ kind: "partbg"; storage: string; center: number; vcenter: number; index: number; opacity?: number; page?: PageLayer; id?: string; noclear?: boolean; bgstorage?: string; time?: number; rule?: string; nowait?: boolean; canskip?: boolean; crop: CropSpec } & AppearanceArgs)
   | { kind: "animate"; def: AnimationDef }
   | {

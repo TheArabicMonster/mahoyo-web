@@ -14,6 +14,7 @@ import { HistoryRouter } from "./ui/router.js";
 import { isReviewMode, mountReviewMode } from "./ui/review-mode.js";
 import type { AssetManifest } from "@/core/asset-manifest.js";
 import type { ImageDimensionsManifest } from "@/core/image-dimensions.js";
+import type { SpriteMetaManifest, SpriteMetaTable } from "@/renderer/sprite-compose.js";
 import { parseEnvColor, type EnvColorTable } from "@/kag/envcolor.js";
 import { parseStoryChain, type StoryChain } from "@/core/story-chain.js";
 import { chaptersToScripts } from "./ui/chapter-list.js";
@@ -29,6 +30,18 @@ const ASSET_BASE = "/assets";
 const MANIFEST_URL = `${ASSET_BASE}/asset-manifest.json`;
 /** Données du moteur installées par le pipeline (effets d'ambiance `effect=屋外深夜`…). */
 const ENV_COLOR_URL = `${ASSET_BASE}/data/others/envcolor.ksc`;
+
+/** Charge les métadonnées des sprites composés (#426) ; absent = ancres de repli, visage par défaut. */
+async function loadSpriteMeta(): Promise<SpriteMetaTable | undefined> {
+  try {
+    const response = await fetch(`${ASSET_BASE}/sprite-meta.json`);
+    if (!response.ok) return undefined;
+    const manifest = (await response.json()) as SpriteMetaManifest;
+    return manifest.sprites ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Charge le manifeste des dimensions d'images généré au build (#315) ; absent = pas bloquant. */
 async function loadImageDimensions(): Promise<Record<string, { width: number; height: number }>> {
@@ -98,10 +111,11 @@ async function main() {
   // chaque image réellement demandée par le rendu.
   const cgProgress = createCgProgress(settingsStore);
   // Parallélisation du boot : manifest, dimensions, envcolors et progression CG chargent ensemble.
-  const [manifest, imageDimensions, envEffects] = await Promise.all([
+  const [manifest, imageDimensions, envEffects, spriteMeta] = await Promise.all([
     loadManifest(),
     loadImageDimensions(),
     loadEnvColors(),
+    loadSpriteMeta(),
     cgProgress.load(),
   ]);
   perf.markBoot("manifest-fetched");
@@ -141,7 +155,7 @@ async function main() {
     root: viewport,
     resolver,
     // Effets d'ambiance `envcolor.ksc` (données installées par le pipeline).
-    createStageRenderer: (deps) => createDomStageRenderer({ ...deps, envEffects, imageDimensions }),
+    createStageRenderer: (deps) => createDomStageRenderer({ ...deps, envEffects, imageDimensions, spriteMeta }),
     createUIManager: () =>
       new DomUIManager({
         resolver,

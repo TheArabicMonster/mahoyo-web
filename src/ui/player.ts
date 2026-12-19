@@ -666,11 +666,14 @@ export class Player implements PlayerCommands {
         bgZoomX: scene.bgZoomX,
         bgZoomY: scene.bgZoomY,
         bgRotate: scene.bgRotate,
+        ...(scene.bgAfx === undefined ? {} : { bgAfx: scene.bgAfx, bgAfy: scene.bgAfy }),
         bgEffect: scene.bgEffect,
         bgType: scene.bgType,
         sprites: scene.sprites.map((sprite) => ({
           id: sprite.id,
           storage: sprite.storage,
+          // Expression `|x` (#426) : utile pour diagnostiquer un « mauvais visage » signalé en revue.
+          ...(sprite.parts && sprite.parts.length > 0 ? { parts: [...sprite.parts] } : {}),
           x: sprite.x,
           y: sprite.y,
           z: sprite.z,

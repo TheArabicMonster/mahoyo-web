@@ -35,6 +35,14 @@ texte inventé
     expect(scene.bgRotate).toBeUndefined();
   });
 
+  it("@bg avec transition implicite garde le pivot afx/afy du zoom (1-2.ks page 18)", () => {
+    const scene = lastScene(`
+@bg time=600 rule=crossfade storage=fond left=517 top=109 afx=225 afy=182 zoom=400
+texte inventé
+`);
+    expect(scene).toMatchObject({ bgZoomX: 400, bgAfx: 225, bgAfy: 182 });
+  });
+
   it("un @bg sans zoom remet le fond à la taille d'origine (le zoom ne persiste pas)", () => {
     const scene = lastScene(`
 @bg storage=un zoom=150 rotate=3

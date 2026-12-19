@@ -59,9 +59,11 @@ export type ReviewSceneState = {
   bgZoomX?: number;
   bgZoomY?: number;
   bgRotate?: number;
+  bgAfx?: number;
+  bgAfy?: number;
   bgEffect?: string;
   bgType?: number;
-  sprites: { id: string; storage: string; x: number; y: number; z: number; opacity: number; visible?: boolean }[];
+  sprites: { id: string; storage: string; parts?: string[]; x: number; y: number; z: number; opacity: number; visible?: boolean }[];
   effect: unknown;
   textbox: { visible: boolean; frame: boolean; frameImage?: string; action?: string };
 };

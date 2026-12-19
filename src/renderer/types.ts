@@ -180,6 +180,8 @@ export type StageRendererDeps = {
   resolver: AssetResolver;
   /** Manifeste des dimensions d'images (#315), chargé au démarrage ; absent = décodage à la volée. */
   imageDimensions?: Record<string, { width: number; height: number }>;
+  /** Métadonnées des sprites composés (#426, `sprite-meta.json`) : expressions et corrections. */
+  spriteMeta?: import("./sprite-compose.js").SpriteMetaTable;
   /**
    * Effets d'ambiance `envcolor.ksc` (`effect=屋外深夜`…), chargés par le player quand les
    * données du jeu sont installées. Absent : ces effets ne sont pas appliqués (avertissement).

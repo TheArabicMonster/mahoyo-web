@@ -288,3 +288,20 @@ describe("compileAction — bordersize animé (@partbgact)", () => {
     expect(w.map((k) => (k as Record<string, unknown>)["--mh-feather"])).toEqual(["0px", "80px", "80px"]);
   });
 });
+
+describe("parseActionKeys — valeur intermédiaire `~`", () => {
+  it("n'est pas une clé : la propriété est interpolée entre les clés explicites voisines (1-2.ks page 3)", () => {
+    const kfs = parseActionKeys(
+      "(0,0,n,bg02l学校07廊下-(曇),753,-11,0,200,200,-20,1)(5000,,l,,,,,,,,)(9000,,,,~,~,255,,,,)(60000,,,,512,,,,,,)",
+      "-storage,center,vcenter,opacity,zoomx,zoomy,-brightness,-visible",
+    );
+    expect(kfs.map((k) => k.time)).toEqual([0, 5000, 9000, 60000]);
+    // Le centre glisse de 753 (5 s) à 512 (60 s) : à 9 s, il a déjà parcouru 4/55 du trajet.
+    expect(kfs[1]!.center).toBe(753);
+    expect(kfs[2]!.center).toBeCloseTo(753 + (512 - 753) * (4000 / 55000), 6);
+    expect(kfs[3]!.center).toBe(512);
+    // vcenter `~` sans clé suivante explicite : reprise de la valeur précédente.
+    expect(kfs[2]!.vcenter).toBe(-11);
+    expect(kfs[2]!.opacity).toBe(1);
+  });
+});

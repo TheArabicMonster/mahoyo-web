@@ -37,6 +37,7 @@ function decodeStorageName(url: string): string {
 }
 import { PARTBG_INNER_ORIGIN, partbgInnerTransform, partbgWrapperTransform, spriteTransform } from "./transform-helpers.js";
 import { partbgClipRect, resolvePlacement, spriteVerticalAnchorY, type ImageSize, type Rect } from "./sprite-placement.js";
+import { SpriteComposer, compositionKey, metaAnchor, monoFrameFor, spriteMetaFor, type SpriteMetaTable } from "./sprite-compose.js";
 import { storageKey } from "@/core/storage-key.js";
 import { DecodableImage, decodeImage, ensureDecoded, type InflightDecodes } from "./image-decode.js";
 import { DecodedImageCache, decodedCacheLimitBytes } from "./image-cache.js";
@@ -82,6 +83,10 @@ const FRAME_TEXT_LETTER_SPACING = "0";
 const READ_TEXT_OPACITY = 0.4;
 /** Hauteur du stage en repère logique (1024×576), repli quand le conteneur n'a pas de mise en page. */
 const STAGE_WIDTH = 1024;
+/** `partbgplugin.tjs` (`PartBgKeysInit`) : largeur de cadre par défaut « 40px ». */
+const PARTBG_DEFAULT_BORDER_SIZE = 40;
+/** `partbgplugin.tjs` : couleur de cadre par défaut (noir). */
+const PARTBG_DEFAULT_BORDER_COLOR = "0x000000";
 const STAGE_HEIGHT = 576;
 
 /**
@@ -140,6 +145,10 @@ export class DomStageRenderer implements StageRenderer {
   private resolver: AssetResolver;
   /** Dimensions natives des images (manifeste généré au build, #315) ; clé = storage normalisé. */
   private imageDimensions: Record<string, ImageSize>;
+  /** Métadonnées des sprites composés (#426) : corrections de position et bandes d'expressions. */
+  private readonly spriteMeta?: SpriteMetaTable;
+  /** Images d'expression composées (base + case `-mono`), en cache. */
+  private readonly spriteComposer = new SpriteComposer();
   private root: HTMLElement | null = null;
 
   private container: HTMLElement | null = null;
@@ -304,6 +313,7 @@ export class DomStageRenderer implements StageRenderer {
     this.resolver = deps.resolver;
     registerFeatherProperty();
     this.imageDimensions = deps.imageDimensions ?? {};
+    this.spriteMeta = deps.spriteMeta;
     // Stats du cache décodé dans window.__mhPerf.summary() (#368) : no-op sans ?perf=1.
     this.perf.setImageCacheStats(() => this.decodedImages.stats());
     this.envEffects = deps.envEffects;
@@ -1915,6 +1925,35 @@ export class DomStageRenderer implements StageRenderer {
    * survivent entre deux scènes. Les sprites absents de la nouvelle scène
    * sont retirés ; les nouveaux sont créés et insérés dans l'ordre z.
    */
+  /**
+   * Ancre image `(x, y)` posée sur `(center, vcenter)` : exacte si `sprite-meta.json` donne les
+   * corrections du moteur (#426), sinon ancre verticale de repli des plans `(近)/(大)/(全)` (x = centre).
+   */
+  private spriteAnchorOf(storage: string, size: ImageSize): { x: number; y: number } | null {
+    const exact = metaAnchor(spriteMetaFor(this.spriteMeta, storage), size);
+    if (exact) return exact;
+    const y = spriteVerticalAnchorY(storage, size.height);
+    return y === null ? null : { x: size.width / 2, y };
+  }
+
+  /**
+   * Source de l'image d'un sprite : image de base, ou image composée avec l'expression `|x`
+   * (copie de la case de la bande `-mono`) une fois prête ; d'ici là, l'image de base.
+   */
+  private spriteImageSrc(s: { storage: string; parts?: string[] }): string {
+    const base = this.resolver.image(s.storage);
+    const meta = spriteMetaFor(this.spriteMeta, s.storage);
+    const frame = monoFrameFor(meta, s.parts);
+    if (frame === null || !meta?.mono) return base;
+    const key = compositionKey(s.storage, frame);
+    const composed = this.spriteComposer.get(key);
+    if (composed) return composed;
+    this.spriteComposer.request(key, base, this.resolver.image(`${s.storage}-mono`), meta.mono, frame, () =>
+      this.renderScene(true),
+    );
+    return base;
+  }
+
   /** Dimensions natives connues avant décodage (manifeste), sinon null. */
   private imageSizeOf(storage: string): ImageSize | null {
     return this.imageDimensions[storageKey(storage)] ?? null;
@@ -2000,7 +2039,7 @@ export class DomStageRenderer implements StageRenderer {
     originX: number,
     originY: number,
   ): void {
-    const raw = borderSize ?? 32;
+    const raw = borderSize ?? PARTBG_DEFAULT_BORDER_SIZE;
     const feather = clip ? Math.max(0, Math.min(raw, Math.floor(Math.min(clip.width, clip.height) / 2))) : 0;
     if (!clip || feather <= 0) {
       el.style.removeProperty("mask-image");
@@ -2061,7 +2100,7 @@ export class DomStageRenderer implements StageRenderer {
   }
 
   /**
-   * Adoucit les bords intérieurs d'un `@partbg` (`bordersize` défaut 32 px, `0` = net) par un
+   * Adoucit les bords intérieurs d'un `@partbg` (`bordersize` défaut 40 px, `0` = net) par un
    * masque CSS en dégradé linéaire, fidèle au fondu de bordure du moteur Mahoyo.
    */
   private applyPartbgFeather(
@@ -2070,10 +2109,14 @@ export class DomStageRenderer implements StageRenderer {
     centerY: number,
     crop: { width: number; height: number; borderSize?: number; borderColor?: string },
   ): void {
-    const raw = crop.borderSize ?? 32;
+    const raw = crop.borderSize ?? PARTBG_DEFAULT_BORDER_SIZE;
     const feather = Math.max(0, Math.min(raw, Math.floor(Math.min(crop.width, crop.height) / 2)));
-    const borderMatch = crop.borderColor && crop.borderColor !== "none"
-      ? /^(?:0x|#)?([0-9a-f]{6})$/i.exec(crop.borderColor.trim())
+    // `partbgplugin.tjs` : sans `bordercolor`, le cadre est **noir** (défaut 0x00000000) ; seul
+    // `bordercolor=none` donne un simple fondu alpha (`drawOuterMask`). Le voile de couleur double
+    // la largeur visible du dégradé (bande pleine [0, bs] puis fondu [bs, 2·bs]).
+    const borderColor = crop.borderColor ?? PARTBG_DEFAULT_BORDER_COLOR;
+    const borderMatch = borderColor !== "none"
+      ? /^(?:0x|#)?(?:[0-9a-f]{2})?([0-9a-f]{6})$/i.exec(borderColor.trim())
       : null;
     const borderHex = borderMatch ? `#${borderMatch[1]}` : null;
     const removeBorderOverlay = () => {
@@ -2396,8 +2439,8 @@ export class DomStageRenderer implements StageRenderer {
           el = img;
           this.maybeStartPending(s.id, img);
         }
-        // Mise à jour src (peut changer via @chgfg).
-        const src = this.resolver.image(s.storage);
+        // Mise à jour src (peut changer via @chgfg ou une expression `|x`, #426).
+        const src = this.spriteImageSrc(s);
         if (img.src !== src && !img.src.endsWith(src)) {
           img.src = src;
           if (this.perf.enabled) this.perf.trackImage(src, img); // sonde #360
@@ -2413,15 +2456,15 @@ export class DomStageRenderer implements StageRenderer {
         // `(全)` ≥ 2000 px → 1620 px) : compense le `translate(-50%, -50%)` et fixe
         // `transformOrigin` sur `anchorY` afin que le point `y_img = anchorY` reste ancré sur
         // `vcenter` quel que soit le zoom.
-        const bustAnchorY =
-          s.afx === undefined && s.afy === undefined && size
-            ? spriteVerticalAnchorY(s.storage, size.height)
-            : null;
-        const bustDeltaY = bustAnchorY !== null && size ? size.height / 2 - bustAnchorY : 0;
+        // Avec `sprite-meta.json` (#426), ancre exacte du moteur (`centerCorrect`/`verticalCorrect`).
+        const anchor =
+          s.afx === undefined && s.afy === undefined && size ? this.spriteAnchorOf(s.storage, size) : null;
+        const bustDeltaY = anchor && size ? size.height / 2 - anchor.y : 0;
+        const anchorDeltaX = anchor && size ? size.width / 2 - anchor.x : 0;
         // En KAG3/Mahoyo, un sprite rattaché à un @partbg (`partbgid=` / `partbg=`) est un calque
         // enfant du partbg : ses coordonnées (center, vcenter) sont dans le repère local du partbg
         // (origine en `clipRect.x, clipRect.y`).
-        const stageX = clipRect ? clipRect.x + s.x : s.x;
+        const stageX = (clipRect ? clipRect.x + s.x : s.x) + anchorDeltaX;
         const stageY = (clipRect ? clipRect.y + s.y : s.y) + bustDeltaY;
         const hasTransform =
           (s.rotate !== undefined && s.rotate !== 0) ||
@@ -2486,7 +2529,10 @@ export class DomStageRenderer implements StageRenderer {
         }
         // Point d'ancrage du zoom/rotation (aiguilles d'horloge : afx/afy du moteur, ou ancre buste).
         if (s.afx !== undefined && s.afy !== undefined) img.style.transformOrigin = `${s.afx}px ${s.afy}px`;
-        else if (bustAnchorY !== null) img.style.transformOrigin = `50% ${bustAnchorY}px`;
+        else if (anchor !== null) {
+          img.style.transformOrigin =
+            size && anchor.x === size.width / 2 ? `50% ${anchor.y}px` : `${anchor.x}px ${anchor.y}px`;
+        }
         else img.style.removeProperty("transform-origin");
 
         if (useClipWrapper && clipRect) {
@@ -3366,7 +3412,7 @@ export class DomStageRenderer implements StageRenderer {
     const sprite = this.currentScene.sprites.find((s) => s.id === target);
     const partbgId = sprite?.partbgId ?? def.partbgid;
     const parent = partbgId ? this.partbgParentFor({ partbgId }) : null;
-    const ox = parent?.rect.x ?? 0;
+    let ox = parent?.rect.x ?? 0;
     let oy = parent?.rect.y ?? 0;
     const storage = sprite?.storage ?? def.storage;
     if (storage && sprite?.afx === undefined && sprite?.afy === undefined) {
@@ -3376,8 +3422,11 @@ export class DomStageRenderer implements StageRenderer {
         (el instanceof HTMLImageElement && el.complete && el.naturalWidth > 0
           ? { width: el.naturalWidth, height: el.naturalHeight }
           : null);
-      const bustAnchorY = size ? spriteVerticalAnchorY(storage, size.height) : null;
-      if (bustAnchorY !== null && size) oy += size.height / 2 - bustAnchorY;
+      const anchor = size ? this.spriteAnchorOf(storage, size) : null;
+      if (anchor !== null && size) {
+        oy += size.height / 2 - anchor.y;
+        ox += size.width / 2 - anchor.x;
+      }
     }
     if (ox === 0 && oy === 0) return undefined;
     return { x: ox, y: oy };

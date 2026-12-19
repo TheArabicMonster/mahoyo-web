@@ -6,7 +6,7 @@
  */
 
 import type { AppearanceArgs, CropSpec, Instruction, ParsedScript, TextSegment, TextStyle, Token, TransformArgs } from "./types.js";
-import { storageKey } from "@/core/storage-key.js";
+import { storageKey, storageParts } from "@/core/storage-key.js";
 import { parseActionKeys, parseNoiseActKeys } from "./action.js";
 
 /** Centre de l'écran dans le repère logique 1024×576 : position d'un calque sans `center`/`vcenter`. */
@@ -99,6 +99,12 @@ function parseFontStyle(args: Record<string, string>): TextStyle {
   const shadowColor = parseColorArg(args.shadowcolor);
   if (shadowColor) style.shadowColor = shadowColor;
   return style;
+}
+
+/** Parties d'expression `|x` d'un storage de sprite (#426) ; absent si aucune. */
+function partsArg(value: string | undefined): { parts?: string[] } {
+  const parts = storageParts(value);
+  return parts.length > 0 ? { parts } : {};
 }
 
 function normStorage(value: string | undefined): string {
@@ -280,6 +286,7 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
       return {
         kind: "fg",
         storage: normStorage(args.storage),
+        ...partsArg(args.storage),
         center: parseIntArg(args.center, SCREEN_CENTER_X),
         vcenter: parseIntArg(args.vcenter, SCREEN_CENTER_Y),
         index: parseIntArg(args.index),
@@ -299,6 +306,7 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
       return {
         kind: "chgfg",
         storage: normStorage(args.storage),
+        ...partsArg(args.storage),
         id: args.id,
         index: args.index !== undefined ? parseIntArg(args.index) : undefined,
         page: parsePageLayer(args.page),

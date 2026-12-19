@@ -50,7 +50,8 @@
     "diag:opening": "tsx tools/diag-opening.ts",
     "perf:scenes": "tsx tools/perf-scenes.ts",
     "review": "tsx tools/review.ts",
-    "compare:video": "tsx tools/compare-video.ts"
+    "compare:video": "tsx tools/compare-video.ts",
+    "assets:sprite-meta": "tsx tools/sprite-meta.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.0",

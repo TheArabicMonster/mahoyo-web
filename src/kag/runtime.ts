@@ -167,6 +167,10 @@ function bgFieldsOf(page: PageState): Omit<PageState, "layers"> {
   if (page.bgZoomX !== undefined) fields.bgZoomX = page.bgZoomX;
   if (page.bgZoomY !== undefined) fields.bgZoomY = page.bgZoomY;
   if (page.bgRotate !== undefined) fields.bgRotate = page.bgRotate;
+  // Pivot du zoom (`afx=`/`afy=`) : perdu ici, un `@bg zoom=400 afx=… afy=…` avec transition
+  // zoomait autour du centre de l'image au lieu du point demandé.
+  if (page.bgAfx !== undefined) fields.bgAfx = page.bgAfx;
+  if (page.bgAfy !== undefined) fields.bgAfy = page.bgAfy;
   if (page.bgType !== undefined) fields.bgType = page.bgType;
   if (page.bgEffect !== undefined) fields.bgEffect = page.bgEffect;
   if (page.bgBrightness !== undefined) fields.bgBrightness = page.bgBrightness;
@@ -1133,6 +1137,7 @@ export class Runtime {
     const sprite: SpriteState = {
       id: layer.id,
       storage: layer.storage,
+      ...(layer.parts && layer.parts.length > 0 ? { parts: [...layer.parts] } : {}),
       x: layer.center,
       y: layer.vcenter,
       z: layer.index,
@@ -1287,6 +1292,8 @@ export class Runtime {
       delete target.bgZoomX;
       delete target.bgZoomY;
       delete target.bgRotate;
+      delete target.bgAfx;
+      delete target.bgAfy;
       delete target.bgType;
       delete target.bgEffect;
       delete target.bgBrightness;
@@ -1371,6 +1378,7 @@ export class Runtime {
     const layer: Layer = {
       id,
       storage: instruction.storage,
+      ...(instruction.parts && instruction.parts.length > 0 ? { parts: [...instruction.parts] } : {}),
       center: instruction.center,
       vcenter: instruction.vcenter,
       index: instruction.index,
@@ -1558,6 +1566,9 @@ export class Runtime {
       ...(instruction.index === undefined ? {} : { index: instruction.index }),
       // Conserve crop/partbgId/apparence du calque source (même personnage, autre image).
     };
+    // Nouvelle image : ses parties d'expression remplacent celles du calque source (défaut si absentes).
+    if (instruction.parts && instruction.parts.length > 0) changed.parts = [...instruction.parts];
+    else delete changed.parts;
     patchTransform(changed, instruction);
     // `@chgfg` change l'image mais conserve position/z/opacité : les attributs d'apparence
     // ne sont remplacés que s'ils sont précisés.
