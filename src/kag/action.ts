@@ -15,7 +15,9 @@
  * Ex. : props=-storage,center,vcenter,opacity,-visible
  *
  * Cellule vide = reprise (carry) de la valeur précédente non-vide.
- * `~` = warning (propriété non supportée, on carry la précédente).
+ * `~` (valeur « intermédiaire », `meansMiddle` de `keyframeactionhandler.tjs`) = **pas de clé**
+ * pour cette propriété : le moteur interpole directement de la clé explicite précédente à la
+ * suivante. Le port pose donc à cet instant la valeur interpolée linéairement (même trajectoire).
  * `absolute` = z-index.
  * `loop=1` = boucle l'animation.
  *
@@ -201,6 +203,9 @@ export function parseActionKeys(keysStr: string | undefined, propsStr: string | 
   let lastInterp: AnimKeyframe["interp"] = "l";
   let lastAccel = 0;
   let prevTime = 0;
+  // `~` : clés en attente de la prochaine valeur explicite de la colonne, pour interpolation.
+  const lastExplicit: Array<{ time: number; value: number; interp: AnimKeyframe["interp"] } | undefined> = headers.map(() => undefined);
+  const middles: Array<{ kf: AnimKeyframe; time: number }[]> = headers.map(() => []);
 
   for (let fi = 0; fi < rawFrames.length; fi++) {
     const cells = rawFrames[fi];
@@ -245,10 +250,26 @@ export function parseActionKeys(keysStr: string | undefined, propsStr: string | 
         if (carried !== undefined) {
           (kf as Record<string, unknown>)[header.name] = carried;
         }
+        // `~` sur une propriété continue : valeur interpolée posée à la prochaine valeur explicite.
+        if (raw === "~" && !header.discrete && lastExplicit[pi]) middles[pi]!.push({ kf, time });
+        // Cellule vide : le moteur y pose une clé à la valeur reprise (point de départ d'une interpolation).
+        if (raw === "" && typeof carried === "number" && !header.discrete && middles[pi]!.length === 0) {
+          lastExplicit[pi] = { time, value: carried, interp };
+        }
         continue;
       }
       const coerced = coerceProp(header.name, header.discrete, raw);
       if (!coerced) continue;
+      const prevExplicit = lastExplicit[pi];
+      const pending = middles[pi]!;
+      if (pending.length > 0 && prevExplicit && typeof coerced.value === "number" && interp !== "n" && time > prevExplicit.time) {
+        for (const middle of pending) {
+          const ratio = (middle.time - prevExplicit.time) / (time - prevExplicit.time);
+          (middle.kf as Record<string, unknown>)[coerced.field] = prevExplicit.value + (coerced.value - prevExplicit.value) * ratio;
+        }
+      }
+      pending.length = 0;
+      if (!header.discrete && typeof coerced.value === "number") lastExplicit[pi] = { time, value: coerced.value, interp };
       // Stocker la valeur résolue (0..1 pour opacity, 1.0 pour zoom, etc.)
       // dans carry ET sur la keyframe.
       carry[pi] = coerced.value;

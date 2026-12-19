@@ -167,6 +167,10 @@ function bgFieldsOf(page: PageState): Omit<PageState, "layers"> {
   if (page.bgZoomX !== undefined) fields.bgZoomX = page.bgZoomX;
   if (page.bgZoomY !== undefined) fields.bgZoomY = page.bgZoomY;
   if (page.bgRotate !== undefined) fields.bgRotate = page.bgRotate;
+  // Pivot du zoom (`afx=`/`afy=`) : perdu ici, un `@bg zoom=400 afx=… afy=…` avec transition
+  // zoomait autour du centre de l'image au lieu du point demandé.
+  if (page.bgAfx !== undefined) fields.bgAfx = page.bgAfx;
+  if (page.bgAfy !== undefined) fields.bgAfy = page.bgAfy;
   if (page.bgType !== undefined) fields.bgType = page.bgType;
   if (page.bgEffect !== undefined) fields.bgEffect = page.bgEffect;
   if (page.bgBrightness !== undefined) fields.bgBrightness = page.bgBrightness;
@@ -1288,6 +1292,8 @@ export class Runtime {
       delete target.bgZoomX;
       delete target.bgZoomY;
       delete target.bgRotate;
+      delete target.bgAfx;
+      delete target.bgAfy;
       delete target.bgType;
       delete target.bgEffect;
       delete target.bgBrightness;
