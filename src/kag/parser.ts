@@ -305,6 +305,7 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
       // @chgfg : change l'image d'un calque existant (garde position/z/opacity).
       return {
         kind: "chgfg",
+        ...(args.preback === "0" ? { preback: false } : {}),
         storage: normStorage(args.storage),
         ...partsArg(args.storage),
         id: args.id,
@@ -435,6 +436,7 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
       if (isPartbg) {
         return {
           kind: "partbg",
+          ...partsArg(args.storage),
           storage,
           center,
           vcenter,
@@ -499,6 +501,7 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
       };
       return {
         kind: "partbg",
+        ...partsArg(args.storage),
         storage,
         center,
         vcenter,
@@ -957,6 +960,7 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
       // Change l'image/les paramètres d'un partbg existant (partbgplugin.tjs, `kt.chgpartbg`).
       return {
         kind: "chgpartbg",
+        ...partsArg(args.storage),
         storage: args.storage !== undefined ? normStorage(args.storage) : undefined,
         id: normStorage(args.id) || undefined,
         page: parsePageLayer(args.page),

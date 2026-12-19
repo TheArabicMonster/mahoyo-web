@@ -11,6 +11,7 @@
  * - @trans copie back → fore avec une transition visuelle
  */
 
+import { storageKey, storageParts } from "@/core/storage-key.js";
 import type {
   AnimKeyframe,
   Instruction,
@@ -1504,6 +1505,7 @@ export class Runtime {
       vcenter: instruction.vcenter,
       index: instruction.index,
       opacity: instruction.opacity ?? 1,
+      ...(instruction.parts?.length ? { parts: [...instruction.parts] } : {}),
       crop,
     };
     clearAppearance(layer);
@@ -1522,7 +1524,7 @@ export class Runtime {
 
   private applyChgfg(instruction: Extract<Instruction, { kind: "chgfg" }>): { events: RenderEvent[]; stop?: StopReason } {
     const page = this.resolvePage("chgfg", instruction.page);
-    const target = this.getPageState(page);
+    let target = this.getPageState(page);
     // Moteur (fgplugin.tjs chgfg) : `.page = "back"` par défaut, et la **sélection** du calque se fait
     // sur la page opposée (`searchpage`) ; l'image est ensuite posée sur la page demandée. C'est ce qui
     // permet à un `@chgfg` sans `id` de conserver la position d'un personnage déjà affiché (au lieu de
@@ -1542,6 +1544,12 @@ export class Runtime {
     };
 
     let source = matches(target.layers) ?? matches(search.layers);
+    // Après @trans noback, la pose peut n’exister que sur fore. Pour une
+    // transition autonome, repartir du plan visible si le dos est vide.
+    if (source && !instruction.page && instruction.time && instruction.preback !== false && !target.layers.length) {
+      this.backlayFromFore();
+      target = this.state.back;
+    }
     let created = false;
     if (!source) {
       // Calque inexistant : repli tolérant du port (le moteur lèverait une exception), centré ou à
@@ -1735,7 +1743,11 @@ export class Runtime {
     }
     if (!selected) return { events: [] };
     const updated: Layer = { ...selected };
-    if (instruction.storage !== undefined && instruction.storage !== "") updated.storage = instruction.storage;
+    if (instruction.storage) {
+      updated.storage = instruction.storage;
+      if (instruction.parts?.length) updated.parts = [...instruction.parts];
+      else delete updated.parts;
+    }
     patchTransform(updated, instruction);
     patchAppearance(updated, instruction);
     target.layers = target.layers.map((l) => (l.id === updated.id ? updated : l));
@@ -2115,9 +2127,14 @@ export class Runtime {
 
     // 6. Fusionner : garder crop, partbgId, index existants ; appliquer les props finales.
     const zFromFrame = lastFrame?.absolute ?? firstFrame?.absolute;
+    const frameStorage = lastFrame?.storage || firstFrame?.storage;
+    const image = frameStorage ? storageKey(frameStorage) : existing?.storage || storage;
+    const parts = frameStorage?.includes("|") ? storageParts(frameStorage)
+      : existing?.storage === image ? existing?.parts : undefined;
     const merged: Layer = {
       id: realId,
-      storage: lastFrame?.storage || firstFrame?.storage || existing?.storage || storage,
+      storage: image,
+      ...(parts?.length ? { parts: [...parts] } : {}),
       center: lastFrame?.center ?? firstFrame?.center ?? existing?.center ?? 512,
       vcenter: lastFrame?.vcenter ?? firstFrame?.vcenter ?? existing?.vcenter ?? 288,
       index: zFromFrame ?? existing?.index ?? 1,

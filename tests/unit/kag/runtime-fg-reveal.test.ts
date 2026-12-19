@@ -119,3 +119,36 @@ describe("parser — time, rule, nowait et canskip de @fg / @chgfg", () => {
     expect(chg).toMatchObject({ kind: "chgfg", time: 300, nowait: false, canskip: false });
   });
 });
+
+describe("Conservation des calques et expressions (#431)", () => {
+  it("normalise le storage des clés sans perdre la variante", () => {
+    const { last } = play(`
+@fg storage=portrait|b
+@fgact page=back storage=portrait props=-storage,center keys=(0,0,l,portrait|c,100)(400,,,,300)
+@trans time=100
+`);
+    expect(last?.sprites).toMatchObject([{ storage: "portrait", parts: ["c"], x: 300 }]);
+  });
+
+  it("conserve les parties du portrait dans un extrait et les remplace à la demande", () => {
+    const { scenes } = play(`
+@partbg id=cadre storage=portrait|b width=80 height=40
+@trans time=0 nowait=1
+@partbg id=cadre storage=portrait|b width=80 height=40
+@chgpartbg id=cadre storage=portrait|c time=100
+`);
+    expect(scenes.map(s => s.scene.sprites[0]?.parts)).toEqual([["b"], ["c"]]);
+  });
+
+  it.each([true, false])("respecte la préparation de la page arrière (copie %s)", (copy) => {
+    const runtime = new Runtime(parse(lex(`
+@fg id=acteur storage=pose
+@partbg id=voisin storage=decor width=80 height=40
+@trans time=100 noback=1
+@chgfg id=acteur storage=sourire time=100${copy ? "" : " preback=0"}
+`)));
+    runtime.step();
+    const event = runtime.step().events.find((e): e is SceneEvent => e.kind === "scene");
+    expect(event?.scene.sprites.map(s => s.storage)).toEqual(copy ? ["sourire", "decor"] : ["sourire"]);
+  });
+});

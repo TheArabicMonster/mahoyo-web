@@ -38,7 +38,7 @@ function decodeStorageName(url: string): string {
 import { PARTBG_INNER_ORIGIN, partbgInnerTransform, partbgWrapperTransform, spriteTransform } from "./transform-helpers.js";
 import { partbgClipRect, resolvePlacement, spriteVerticalAnchorY, type ImageSize, type Rect } from "./sprite-placement.js";
 import { SpriteComposer, compositionKey, metaAnchor, monoFrameFor, spriteMetaFor, type SpriteMetaTable } from "./sprite-compose.js";
-import { storageKey } from "@/core/storage-key.js";
+import { storageKey, storageParts } from "@/core/storage-key.js";
 import { DecodableImage, decodeImage, ensureDecoded, type InflightDecodes } from "./image-decode.js";
 import { DecodedImageCache, decodedCacheLimitBytes } from "./image-cache.js";
 import {
@@ -1911,7 +1911,7 @@ export class DomStageRenderer implements StageRenderer {
     queueMicrotask(() => {
       if (this.animations.has(id)) return;
       const innerEl = pending.def.isPartbg ? el.querySelector<HTMLElement>(".mh-stage-partbg-img") : null;
-      const ctrl = new AnimationController(pending.def, id, el, this.resolver, () => this.stopAnimation(id), innerEl);
+      const ctrl = new AnimationController(pending.def, id, el, (raw) => this.animationImageSrc(id, raw), () => this.stopAnimation(id), innerEl);
       this.animations.set(id, ctrl);
     });
   }
@@ -1952,6 +1952,13 @@ export class DomStageRenderer implements StageRenderer {
       this.renderScene(true),
     );
     return base;
+  }
+
+  /** Une clé discrète ne doit pas écraser le visage composé par le rendu de scène. */
+  private animationImageSrc(id: string, raw: string): string {
+    const storage = storageKey(raw);
+    const current = this.currentScene.sprites.find((sprite) => sprite.id === id && sprite.storage === storage);
+    return this.spriteImageSrc({ storage, parts: raw.includes("|") ? storageParts(raw) : current?.parts });
   }
 
   /** Dimensions natives connues avant décodage (manifeste), sinon null. */
@@ -2374,6 +2381,12 @@ export class DomStageRenderer implements StageRenderer {
           }
           this.maybeStartPending(s.id, wrapper);
         }
+        // Un nouvel extrait peut réutiliser l’id d’un travelling encore actif.
+        // Annuler avant d’écrire la nouvelle géométrie, car cancel fige les styles.
+        if (wrapper.dataset.cropStorage && wrapper.dataset.cropStorage !== s.storage) {
+          this.stopAnimation(s.id);
+        }
+        wrapper.dataset.cropStorage = s.storage;
         const crop = s.crop!;
         const innerImg = wrapper.querySelector<HTMLImageElement>(".mh-stage-partbg-img");
         wrapper.style.position = "absolute";
@@ -2398,7 +2411,7 @@ export class DomStageRenderer implements StageRenderer {
         }
         // Image interne translatée + scalée.
         if (innerImg) {
-          const src = this.resolver.image(s.storage);
+          const src = this.spriteImageSrc(s);
           if (innerImg.src !== src && !innerImg.src.endsWith(src)) innerImg.src = src;
           innerImg.style.position = "absolute";
           innerImg.style.left = "0";
@@ -3461,7 +3474,7 @@ export class DomStageRenderer implements StageRenderer {
       effectiveDef,
       target,
       el,
-      this.resolver,
+      (raw) => this.animationImageSrc(target, raw),
       () => this.stopAnimation(target),
       innerEl,
       this.currentAnimationAppearance(target),
@@ -4437,7 +4450,7 @@ class AnimationController {
     def: AnimationDef,
     private target: string,
     private el: HTMLElement | null,
-    private resolver: AssetResolver,
+    private imageSrc: (raw: string) => string,
     private onDone: () => void,
     private innerEl?: HTMLElement | null,
     /** Apparence courante du calque, mise à jour par les props discrètes (`-effect`, `-type`…). */
@@ -4565,7 +4578,7 @@ class AnimationController {
     if (!this.el) return;
     switch (change.field) {
       case "storage": {
-        const src = this.resolver.image(change.value as string);
+        const src = this.imageSrc(change.value as string);
         if ((this.el as HTMLImageElement).src !== src) (this.el as HTMLImageElement).src = src;
         break;
       }

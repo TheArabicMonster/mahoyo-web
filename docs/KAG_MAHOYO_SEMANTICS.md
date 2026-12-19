@@ -66,6 +66,21 @@ Règles vérifiées dans les sources locales du moteur (`data/override/tagex.tjs
 
 ## 3. Calques (layers)
 
+### Conservation pendant les changements de plan (#431)
+
+- Pour un changement de pose temporisé sans page explicite, si la page arrière ne contient
+  aucun calque et que le personnage existe sur la page visible, le port copie le plan visible
+  avant de remplacer la pose. Cette règle de repli respecte `preback=0` et laisse intacte une
+  page arrière déjà préparée.
+- Une clé d’action qui désigne une image avec une expression sépare la clé de fichier des parties
+  du visage. Le rendu des clés discrètes et celui des extraits utilisent le même cache de composition
+  que les sprites. Une clé sans suffixe conserve les parties si elle garde la même image.
+- Lorsqu’un extrait change d’image en réutilisant un identifiant, le rendu annule son ancien
+  travelling avant de poser le nouveau rectangle. Un rafraîchissement de la même image laisse
+  le travelling continuer.
+
+### Identification et ordre
+
 - Chaque calque a un **id** (`id=`) sinon son `storage` (jamais `parseInt`).
   `id=pb1` identifie un partbg réutilisé par `@clpartbg id=pb1` et
   `@partbgact`.
