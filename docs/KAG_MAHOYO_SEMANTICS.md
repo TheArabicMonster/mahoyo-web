@@ -73,9 +73,15 @@ Règles vérifiées dans les sources locales du moteur (`data/override/tagex.tjs
     commande à transition implicite (qui l'effacerait) n'apparaît que 3 fois, hors partbg ;
   - mesure (rejeu headless des 204 scripts, état fore à chaque arrêt) : 84 scripts changent
     (33 par `time=0`, 54 par le backlay préalable, 3 par l'échange), aucune nouvelle erreur.
-- **Limites connues** : les transitions à rule image (`universal`, 55 `@bg` + 1 `@fg`, `vague`
-  32 fois) sont rendues en fondu enchaîné ; un `@wt` après une transition `nowait` déjà terminée
-  fait quand même le backlay (le moteur l'ignore si plus aucune transition ne tourne).
+- **Transitions à image de règle** (`universal`, #409 ; 55 `@bg`, 1 `@fg`, 1 `@movefg`) : chaque pixel
+  passe à la nouvelle scène quand la phase (0 → 255 + `vague` sur la durée) atteint le gris de la
+  règle, avec un fondu local de largeur `vague` (défaut moteur **256**, 20 ou 80 dans le corpus).
+  Le renderer anime un `<mask>` SVG de luminance sur l'ancienne scène : l'image de règle
+  (`assets/rule/`, décodée avant le départ) passe par un `feComponentTransfer` linéaire
+  (pente `255/vague`, ordonnée `1 - phase/vague`). Repli en fondu enchaîné si la règle manque.
+  Approximation : une règle plus petite que l'écran (`ランダム`, 111×104, 1 occurrence) est étirée.
+- **Limite connue** : un `@wt` après une transition `nowait` déjà terminée fait quand même le
+  backlay (le moteur l'ignore si plus aucune transition ne tourne).
 - **Placement par défaut d'un fond** (vérifié dans `tagex.tjs`, handler `bg`) : quand `left`/`top`
   sont omis, chaque axe est indépendant et vaut `left = (scWidth - imageWidth) / 2` (centré en X) et
   `top = scHeight - imageHeight + 48` (bas de l'image 48 px **sous** le bas de l'écran, `scHeight`

@@ -122,7 +122,8 @@ type TextUnit = {
  * Implémentation DOM de StageRenderer.
  *
  * Hypothèses simplificatrices (documentées dans docs/agents/A-QUESTIONS.md) :
- * - `universal` = crossfade (rule/vague ignorés).
+ * - `universal` (image de règle) : masque SVG de luminance animé sur l'ancienne scène
+ *   (`startRuleMask`) ; repli en fondu enchaîné si la règle est introuvable.
  * - Les animations se résolvent immédiatement en mode instant ; sinon elles
  *   tournent en CSS et peuvent être attendues via `waitFor("animation")`.
  * - Les effets `noise`/`haze` sont rendus par des calques CSS approximatifs.
@@ -156,6 +157,8 @@ export class DomStageRenderer implements StageRenderer {
   private spritesEl: HTMLElement | null = null;
   /** Calque(s) overlay pour le crossfade de fond (transition non-bloquante). */
   private bgOverlays: HTMLElement[] = [];
+  /** Masque de la transition à image de règle en cours (nettoyé avec les overlays). */
+  private ruleMask: { maskEl: SVGMaskElement; filterEl: SVGFilterElement; raf: number } | null = null;
   /** Image du fond quand il est zoomé ou tourné (sinon `null` : les calques <img> double tampon). */
   private bgImgEl: HTMLImageElement | null = null;
   /** Double tampon du fond (#373) : deux <img>, l'une affichée, l'autre préparée. */
@@ -1710,6 +1713,7 @@ export class DomStageRenderer implements StageRenderer {
     oldScene: SceneState,
     newScene: SceneState,
     signal: AbortSignal,
+    rule?: string,
   ): Promise<void> {
     if (signal.aborted) return;
     const isColor = (s: string | null | undefined): boolean => !s || s === "black" || s === "white" || s === "void";
@@ -1724,6 +1728,8 @@ export class DomStageRenderer implements StageRenderer {
     if (!isColor(newScene.bg) && newScene.bg !== oldScene.bg) {
       add(this.resolver.background(newScene.bg!), newScene.bg!);
     }
+    // Image de règle d'une transition `universal` : décodée avant le départ (sinon masque vide).
+    if (rule) add(this.resolver.rule(rule), rule);
     const oldSprites = new Set(oldScene.sprites.map((s) => s.storage));
     const oldCrops = new Set(oldScene.sprites.map((s) => s.crop?.bgStorage).filter(Boolean));
     for (const sprite of newScene.sprites) {
@@ -1806,12 +1812,23 @@ export class DomStageRenderer implements StageRenderer {
         // #362 + Phase 3 : attendre le décodage groupé du nouveau fond et des nouveaux sprites
         // AVANT de démarrer la transition (1 s max, abandonnée par un clic/skip).
         if (!opts.instant && transitionTime > 0) {
-          await this.waitForSceneAssetsDecoded(oldScene, event.scene, opts.signal);
+          await this.waitForSceneAssetsDecoded(
+            oldScene,
+            event.scene,
+            opts.signal,
+            event.transition.method === "universal" ? event.transition.rule : undefined,
+          );
           if (opts.signal.aborted) return;
         }
         // Non-bloquant : on démarre la transition et on rend la main.
         // waitFor("transition") permettra au player d'attendre sa fin.
-        this.startTransition(oldScene, event.scene, transitionTime, opts);
+        this.startTransition(
+          oldScene,
+          event.scene,
+          transitionTime,
+          opts,
+          event.transition.method === "universal" ? event.transition : undefined,
+        );
         break;
       }
       case "text": {
@@ -2827,10 +2844,20 @@ export class DomStageRenderer implements StageRenderer {
     return clone;
   }
 
-  private startTransition(from: SceneState, to: SceneState, time: Ms, opts: RunOptions): void {
+  private startTransition(
+    from: SceneState,
+    to: SceneState,
+    time: Ms,
+    opts: RunOptions,
+    universal?: { rule: string; vague: number },
+  ): void {
     // Termine une transition précédente éventuelle (clear timer + overlays).
     this.finishTransition();
-    this.transitionInfo = { method: "crossfade", timeMs: Math.max(0, time), startedAt: Date.now() };
+    this.transitionInfo = {
+      method: universal ? "universal" : "crossfade",
+      timeMs: Math.max(0, time),
+      startedAt: Date.now(),
+    };
     // #409 : l'overlay doit reprendre l'apparence de **l'ancienne** scène (filtre `monocro`,
     // `effect`, luminosité/contraste, opacité). On capture son style AVANT `renderScene`, qui
     // applique l'apparence de la nouvelle scène sur le conteneur : la copier après faisait
@@ -2981,7 +3008,9 @@ export class DomStageRenderer implements StageRenderer {
     // toute transition CSS, et WAAPI linéaire (fidèle au crossfade KiriKiri) afin que le fondu
     // ne soit jamais sauté sur la première frame d'un élément fraîchement inséré.
     void group.offsetHeight;
-    if (typeof group.animate === "function") {
+    if (universal && this.startRuleMask(group, universal.rule, universal.vague, time)) {
+      // Transition à image de règle : l'ancienne scène disparaît pixel par pixel (masque animé).
+    } else if (typeof group.animate === "function") {
       group.animate([{ opacity: 1 }, { opacity: 0 }], { duration: time, easing: "linear", fill: "forwards" });
     } else {
       requestAnimationFrame(() => {
@@ -3329,6 +3358,94 @@ export class DomStageRenderer implements StageRenderer {
   private clearBgOverlays(): void {
     for (const el of this.bgOverlays) el.remove();
     this.bgOverlays = [];
+    if (this.ruleMask) {
+      cancelAnimationFrame(this.ruleMask.raf);
+      this.ruleMask.maskEl.remove();
+      this.ruleMask.filterEl.remove();
+      this.ruleMask = null;
+    }
+  }
+
+  /**
+   * Transition `universal` de KiriKiri : chaque pixel passe de l'ancienne à la nouvelle scène quand
+   * la phase atteint le gris `r` de l'image de règle (pixels sombres d'abord), avec un fondu local de
+   * largeur `vague`. La phase va de 0 à 255 + vague sur la durée. L'opacité de l'ancienne scène vaut
+   * donc `clamp(1 - (phase - r) / vague)`, soit en luminance normalisée
+   * `pente × r/255 + ordonnée` avec `pente = 255/vague` et `ordonnée = 1 - phase/vague` : un
+   * `feComponentTransfer` linéaire appliqué à l'image de règle dans un `<mask>` de luminance, dont
+   * on anime l'ordonnée à chaque frame. Retourne `false` (repli en fondu) si la règle est introuvable.
+   */
+  private startRuleMask(group: HTMLElement, rule: string, vague: number, time: Ms): boolean {
+    const href = this.resolver.rule(rule);
+    if (!href || typeof requestAnimationFrame !== "function") return false;
+    const defs = this.ensureSvgDefs();
+    const v = Math.max(1, vague);
+    const id = `mh-rulemask-${++this.filterCounter}`;
+    const filterEl = document.createElementNS(SVG_NS, "filter") as SVGFilterElement;
+    filterEl.setAttribute("id", `${id}-f`);
+    filterEl.setAttribute("x", "0");
+    filterEl.setAttribute("y", "0");
+    filterEl.setAttribute("width", "1");
+    filterEl.setAttribute("height", "1");
+    filterEl.setAttribute("color-interpolation-filters", "sRGB");
+    const transfer = document.createElementNS(SVG_NS, "feComponentTransfer");
+    const funcs = (["feFuncR", "feFuncG", "feFuncB"] as const).map((name) => {
+      const fn = document.createElementNS(SVG_NS, name);
+      fn.setAttribute("type", "linear");
+      fn.setAttribute("slope", String(255 / v));
+      fn.setAttribute("intercept", "1");
+      transfer.appendChild(fn);
+      return fn;
+    });
+    filterEl.appendChild(transfer);
+    const maskEl = document.createElementNS(SVG_NS, "mask") as SVGMaskElement;
+    maskEl.setAttribute("id", id);
+    maskEl.setAttribute("maskUnits", "userSpaceOnUse");
+    maskEl.setAttribute("maskContentUnits", "userSpaceOnUse");
+    maskEl.setAttribute("x", "0");
+    maskEl.setAttribute("y", "0");
+    maskEl.setAttribute("width", String(STAGE_WIDTH));
+    maskEl.setAttribute("height", String(STAGE_HEIGHT));
+    const img = document.createElementNS(SVG_NS, "image");
+    img.setAttribute("href", href);
+    img.setAttribute("x", "0");
+    img.setAttribute("y", "0");
+    img.setAttribute("width", String(STAGE_WIDTH));
+    img.setAttribute("height", String(STAGE_HEIGHT));
+    img.setAttribute("preserveAspectRatio", "none");
+    img.setAttribute("filter", `url(#${id}-f)`);
+    maskEl.appendChild(img);
+    defs.appendChild(filterEl);
+    defs.appendChild(maskEl);
+    // Le masque n'est posé qu'une fois l'image de règle chargée dans le SVG : un masque vide
+    // masquerait d'un coup toute l'ancienne scène (flash). L'image est déjà décodée en amont.
+    const applyMask = () => {
+      if (this.ruleMask !== entry) return;
+      group.style.maskImage = `url(#${id})`;
+      group.style.setProperty("-webkit-mask-image", `url(#${id})`);
+    };
+    img.addEventListener("load", applyMask, { once: true });
+    // Règle illisible : fondu enchaîné sur le temps restant plutôt qu'une coupure en fin de transition.
+    img.addEventListener(
+      "error",
+      () => {
+        if (this.ruleMask !== entry || typeof group.animate !== "function") return;
+        const remaining = Math.max(0, time - (performance.now() - start));
+        group.animate([{ opacity: 1 }, { opacity: 0 }], { duration: remaining, easing: "linear", fill: "forwards" });
+      },
+      { once: true },
+    );
+    const start = performance.now();
+    const entry = { maskEl, filterEl, raf: 0 };
+    const tick = (now: number) => {
+      const k = time > 0 ? Math.min(1, Math.max(0, (now - start) / time)) : 1;
+      const intercept = String(1 - (k * (255 + v)) / v);
+      for (const fn of funcs) fn.setAttribute("intercept", intercept);
+      if (k < 1 && this.ruleMask === entry) entry.raf = requestAnimationFrame(tick);
+    };
+    this.ruleMask = entry;
+    entry.raf = requestAnimationFrame(tick);
+    return true;
   }
 
   private renderEffect(): void {

@@ -1209,11 +1209,17 @@ export class Runtime {
     };
   }
 
-  private makeTransition(time: number, rule?: string): TransitionSpec {
+  /**
+   * Spécification de rendu d'une transition. `tagex.tjs` : sans `rule` (ou `rule=crossfade`), fondu
+   * enchaîné ; sinon méthode `universal` (image de règle), `vague` valant 256 par défaut (`dotrans`,
+   * `default_vaguevalue`).
+   */
+  private makeTransition(time: number, rule?: string, vague?: number): TransitionSpec {
     if (!rule || rule === "crossfade") {
       return time > 0 ? { method: "crossfade", time } : { method: "none" };
     }
-    return { method: "universal", time, rule, vague: 32 };
+    if (!(time > 0)) return { method: "none" };
+    return { method: "universal", time, rule, vague: vague ?? 256 };
   }
 
   private emitScene(transition: TransitionSpec): RenderEvent {
@@ -1260,7 +1266,7 @@ export class Runtime {
     // Trans implicite (`dotrans`) : @bg sans page explicite avec rule/time/vague → trans back→fore.
     if (this.wantsImplicitTrans(instruction)) return this.runImplicitTrans(instruction);
     if (page === "back") return { events: [] };
-    return { events: [this.emitScene(this.makeTransition(instruction.time ?? 0, instruction.rule))] };
+    return { events: [this.emitScene(this.makeTransition(instruction.time ?? 0, instruction.rule, instruction.vague))] };
   }
 
   /**
@@ -1341,13 +1347,16 @@ export class Runtime {
   private runImplicitTrans(instruction: {
     time?: number;
     rule?: string;
+    vague?: number;
     nowait?: boolean;
     canskip?: boolean;
     noback?: boolean;
   }): { events: RenderEvent[]; stop?: StopReason } {
     const blocking = !instruction.nowait;
     this.exchangePages(blocking, instruction.noback === true);
-    const events: RenderEvent[] = [this.emitScene(this.makeTransition(instruction.time ?? 0, instruction.rule))];
+    const events: RenderEvent[] = [
+      this.emitScene(this.makeTransition(instruction.time ?? 0, instruction.rule, instruction.vague)),
+    ];
     events.push(...this.drainPendingBackEvents());
     if (!blocking) return { events };
     return { events, stop: { kind: "waitFor", what: "transition", skippable: instruction.canskip ?? true } };
@@ -1536,7 +1545,7 @@ export class Runtime {
     if (this.wantsImplicitTrans(instruction)) return this.runImplicitTrans(instruction);
     if (page === "back") return { events: [] };
     const transition = instruction.time && instruction.time > 0
-      ? this.makeTransition(instruction.time, instruction.rule)
+      ? this.makeTransition(instruction.time, instruction.rule, instruction.vague)
       : { method: "none" as const };
     return { events: [this.emitScene(transition)] };
   }
@@ -2355,7 +2364,7 @@ export class Runtime {
       this.state.fore = { ...bgFieldsOf(this.state.back), layers: this.state.back.layers.slice() };
       this.state.transitionBacklayPending = blocking ? false : true;
     }
-    const events: RenderEvent[] = [this.emitScene(this.makeTransition(instruction.time, instruction.rule))];
+    const events: RenderEvent[] = [this.emitScene(this.makeTransition(instruction.time, instruction.rule, instruction.vague))];
     events.push(...this.drainPendingBackEvents());
     if (!blocking) return { events };
     return { events, stop: { kind: "waitFor", what: "transition", skippable: instruction.canskip ?? true } };

@@ -285,11 +285,12 @@ function implicitTransArgs(
   args: Record<string, string>,
   defaultTime: number,
   preback: "none" | "plugin" | "fgInPartbg" = "plugin",
-): { time: number; zeroTimeTrans?: true; noback?: true; preback?: false } {
+): { time: number; vague?: number; zeroTimeTrans?: true; noback?: true; preback?: false } {
   const dotrans = (args.rule ?? "") !== "" || args.time !== undefined || args.vague !== undefined;
   const time = parseIntArg(args.time, dotrans ? defaultTime : 0);
   return {
     time,
+    ...(args.vague !== undefined ? { vague: parseIntArg(args.vague, 256) } : {}),
     ...(dotrans && !(time > 0) ? { zeroTimeTrans: true as const } : {}),
     ...(args.noback !== undefined && parseKagBool(args.noback) ? { noback: true as const } : {}),
     ...((preback === "plugin" && args.preback === "0") ||
@@ -434,6 +435,7 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
         kind: "trans",
         rule: args.rule,
         time: parseIntArg(args.time),
+        ...(args.vague !== undefined ? { vague: parseIntArg(args.vague, 256) } : {}),
         nowait: args.nowait === "1",
         canskip: args.canskip !== "0",
         cond: args.cond,
