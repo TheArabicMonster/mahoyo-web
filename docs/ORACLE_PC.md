@@ -41,6 +41,14 @@ Si rien n'apparaît : ouvrir la console du moteur (`Shift+F4` dans les builds Ki
 l'activent) et chercher la ligne `mhOracle: PC oracle loaded`. Une erreur de journalisation y
 est écrite avec le préfixe `mhOracle:` ; le jeu continue de tourner.
 
+### Lancement sans surveillance
+
+Si un fichier `mhoracle_run.txt` est posé à côté de l'exécutable (ligne 1 : script à lancer,
+ex. `1-0.ks` ; ligne 2 : nombre maximal d'arrêts), le plugin démarre ce script depuis l'écran
+titre, active l'avance rapide et passe chaque `[l]`/`[p]` sans clic. Les journaux et
+`mhoracle_status.txt` sont alors écrits à côté de l'exécutable. Penser à sauvegarder `savedata`
+avant et à retirer les deux fichiers après.
+
 ## Côté port : produire le journal et comparer
 
 ```bash
@@ -65,9 +73,10 @@ npm run oracle:compare -- --pc reports/oracle/pc
 
 - Le port rejoue chaque script depuis un état vide (sauf `--chain`) : les tout premiers arrêts
   d'un script peuvent différer du PC, qui arrive avec l'état du script précédent.
-- Les positions des calques sont lues **à l'instant de l'arrêt** côté PC. Une animation encore en
-  cours (`@fgact`, `@bgact` sans attente) donne une valeur intermédiaire, alors que le port
-  enregistre la valeur finale. Lire de préférence en avance rapide.
+- Les positions des calques sont lues **à l'instant de l'arrêt** côté PC. Un calque encore animé
+  (`@movefg`, `@fgact`, boucles comprises) est marqué `acting` : seule sa profondeur est comparée.
+  Sur 1-0, c'est le cas de 127 calques sur 140 : l'essentiel des positions et opacités n'y est
+  donc pas encore vérifié.
 - Les calques logés dans un partbg (`partbgid=`) ne sont pas encore journalisés côté PC.
 - Les choix (`[link]`, sélections) ne sont pas journalisés ; seuls `[l]`, `[p]` et `[s]` le sont.
 - Le rendu pixel n'est pas comparé ici : étape suivante, captures d'écran du jeu PC aux mêmes

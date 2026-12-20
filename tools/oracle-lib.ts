@@ -33,6 +33,8 @@ export type OracleLayer = {
   srcrotate?: number;
   width?: number;
   height?: number;
+  /** 1 si le calque est encore animé côté PC (valeurs intermédiaires, non comparées). */
+  acting?: number;
   [key: string]: unknown;
 };
 
@@ -213,6 +215,14 @@ export function comparePage(pc: OraclePage, port: OraclePage, page: "fore" | "ba
         diffs.push({ kind: "layer.extra", page, storage: key, port: y.kind });
         continue;
       }
+      // Animation encore en cours côté PC : position, opacité et transformations sont des valeurs
+      // intermédiaires, le port enregistre les valeurs finales. Seul le z reste comparable.
+      if (x.acting) {
+        if (num(x.absolute) !== undefined && num(y.absolute) !== undefined && x.absolute !== y.absolute) {
+          diffs.push({ kind: "layer.z", page, storage: key, pc: x.absolute, port: y.absolute });
+        }
+        continue;
+      }
       if (differs(x.center, y.center, tol.position) || differs(x.vcenter, y.vcenter, tol.position)) {
         diffs.push({ kind: "layer.position", page, storage: key, pc: [x.center, x.vcenter], port: [y.center, y.vcenter] });
       }
@@ -334,7 +344,8 @@ export function parseJournal(bytes: Uint8Array): OracleRecord[] {
   for (const line of text.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed) continue;
-    records.push(JSON.parse(trimmed) as OracleRecord);
+    // Les premiers journaux du plugin écrivaient les réels du TJS tels quels (`+0.0`).
+    records.push(JSON.parse(trimmed.replace(/([:,[])\+(?=\d)/g, "$1")) as OracleRecord);
   }
   return records;
 }

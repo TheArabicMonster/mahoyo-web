@@ -2143,7 +2143,9 @@ export class Runtime {
       ...(parts?.length ? { parts: [...parts] } : {}),
       center: lastFrame?.center ?? firstFrame?.center ?? existing?.center ?? 512,
       vcenter: lastFrame?.vcenter ?? firstFrame?.vcenter ?? existing?.vcenter ?? 288,
-      index: zFromFrame ?? existing?.index ?? 1,
+      // Calque créé par l'action : profondeur par défaut d'un calque de premier plan (1000), comme
+      // le moteur (constaté par l'oracle PC, #442).
+      index: zFromFrame ?? existing?.index ?? 1000,
       opacity: lastFrame?.opacity ?? firstFrame?.opacity ?? existing?.opacity ?? 1,
       crop: existing?.crop,
       partbgId: existing?.partbgId,

@@ -10,6 +10,12 @@
 // Output: one JSON Lines file per scenario, "mhoracle_<script>.jsonl", in the save data folder
 // (System.dataPath). Records only contain file names and numbers, never any game text.
 //
+// Unattended run (optional): if a file "mhoracle_run.txt" sits next to the executable, the plugin
+// waits for the title screen, starts the scenario named on its first line (e.g. "1-0.ks"), turns
+// on skip mode and lets every [l]/[p] continue without a click after logging it. Journals and a
+// status file ("mhoracle_status.txt") are then written next to the executable. The second line,
+// if any, is the maximum number of stops before the run stops logging.
+//
 // Keep this file ASCII only.
 
 global.mhOracle = %[
@@ -19,8 +25,50 @@ global.mhOracle = %[
 	label : "",
 	n : 0,
 	lines : [],
-	path : ""
+	path : "",
+	outDir : "",
+	auto : false,
+	status : []
 ];
+
+// Status lines, only in unattended mode (there is no console to read).
+function mhOracleStatus(msg)
+{
+	dm("mhOracle: " + msg);
+	var o = global.mhOracle;
+	if(o.outDir == "")
+		return;
+	try
+	{
+		o.status.add(string(System.getTickCount()) + " " + msg);
+		o.status.save(o.outDir + "mhoracle_status.txt");
+	}
+	catch(e)
+	{
+	}
+}
+
+global.mhOracleRun = void;
+try
+{
+	if(Storages.isExistentStorage(System.exePath + "mhoracle_run.txt"))
+	{
+		var runArgs = [];
+		runArgs.load(System.exePath + "mhoracle_run.txt");
+		global.mhOracleRun = %[
+			script : runArgs.count > 0 ? runArgs[0] : "",
+			maxStops : runArgs.count > 1 && runArgs[1] != "" ? +runArgs[1] : 100000,
+			ticks : 0,
+			started : false,
+			timer : void
+		];
+		global.mhOracle.outDir = System.exePath;
+	}
+}
+catch(e)
+{
+	dm("mhOracle: run file: " + e.message);
+}
 
 function mhOracleEscape(s)
 {
@@ -43,7 +91,12 @@ function mhOracleJson(v)
 	{
 		if(v != v)
 			return "null";	// NaN
-		return string(v);
+		var r = string(v);
+		if(r.charAt(0) == "+")
+			r = r.substr(1);	// TJS prints "+0.0", JSON does not accept it
+		if(r.indexOf("Infinity") >= 0)
+			return "null";
+		return r;
 	}
 	if(t == "String")
 		return "\"" + mhOracleEscape(v) + "\"";
@@ -102,6 +155,15 @@ function mhOracleLayer(lay, kind)
 		var v = mhOracleProp(lay, names[i]);
 		if(v !== void)
 			d[names[i]] = v;
+	}
+	// Layer still animated (@movefg, @fgact...): its values are intermediate.
+	try
+	{
+		if(kag.isInAction(lay))
+			d.acting = 1;
+	}
+	catch(e)
+	{
 	}
 	return d;
 }
@@ -163,7 +225,7 @@ function mhOracleRecord(tag)
 		{
 			o.script = script;
 			o.lines = [];
-			o.path = System.dataPath + "mhoracle_" + script + ".jsonl";
+			o.path = (o.outDir != "" ? o.outDir : System.dataPath) + "mhoracle_" + script + ".jsonl";
 			o.label = "";
 		}
 		if(label != o.label)
@@ -189,6 +251,11 @@ function mhOracleRecord(tag)
 		rec.back = mhOraclePage("back");
 		o.lines.add(mhOracleJson(rec));
 		o.lines.save(o.path);
+		if(o.auto && global.mhOracleRun !== void && o.seq >= global.mhOracleRun.maxStops)
+		{
+			o.auto = false;
+			mhOracleStatus("max stops reached: " + o.seq);
+		}
 	}
 	catch(e)
 	{
@@ -206,6 +273,8 @@ KAGWindow.getHandlers = function()
 		.l = function(mp)
 		{
 			global.mhOracleRecord("l");
+			if(global.mhOracle.auto)
+				return 0;	// unattended run: no click wait
 			return tagHandlers.mhOracle_org_l(...);
 		} incontextof this;
 
@@ -213,6 +282,8 @@ KAGWindow.getHandlers = function()
 		.p = function(mp)
 		{
 			global.mhOracleRecord("p");
+			if(global.mhOracle.auto)
+				return 0;	// unattended run: no click wait
 			return tagHandlers.mhOracle_org_p(...);
 		} incontextof this;
 
@@ -225,5 +296,50 @@ KAGWindow.getHandlers = function()
 	}
 	return handlers;
 };
+
+// Unattended run: poll until the engine and its plugins are up, then start the scenario.
+function mhOracleTick()
+{
+	var r = global.mhOracleRun;
+	if(r === void || r.started)
+		return;
+	try
+	{
+		if(typeof global.kag == "undefined" || global.kag === void)
+			return;
+		r.ticks = r.ticks + 1;
+		if(r.ticks == 1)
+			mhOracleStatus("engine up");
+		if(typeof global.partbg_object == "undefined" || global.partbg_object === void)
+			return;
+		if(r.ticks < 10)
+			return;	// let the title screen settle
+		r.started = true;
+		r.timer.enabled = false;
+		global.mhOracle.auto = true;
+		mhOracleStatus("start " + r.script);
+		try
+		{
+			kag.skipToStop();
+		}
+		catch(e)
+		{
+			mhOracleStatus("skip mode unavailable: " + e.message);
+		}
+		kag.process(r.script, "");
+	}
+	catch(e)
+	{
+		mhOracleStatus("error: " + e.message);
+	}
+}
+
+if(global.mhOracleRun !== void)
+{
+	global.mhOracleRun.timer = new Timer(mhOracleTick, "");
+	global.mhOracleRun.timer.interval = 1000;
+	global.mhOracleRun.timer.enabled = true;
+	mhOracleStatus("unattended run armed: " + global.mhOracleRun.script);
+}
 
 dm("mhOracle: PC oracle loaded (" + System.dataPath + ")");

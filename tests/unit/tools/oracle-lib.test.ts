@@ -60,6 +60,12 @@ describe("oracle PC — comparaison", () => {
     ]);
   });
 
+  it("calque encore animé côté PC : seules les profondeurs sont comparées", () => {
+    const acting = { ...perso, opacity: 0, center: 100, acting: 1 };
+    expect(comparePage(page("a", [acting]), page("a", [perso]), "fore")).toEqual([]);
+    expect(comparePage(page("a", [{ ...acting, absolute: 5 }]), page("a", [perso]), "fore").map((d) => d.kind)).toEqual(["layer.z"]);
+  });
+
   it("zoom absent = 100 : pas d'écart entre « absent » et 100", () => {
     expect(comparePage(page("a", [{ ...perso, zoomx: 100 }]), page("a", [perso]), "fore")).toEqual([]);
   });
@@ -106,6 +112,10 @@ describe("oracle PC — rejeu du port", () => {
     const records = await replayScript(dir, "t.ks");
     expect(records.map((r) => `${r.label}#${r.n}#${r.tag}`)).toEqual(["page0#0#l", "page0#1#p", "page1#0#p"]);
     expect(records[2]!.fore.layers.map((l) => l.storage)).toEqual(["perso"]);
+    // Un calque créé par @fgact prend la profondeur par défaut du moteur (1000).
+    writeFileSync(join(dir, "u.ks"), ["*page0|", "@fgact page=fore storage=anim props=storage,center,vcenter keys=(0,anim,512,288)(100,,600,288)", "x[p]"].join("\n"));
+    const act = await replayScript(dir, "u.ks");
+    expect(act[0]!.fore.layers.map((l) => [l.storage, l.absolute])).toEqual([["anim", 1000]]);
     // Le port comparé à lui-même : aucun écart.
     expect(compareJournals(records, records).totals.stopsWithDiff).toBe(0);
   });
