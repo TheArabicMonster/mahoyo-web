@@ -29,15 +29,27 @@ export function spriteTransform(props: {
 }
 
 /**
- * Pivot de l'image interne d'un partbg : le centre de l'image, à sa taille d'origine. Comme pour
- * `@bg` (voir `renderTransformedBg`), l'image est d'abord posée en (-srcleft, -srctop), puis
- * zoomée autour de son propre centre. Avec un pivot au coin haut gauche, les `srcleft`/`srctop`
- * négatifs du corpus (30 % des `@partbg`) repoussaient l'image dans le coin de la fenêtre (#169).
+ * Pivot de l'image interne d'un partbg. L'image est posée en (-srcleft, -srctop) puis zoomée et
+ * tournée autour de ce pivot ; par défaut le centre de l'image (#169 : un pivot au coin haut gauche
+ * repoussait les `srcleft`/`srctop` négatifs dans le coin de la fenêtre).
+ * Valeurs (`srcafx`/`srcafy`, `partbgplugin.tjs` `calcSrcAfx`) dans le repère de
+ * l'image native : nombre = px ; `left`/`top` = 0, `right`/`bottom` = bord opposé, `center`/`void`
+ * ou valeur absente/invalide = centre.
  */
-export const PARTBG_INNER_ORIGIN = "50% 50%";
+export function partbgOrigin(x?: number | string, y?: number | string): string {
+  return [x, y].map(partbgOriginAxis).join(" ");
+}
+
+function partbgOriginAxis(v: number | string | undefined): string {
+  if (typeof v === "number") return Number.isFinite(v) ? `${v}px` : "50%";
+  if (v === "left" || v === "top") return "0%";
+  if (v === "right" || v === "bottom") return "100%";
+  return "50%";
+}
 
 /** Transform de l'image interne d'un partbg (offset source négatif + zoom source, pivot au centre). */
 export function partbgInnerTransform(props: {
+  srcrotate?: number;
   srcleft?: number;
   srctop?: number;
   srczoomx?: number;
@@ -47,7 +59,8 @@ export function partbgInnerTransform(props: {
   const y = -(props.srctop ?? 0);
   const zx = (props.srczoomx ?? 100) / 100;
   const zy = (props.srczoomy ?? 100) / 100;
-  return `translate(${x}px, ${y}px) scale(${zx}, ${zy})`;
+  const rotation = props.srcrotate ? ` rotate(${-props.srcrotate}deg)` : "";
+  return `translate(${x}px, ${y}px)${rotation} scale(${zx}, ${zy})`;
 }
 
 /** Transform du wrapper partbg pour centrer l'élément sur son point d'ancrage. */

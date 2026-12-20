@@ -263,6 +263,15 @@ function skipCockrobinBlock(tokens: Token[], start: number): number {
   return tokens.length;
 }
 
+/** Valeur brute de `srcafx`/`srcafy` : nombre, mot-clé de bord, ou absent (centre). */
+function parsePartbgPivot(raw: string | undefined): number | string | undefined {
+  if (raw === undefined) return undefined;
+  const v = raw.trim();
+  if (v === "left" || v === "top" || v === "right" || v === "bottom") return v;
+  const n = parseFloat(v);
+  return Number.isFinite(n) ? Math.trunc(n) : undefined;
+}
+
 export function parseCommand(token: Extract<Token, { type: "command" }>): Instruction {
   const { name, args } = token;
 
@@ -305,6 +314,7 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
       // @chgfg : change l'image d'un calque existant (garde position/z/opacity).
       return {
         kind: "chgfg",
+        ...(args.preback === "0" ? { preback: false } : {}),
         storage: normStorage(args.storage),
         ...partsArg(args.storage),
         id: args.id,
@@ -435,6 +445,7 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
       if (isPartbg) {
         return {
           kind: "partbg",
+          ...partsArg(args.storage),
           storage,
           center,
           vcenter,
@@ -491,6 +502,9 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
         height: parseIntArg(args.height),
         srcLeft: parseFloat(args.srcleft ?? "0"),
         srcTop: parseFloat(args.srctop ?? "0"),
+        ...(parsePartbgPivot(args.srcafx) !== undefined ? { srcAfx: parsePartbgPivot(args.srcafx) } : {}),
+        ...(parsePartbgPivot(args.srcafy) !== undefined ? { srcAfy: parsePartbgPivot(args.srcafy) } : {}),
+        ...(Number.isFinite(parseFloat(args.srcrotate ?? "")) ? { srcRotate: parseFloat(args.srcrotate!) } : {}),
         srcZoomX,
         srcZoomY,
         bgStorage: bgstorage,
@@ -499,6 +513,7 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
       };
       return {
         kind: "partbg",
+        ...partsArg(args.storage),
         storage,
         center,
         vcenter,
@@ -827,7 +842,7 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
     case "stopnoise":
       return { kind: "stopnoise" };
     case "stopaction":
-      return { kind: "stopaction" };
+      return { kind: "stopaction", page: parsePageLayer(args.page) };
     case "stoptrans":
       return { kind: "stoptrans" };
     case "beginploy":
@@ -957,6 +972,7 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
       // Change l'image/les paramètres d'un partbg existant (partbgplugin.tjs, `kt.chgpartbg`).
       return {
         kind: "chgpartbg",
+        ...partsArg(args.storage),
         storage: args.storage !== undefined ? normStorage(args.storage) : undefined,
         id: normStorage(args.id) || undefined,
         page: parsePageLayer(args.page),

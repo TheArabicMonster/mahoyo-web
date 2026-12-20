@@ -66,6 +66,21 @@ Règles vérifiées dans les sources locales du moteur (`data/override/tagex.tjs
 
 ## 3. Calques (layers)
 
+### Conservation pendant les changements de plan (#431)
+
+- Pour un changement de pose temporisé sans page explicite, si la page arrière ne contient
+  aucun calque et que le personnage existe sur la page visible, le port copie le plan visible
+  avant de remplacer la pose. Cette règle de repli respecte `preback=0` et laisse intacte une
+  page arrière déjà préparée.
+- Une clé d’action qui désigne une image avec une expression sépare la clé de fichier des parties
+  du visage. Le rendu des clés discrètes et celui des extraits utilisent le même cache de composition
+  que les sprites. Une clé sans suffixe conserve les parties si elle garde la même image.
+- Lorsqu’un extrait change d’image en réutilisant un identifiant, le rendu annule son ancien
+  travelling avant de poser le nouveau rectangle. Un rafraîchissement de la même image laisse
+  le travelling continuer.
+
+### Identification et ordre
+
 - Chaque calque a un **id** (`id=`) sinon son `storage` (jamais `parseInt`).
   `id=pb1` identifie un partbg réutilisé par `@clpartbg id=pb1` et
   `@partbgact`.
@@ -155,7 +170,11 @@ port, la boîte (fond noir à 70 %, bas à y = 547) laisse voir ce bord ; c'est 
 occurrences dans 107 scripts, surtout `page=back` suivies d'un `@trans`). Le moteur le lisait comme un
 `@bg` sans position : il recentrait le fond **et vidait les calques de la page**. Maintenant :
 
-- `@bgact` ne touche ni au fond, ni aux calques ;
+- `@bgact` ne vide pas les calques. Si la **première clé `storage`** désigne une autre image que le
+  fond de la page, elle l'installe (`keyframeactionplugin.tjs` : `bgact` cible la base et délègue
+  l'image à l'action), y compris sur une page encore vide ; sinon le fond est conservé (#437).
+  Mesure par rejeu de tous les scripts français : 32 scripts et 537 arrêts affichent désormais
+  l'image de l'action au lieu du fond précédent ou du noir ; 1-2, 1-3 et 1-4 sont inchangés ;
 - seule la **première keyframe** est posée (position, zoom, rotation, si elle les précise) : c'est
   l'état de départ de l'animation. Les keyframes suivantes (panoramique ou zoom lent de plusieurs
   secondes) **ne sont pas rejouées** : le fond reste à l'image de départ. Limite connue ;
@@ -187,6 +206,14 @@ height=576 type=13 effect=monocro noclear=1 srczoom=400 id=pb1`
   Un pivot au coin haut gauche repoussait l'image dans un coin de la fenêtre dès que
   `srcleft`/`srctop` sont négatifs (636 des 2 171 `@partbg` du corpus japonais) — correction #169
   conservée.
+- `srcafx`/`srcafy`/`srcrotate` (#437) : pivot et angle de la transformation affine de l'image source
+  (`getCurrentEAF` : translation de −pivot, zoom, rotation, retour au pivot, puis décalage
+  `−srcleft/−srctop`). Pivot en px de l'image native, `left`/`top` = 0, `right`/`bottom` = bord opposé,
+  absent ou `center` = centre. Rendu : `transform-origin` de l'image interne et
+  `translate(−srcleft, −srctop) rotate(−srcrotate) scale(srczoom)` (KiriKiri tourne en sens
+  anti-horaire). Animés par `@partbgact`, y compris un pivot seul. Limite : sans zoom ni rotation,
+  `extraCopyFrame` décale la région de `srcafx − largeur/2` ; le port ignore ce cas quand le pivot
+  n'est pas centré (aucune occurrence vérifiée en vidéo).
 - `bordersize=N` / `bordercolor=` : largeur (px logiques, **défaut 40**, `0` = bord net) du fondu
   appliqué aux bords **intérieurs** du recadrage. Rendu par un masque CSS en dégradé linéaire
   (`applyPartbgFeather`), borné à la moitié de la plus petite dimension du rect. Sans
@@ -523,8 +550,13 @@ sur la **page entière** avant la frappe, donc sans changement de taille en cour
 - `@noise monocro=1 opacity=60 type=ltPsScreen` : bruit animé + niveaux de gris
   + mode de fusion `screen`.
 - `@stopnoise` : arrête le bruit (sinon il ne s'arrête jamais).
-- `@stopaction` : arrête toutes les animations de calques (fige la valeur
-  courante : `commitStyles` puis `cancel`).
+- `@stopaction` sans page ou avec `page=fore` fige les animations de calques
+  visibles à leur valeur courante (`commitStyles` puis `cancel`).
+- `@stopaction page=back` annule uniquement les animations de personnages
+  et les pistes de fond encore préparées en arrière-plan. À la transition,
+  ces pistes passent au premier plan. Un arrêt de la page arrière après
+  `@trans` ou `@wt` laisse donc se poursuivre les déplacements et les
+  variations d’opacité déjà révélés (#408, #435).
 - Un seul slot `effect` est insuffisant : `@stophaze` couperait aussi `noise`.
   Garder des slots séparés.
 
@@ -1205,3 +1237,7 @@ Règle du runtime (`revealTextboxForText`, `src/kag/runtime.ts`) :
 - Sens de `mode=` de `@ploysay` (côté, direction, taille de la bulle) et choix de
   l'image (`balloon01`/`balloon02`) : à déduire du plugin TJS d'origine ou d'une
   capture du jeu.
+
+### Apparition progressive du texte (#436)
+
+En mode fondu, chaque unité typographique passe linéairement de zéro à son opacité normale en 183 ms, ombre comprise. Cette durée correspond à la médiane de 14 mesures de luminance sur un fond noir de la référence PS5 anglaise, partie 2 vers 17 min 48 s. Elle est indépendante du délai entre lettres. Les unités suivantes peuvent commencer leur apparition pendant le fondu des précédentes. La frappe instantanée, le mouvement réduit et les effets instantanés contournent ce fondu par unité.

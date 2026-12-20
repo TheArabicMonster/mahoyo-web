@@ -305,3 +305,17 @@ describe("parseActionKeys — valeur intermédiaire `~`", () => {
     expect(kfs[2]!.opacity).toBe(1);
   });
 });
+
+it("anime le pivot source et convertit une seule fois le sens de rotation (#437)", () => {
+  const def = defFrom("(0,0,l,0,70,-14,5)(300,0,,10,90,,15)", "srcafx,srcafy,srcrotate,srcleft", { isPartbg: true });
+  const frames = compileAction(def)?.keyframes.inner;
+  expect(frames?.map(f => f.transformOrigin)).toEqual(["0px 70px", "10px 90px"]);
+  expect(frames?.[1]?.transform).toBe("translate(-15px, 0px) rotate(14deg) scale(1, 1)");
+});
+
+it("garde une keyframe interne qui ne déplace que le pivot source (#437)", () => {
+  const def = defFrom("(0,0,l,0,70)(300,0,,40,90)", "srcafx,srcafy", { isPartbg: true });
+  const frames = compileAction(def)?.keyframes.inner;
+  expect(frames?.map(f => f.transformOrigin)).toEqual(["0px 70px", "40px 90px"]);
+  expect(frames?.every(f => f.transform === undefined)).toBe(true);
+});

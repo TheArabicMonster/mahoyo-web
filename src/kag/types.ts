@@ -56,6 +56,11 @@ export type CropSpec = {
   srcLeft: number;
   /** Offset source vertical (px). */
   srcTop: number;
+  /** Pivot source du zoom/rotation (px dans l'image, ou left/top/right/bottom ; absent = centre). */
+  srcAfx?: number | string;
+  srcAfy?: number | string;
+  /** Rotation source (degrés KiriKiri, sens anti-horaire). */
+  srcRotate?: number;
   /** Zoom source X (100 = 1.0). */
   srcZoomX: number;
   /** Zoom source Y (100 = 1.0). */
@@ -130,6 +135,9 @@ export type AnimKeyframe = {
   afy?: number;       // pivot affine Y (px dans l'image)
   absolute?: number;  // z-index
   // Props continues spécifiques aux partbg (crop interne) :
+  srcafx?: number;
+  srcafy?: number;
+  srcrotate?: number;
   srcleft?: number;
   srctop?: number;
   srczoomx?: number;
@@ -229,8 +237,8 @@ export type Instruction =
   | ({ kind: "bg"; storage: string; time: number; rule?: string; page?: PageLayer; left?: number; top?: number; noclear?: boolean; nowait?: boolean; canskip?: boolean } & TransformArgs & AppearanceArgs)
   | ({ kind: "bgact"; storage: string; page?: PageLayer; keyframes: AnimKeyframe[] })
   | ({ kind: "fg"; storage: string; parts?: string[]; center: number; vcenter: number; index: number; opacity?: number; page?: PageLayer; id?: string; partbgId?: string; time?: number; rule?: string; nowait?: boolean; canskip?: boolean } & TransformArgs & AppearanceArgs)
-  | ({ kind: "chgfg"; storage: string; parts?: string[]; id?: string; index?: number; page?: PageLayer; center?: number; vcenter?: number; time?: number; rule?: string; nowait?: boolean; canskip?: boolean } & TransformArgs & AppearanceArgs)
-  | ({ kind: "partbg"; storage: string; center: number; vcenter: number; index: number; opacity?: number; page?: PageLayer; id?: string; noclear?: boolean; bgstorage?: string; time?: number; rule?: string; nowait?: boolean; canskip?: boolean; crop: CropSpec } & AppearanceArgs)
+  | ({ kind: "chgfg"; preback?: boolean; storage: string; parts?: string[]; id?: string; index?: number; page?: PageLayer; center?: number; vcenter?: number; time?: number; rule?: string; nowait?: boolean; canskip?: boolean } & TransformArgs & AppearanceArgs)
+  | ({ kind: "partbg"; storage: string; parts?: string[]; center: number; vcenter: number; index: number; opacity?: number; page?: PageLayer; id?: string; noclear?: boolean; bgstorage?: string; time?: number; rule?: string; nowait?: boolean; canskip?: boolean; crop: CropSpec } & AppearanceArgs)
   | { kind: "animate"; def: AnimationDef }
   | {
       kind: "infg";
@@ -371,7 +379,7 @@ export type Instruction =
   | { kind: "visibleframe" }
   | { kind: "noise"; opacity: number; monocro?: boolean; page?: PageLayer }
   | { kind: "stopnoise" }
-  | { kind: "stopaction" }
+  | { kind: "stopaction"; page?: "fore" | "back" }
   | { kind: "stoptrans" }
   | { kind: "haze"; power: number; delta: number; omega: number; page?: PageLayer }
   | { kind: "stophaze"; page?: PageLayer }
@@ -413,7 +421,7 @@ export type Instruction =
   | { kind: "cancelskip" }
   | { kind: "effectskip"; enabled: boolean }
   /** `@chgpartbg` : change l'image/les paramètres d'un partbg existant (avec transition optionnelle). */
-  | ({ kind: "chgpartbg"; storage?: string; id?: string; page?: PageLayer; time?: number; rule?: string; nowait?: boolean; canskip?: boolean } & TransformArgs & AppearanceArgs)
+  | ({ kind: "chgpartbg"; storage?: string; parts?: string[]; id?: string; page?: PageLayer; time?: number; rule?: string; nowait?: boolean; canskip?: boolean } & TransformArgs & AppearanceArgs)
   /** `@dispclock` : horloge in-game — fond + 4 aiguilles (plugin `macro.tjs`). */
   | { kind: "dispclock"; h: number; m: number; left: number; top: number; zoomx: number; zoomy: number; effect?: string; time?: number }
   /** `@tickclock` : avance les aiguilles de l'horloge (animations `fgact` de 300 ms). */

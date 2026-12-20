@@ -97,3 +97,33 @@ describe("runtime — @beginfallnote / @fallnoteopt / @endfallnote (#282, approx
     expect(fallnote[2]).toMatchObject({ active: false });
   });
 });
+
+describe("@stopaction et échange de pages (#435)", () => {
+  const prepare = `*page0|
+@bg page=back storage=fond left=10 top=20
+@bgact page=back props=-storage,left,top keys=(0,0,l,fond,10,20)(800,,,,-30,)
+@fg page=back storage=sprite center=100 vcenter=100 index=1
+@fgact page=back props=center,vcenter keys=(0,0,l,100,100)(800,,,300,100) storage=sprite`;
+
+  it("préserve les animations révélées quand on arrête la nouvelle page arrière", () => {
+    const { events } = runAll(`${prepare}\n@trans time=100\n@stopaction page=back\n@pg`);
+    const kinds = events.map(e => e.kind);
+    expect(kinds).toContain("animate");
+    expect(kinds).toContain("track");
+    expect(kinds).not.toContain("stopAnimation");
+  });
+
+  it("annule les deux pistes encore en attente avant la transition", () => {
+    const { events } = runAll(`${prepare}\n@stopaction page=back\n@trans time=100\n@pg`);
+    const kinds = events.map(e => e.kind);
+    expect(kinds).toContain("scene");
+    expect(kinds).not.toContain("animate");
+    expect(kinds).not.toContain("track");
+    expect(kinds).not.toContain("stopAnimation");
+  });
+
+  it.each(["", " page=fore"])("conserve l’arrêt visible avec @stopaction%s", suffix => {
+    const { events } = runAll(`${prepare}\n@trans time=100\n@stopaction${suffix}\n@pg`);
+    expect(events).toContainEqual({ kind: "stopAnimation" });
+  });
+});

@@ -35,10 +35,10 @@ function decodeStorageName(url: string): string {
     return file;
   }
 }
-import { PARTBG_INNER_ORIGIN, partbgInnerTransform, partbgWrapperTransform, spriteTransform } from "./transform-helpers.js";
+import { partbgOrigin, partbgInnerTransform, partbgWrapperTransform, spriteTransform } from "./transform-helpers.js";
 import { partbgClipRect, resolvePlacement, spriteVerticalAnchorY, type ImageSize, type Rect } from "./sprite-placement.js";
 import { SpriteComposer, compositionKey, metaAnchor, monoFrameFor, spriteMetaFor, type SpriteMetaTable } from "./sprite-compose.js";
-import { storageKey } from "@/core/storage-key.js";
+import { storageKey, storageParts } from "@/core/storage-key.js";
 import { DecodableImage, decodeImage, ensureDecoded, type InflightDecodes } from "./image-decode.js";
 import { DecodedImageCache, decodedCacheLimitBytes } from "./image-cache.js";
 import {
@@ -543,7 +543,6 @@ export class DomStageRenderer implements StageRenderer {
       const groupEl = document.createElementNS(SVG_NS, "g") as SVGGElement;
       const imgEl = document.createElementNS(SVG_NS, "image") as SVGImageElement;
       imgEl.style.setProperty("transform-box", "fill-box");
-      imgEl.style.transformOrigin = PARTBG_INNER_ORIGIN;
       groupEl.appendChild(imgEl);
       maskEl.appendChild(groupEl);
       defs.appendChild(maskEl);
@@ -555,7 +554,9 @@ export class DomStageRenderer implements StageRenderer {
     entry.imgEl.setAttribute("href", src);
     entry.imgEl.setAttribute("width", String(size.width));
     entry.imgEl.setAttribute("height", String(size.height));
+    entry.imgEl.style.transformOrigin = partbgOrigin(crop.srcAfx, crop.srcAfy);
     entry.imgEl.style.transform = partbgInnerTransform({
+      srcrotate: crop.srcRotate,
       srcleft: crop.srcLeft,
       srctop: crop.srcTop,
       srczoomx: crop.srcZoomX,
@@ -1534,6 +1535,12 @@ export class DomStageRenderer implements StageRenderer {
       .mh-text-unit.mh-text-unit-hidden {
         visibility: hidden;
       }
+      .mh-text-unit-enter {
+        animation: mh-unit-appear 183ms linear;
+      }
+      @keyframes mh-unit-appear {
+        from { opacity: 0; }
+      }
       .mh-text-unit[data-read="1"] {
         opacity: var(--mh-read-opacity, ${READ_TEXT_OPACITY});
         transition: opacity var(--mh-read-duration, 300ms) ease;
@@ -1911,7 +1918,7 @@ export class DomStageRenderer implements StageRenderer {
     queueMicrotask(() => {
       if (this.animations.has(id)) return;
       const innerEl = pending.def.isPartbg ? el.querySelector<HTMLElement>(".mh-stage-partbg-img") : null;
-      const ctrl = new AnimationController(pending.def, id, el, this.resolver, () => this.stopAnimation(id), innerEl);
+      const ctrl = new AnimationController(pending.def, id, el, (raw) => this.animationImageSrc(id, raw), () => this.stopAnimation(id), innerEl);
       this.animations.set(id, ctrl);
     });
   }
@@ -1952,6 +1959,13 @@ export class DomStageRenderer implements StageRenderer {
       this.renderScene(true),
     );
     return base;
+  }
+
+  /** Une clé discrète ne doit pas écraser le visage composé par le rendu de scène. */
+  private animationImageSrc(id: string, raw: string): string {
+    const storage = storageKey(raw);
+    const current = this.currentScene.sprites.find((sprite) => sprite.id === id && sprite.storage === storage);
+    return this.spriteImageSrc({ storage, parts: raw.includes("|") ? storageParts(raw) : current?.parts });
   }
 
   /** Dimensions natives connues avant décodage (manifeste), sinon null. */
@@ -2374,6 +2388,12 @@ export class DomStageRenderer implements StageRenderer {
           }
           this.maybeStartPending(s.id, wrapper);
         }
+        // Un nouvel extrait peut réutiliser l’id d’un travelling encore actif.
+        // Annuler avant d’écrire la nouvelle géométrie, car cancel fige les styles.
+        if (wrapper.dataset.cropStorage && wrapper.dataset.cropStorage !== s.storage) {
+          this.stopAnimation(s.id);
+        }
+        wrapper.dataset.cropStorage = s.storage;
         const crop = s.crop!;
         const innerImg = wrapper.querySelector<HTMLImageElement>(".mh-stage-partbg-img");
         wrapper.style.position = "absolute";
@@ -2398,7 +2418,7 @@ export class DomStageRenderer implements StageRenderer {
         }
         // Image interne translatée + scalée.
         if (innerImg) {
-          const src = this.resolver.image(s.storage);
+          const src = this.spriteImageSrc(s);
           if (innerImg.src !== src && !innerImg.src.endsWith(src)) innerImg.src = src;
           innerImg.style.position = "absolute";
           innerImg.style.left = "0";
@@ -2417,12 +2437,13 @@ export class DomStageRenderer implements StageRenderer {
             }
           }
           innerImg.style.transform = partbgInnerTransform({
+            srcrotate: crop.srcRotate,
             srcleft: crop.srcLeft,
             srctop: crop.srcTop,
             srczoomx: crop.srcZoomX,
             srczoomy: crop.srcZoomY,
           });
-          innerImg.style.transformOrigin = PARTBG_INNER_ORIGIN;
+          innerImg.style.transformOrigin = partbgOrigin(crop.srcAfx, crop.srcAfy);
         }
         this.spritesEl.appendChild(wrapper);
       } else {
@@ -3461,7 +3482,7 @@ export class DomStageRenderer implements StageRenderer {
       effectiveDef,
       target,
       el,
-      this.resolver,
+      (raw) => this.animationImageSrc(target, raw),
       () => this.stopAnimation(target),
       innerEl,
       this.currentAnimationAppearance(target),
@@ -3530,8 +3551,10 @@ export class DomStageRenderer implements StageRenderer {
         });
       }
     } else {
-      if (last.srcleft !== undefined || last.srctop !== undefined || last.srczoomx !== undefined || last.srczoomy !== undefined) {
+      if (last.srcafx !== undefined || last.srcafy !== undefined) el.style.transformOrigin = partbgOrigin(last.srcafx, last.srcafy);
+      if (last.srcrotate !== undefined || last.srcleft !== undefined || last.srctop !== undefined || last.srczoomx !== undefined || last.srczoomy !== undefined) {
         el.style.transform = partbgInnerTransform({
+          srcrotate: last.srcrotate,
           srcleft: last.srcleft,
           srctop: last.srctop,
           srczoomx: last.srczoomx,
@@ -4172,8 +4195,8 @@ export class DomStageRenderer implements StageRenderer {
     this.placeIndicator();
   }
 
-  /** Révèle les `n` premières unités sans retoucher la mise en page (visibility seule). */
-  private revealTextUpTo(n: number): void {
+  /** Révèle les `n` premières unités sans retoucher la mise en page. */
+  private revealTextUpTo(n: number, progressive = false): void {
     const limit = Math.max(0, n);
     const from = this.typedUnits;
     if (limit < from) {
@@ -4184,7 +4207,14 @@ export class DomStageRenderer implements StageRenderer {
     } else {
       // Un seul wrapper DOM modifié par caractère révélé (#314) ; les groupes ruby partagent
       // l'index de leur premier caractère.
-      for (let i = from; i < limit; i++) this.unitByIndex.get(i)?.classList.remove("mh-text-unit-hidden");
+      // Le fondu inclut l’ombre et se superpose aux lettres suivantes sans retarder la frappe.
+      const fade = progressive && this.settings.textAnimation === "fade"
+        && !this.settings.reduceMotion && !this.settings.instantEffects;
+      for (let i = from; i < limit; i++) {
+        const unit = this.unitByIndex.get(i);
+        if (fade) unit?.classList.replace("mh-text-unit-hidden", "mh-text-unit-enter");
+        else unit?.classList.remove("mh-text-unit-hidden");
+      }
     }
     this.typedUnits = limit;
     this.placeIndicator();
@@ -4345,7 +4375,7 @@ export class DomStageRenderer implements StageRenderer {
           return;
         }
         i++;
-        this.revealTextUpTo(i);
+        this.revealTextUpTo(i, true);
         if (i >= units.length) {
           this.typedUnits = units.length;
           settle();
@@ -4437,7 +4467,7 @@ class AnimationController {
     def: AnimationDef,
     private target: string,
     private el: HTMLElement | null,
-    private resolver: AssetResolver,
+    private imageSrc: (raw: string) => string,
     private onDone: () => void,
     private innerEl?: HTMLElement | null,
     /** Apparence courante du calque, mise à jour par les props discrètes (`-effect`, `-type`…). */
@@ -4565,7 +4595,7 @@ class AnimationController {
     if (!this.el) return;
     switch (change.field) {
       case "storage": {
-        const src = this.resolver.image(change.value as string);
+        const src = this.imageSrc(change.value as string);
         if ((this.el as HTMLImageElement).src !== src) (this.el as HTMLImageElement).src = src;
         break;
       }

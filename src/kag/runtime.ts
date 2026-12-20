@@ -11,6 +11,7 @@
  * - @trans copie back → fore avec une transition visuelle
  */
 
+import { storageKey, storageParts } from "@/core/storage-key.js";
 import type {
   AnimKeyframe,
   Instruction,
@@ -1144,17 +1145,7 @@ export class Runtime {
       opacity: layer.opacity,
     };
     if (layer.crop) {
-      sprite.crop = {
-        width: layer.crop.width,
-        height: layer.crop.height,
-        srcLeft: layer.crop.srcLeft,
-        srcTop: layer.crop.srcTop,
-        srcZoomX: layer.crop.srcZoomX,
-        srcZoomY: layer.crop.srcZoomY,
-        bgStorage: layer.crop.bgStorage,
-        ...(layer.crop.borderSize !== undefined ? { borderSize: layer.crop.borderSize } : {}),
-        ...(layer.crop.borderColor !== undefined ? { borderColor: layer.crop.borderColor } : {}),
-      };
+      sprite.crop = { ...layer.crop };
     }
     if (layer.visible !== undefined) sprite.visible = layer.visible;
     if (layer.partbgId) sprite.partbgId = layer.partbgId;
@@ -1416,18 +1407,24 @@ export class Runtime {
     else delete target.bgAfy;
   }
 
-  /**
-   * @bgact : animation du fond (panoramique, zoom, rotation). L'animation n'est pas rejouée :
-   * on pose seulement la première keyframe (l'état de départ), sans toucher au fond, à ses
-   * calques ni à ce que la keyframe ne précise pas. Avant, la commande était lue comme un
-   * `@bg` sans position et réinitialisait le fond (recentré) et ses calques.
-   */
-  private applyBgact(instruction: Extract<Instruction, { kind: "bgact" }>): RenderEvent | null {
+  /** La clé storage de départ peut installer le fond sans commande @bg préalable. */
+  private applyBgact(events: RenderEvent[], instruction: Extract<Instruction, { kind: "bgact" }>): RenderEvent | null {
     const first = instruction.keyframes[0];
     const last = instruction.keyframes[instruction.keyframes.length - 1];
     if (!first || !last) return null;
     const page = this.resolvePage("bgact", instruction.page);
     const target = this.getPageState(page);
+    const image = first.storage && storageKey(first.storage);
+    if (image && image !== target.background) {
+      const res = this.applyBg({
+        kind: "bg", storage: image, page, time: 0, noclear: true,
+        left: first.left, top: first.top, afx: first.afx, afy: first.afy,
+        zoomx: first.zoomx === undefined ? undefined : first.zoomx * 100,
+        zoomy: first.zoomy === undefined ? undefined : first.zoomy * 100,
+        rotate: first.rotate,
+      });
+      events.push(...res.events);
+    }
     if (!target.background) return null;
     // Piste unifiée (#317) : une seule propriété `transform` pour la cible `bg`.
     const track: Extract<RenderEvent, { kind: "track" }>["track"] = {
@@ -1504,6 +1501,7 @@ export class Runtime {
       vcenter: instruction.vcenter,
       index: instruction.index,
       opacity: instruction.opacity ?? 1,
+      ...(instruction.parts?.length ? { parts: [...instruction.parts] } : {}),
       crop,
     };
     clearAppearance(layer);
@@ -1522,7 +1520,7 @@ export class Runtime {
 
   private applyChgfg(instruction: Extract<Instruction, { kind: "chgfg" }>): { events: RenderEvent[]; stop?: StopReason } {
     const page = this.resolvePage("chgfg", instruction.page);
-    const target = this.getPageState(page);
+    let target = this.getPageState(page);
     // Moteur (fgplugin.tjs chgfg) : `.page = "back"` par défaut, et la **sélection** du calque se fait
     // sur la page opposée (`searchpage`) ; l'image est ensuite posée sur la page demandée. C'est ce qui
     // permet à un `@chgfg` sans `id` de conserver la position d'un personnage déjà affiché (au lieu de
@@ -1542,6 +1540,12 @@ export class Runtime {
     };
 
     let source = matches(target.layers) ?? matches(search.layers);
+    // Après @trans noback, la pose peut n’exister que sur fore. Pour une
+    // transition autonome, repartir du plan visible si le dos est vide.
+    if (source && !instruction.page && instruction.time && instruction.preback !== false && !target.layers.length) {
+      this.backlayFromFore();
+      target = this.state.back;
+    }
     let created = false;
     if (!source) {
       // Calque inexistant : repli tolérant du port (le moteur lèverait une exception), centré ou à
@@ -1735,7 +1739,11 @@ export class Runtime {
     }
     if (!selected) return { events: [] };
     const updated: Layer = { ...selected };
-    if (instruction.storage !== undefined && instruction.storage !== "") updated.storage = instruction.storage;
+    if (instruction.storage) {
+      updated.storage = instruction.storage;
+      if (instruction.parts?.length) updated.parts = [...instruction.parts];
+      else delete updated.parts;
+    }
     patchTransform(updated, instruction);
     patchAppearance(updated, instruction);
     target.layers = target.layers.map((l) => (l.id === updated.id ? updated : l));
@@ -2115,9 +2123,14 @@ export class Runtime {
 
     // 6. Fusionner : garder crop, partbgId, index existants ; appliquer les props finales.
     const zFromFrame = lastFrame?.absolute ?? firstFrame?.absolute;
+    const frameStorage = lastFrame?.storage || firstFrame?.storage;
+    const image = frameStorage ? storageKey(frameStorage) : existing?.storage || storage;
+    const parts = frameStorage?.includes("|") ? storageParts(frameStorage)
+      : existing?.storage === image ? existing?.parts : undefined;
     const merged: Layer = {
       id: realId,
-      storage: lastFrame?.storage || firstFrame?.storage || existing?.storage || storage,
+      storage: image,
+      ...(parts?.length ? { parts: [...parts] } : {}),
       center: lastFrame?.center ?? firstFrame?.center ?? existing?.center ?? 512,
       vcenter: lastFrame?.vcenter ?? firstFrame?.vcenter ?? existing?.vcenter ?? 288,
       index: zFromFrame ?? existing?.index ?? 1,
@@ -2156,6 +2169,9 @@ export class Runtime {
     if (
       merged.crop &&
       (lastFrame?.srcleft !== undefined ||
+        lastFrame?.srcafx !== undefined ||
+        lastFrame?.srcafy !== undefined ||
+        lastFrame?.srcrotate !== undefined ||
         lastFrame?.srctop !== undefined ||
         lastFrame?.srczoomx !== undefined ||
         lastFrame?.srczoomy !== undefined ||
@@ -2168,6 +2184,9 @@ export class Runtime {
         width: lastFrame?.width ?? merged.crop.width,
         height: lastFrame?.height ?? merged.crop.height,
         srcLeft: lastFrame?.srcleft ?? merged.crop.srcLeft,
+        srcAfx: lastFrame?.srcafx ?? merged.crop.srcAfx,
+        srcAfy: lastFrame?.srcafy ?? merged.crop.srcAfy,
+        srcRotate: lastFrame?.srcrotate ?? merged.crop.srcRotate,
         srcTop: lastFrame?.srctop ?? merged.crop.srcTop,
         srcZoomX: lastFrame?.srczoomx ?? merged.crop.srcZoomX,
         srcZoomY: lastFrame?.srczoomy ?? merged.crop.srcZoomY,
@@ -3131,7 +3150,7 @@ export class Runtime {
         break;
       }
       case "bgact": {
-        const ev = this.applyBgact(instruction);
+        const ev = this.applyBgact(events, instruction);
         if (ev) events.push(ev);
         break;
       }
@@ -3302,8 +3321,14 @@ export class Runtime {
         events.push({ kind: "effect", effect: null });
         break;
       case "stopaction":
-        // Arrête toutes les animations de calques.
-        events.push({ kind: "stopAnimation" });
+        // Après @trans les pistes révélées appartiennent à fore (#408, #435).
+        // Seules les pistes encore en attente appartiennent à back.
+        if (instruction.page === "back") {
+          this.pendingBackAnimations = [];
+          this.pendingBackBgTracks = [];
+        } else {
+          events.push({ kind: "stopAnimation" });
+        }
         break;
       case "action": {
         const res = this.applyAction(instruction);

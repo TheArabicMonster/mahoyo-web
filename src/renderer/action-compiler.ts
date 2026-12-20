@@ -18,7 +18,7 @@
  */
 import type { AnimKeyframe, AnimationDef } from "@/kag/types.js";
 import { tlaEasingCss } from "@/core/easing.js";
-import { partbgInnerTransform, spriteTransform } from "./transform-helpers.js";
+import { partbgOrigin, partbgInnerTransform, spriteTransform } from "./transform-helpers.js";
 
 /** Un changement discret à appliquer à un instant t (ms). */
 export type DiscreteChange = {
@@ -80,6 +80,9 @@ export function resolveKeyframes(kfs: readonly AnimKeyframe[]): AnimKeyframe[] {
     if (kf.width === undefined && prev?.width !== undefined) kf.width = prev.width;
     if (kf.height === undefined && prev?.height !== undefined) kf.height = prev.height;
     if (kf.bordersize === undefined && prev?.bordersize !== undefined) kf.bordersize = prev.bordersize;
+    if (kf.srcafx === undefined && prev?.srcafx !== undefined) kf.srcafx = prev.srcafx;
+    if (kf.srcafy === undefined && prev?.srcafy !== undefined) kf.srcafy = prev.srcafy;
+    if (kf.srcrotate === undefined && prev?.srcrotate !== undefined) kf.srcrotate = prev.srcrotate;
     if (kf.srcleft === undefined && prev?.srcleft !== undefined) kf.srcleft = prev.srcleft;
     if (kf.srctop === undefined && prev?.srctop !== undefined) kf.srctop = prev.srctop;
     if (kf.srczoomx === undefined && prev?.srczoomx !== undefined) kf.srczoomx = prev.srczoomx;
@@ -123,6 +126,7 @@ export function compileAction(
   const animatesWrapperOpacity = resolved.some((kf) => kf.opacity !== undefined);
   const animatesInnerTransform = resolved.some(
     (kf) =>
+      kf.srcrotate !== undefined ||
       kf.srcleft !== undefined ||
       kf.srctop !== undefined ||
       kf.srczoomx !== undefined ||
@@ -156,8 +160,10 @@ export function compileAction(
     }
 
     // Props continues spécifiques au crop interne d'un partbg.
+    if (kf.srcafx !== undefined || kf.srcafy !== undefined) innerFrame.transformOrigin = partbgOrigin(kf.srcafx, kf.srcafy);
     if (animatesInnerTransform) {
       innerFrame.transform = partbgInnerTransform({
+        srcrotate: kf.srcrotate,
         srcleft: kf.srcleft,
         srctop: kf.srctop,
         srczoomx: kf.srczoomx,
@@ -189,7 +195,8 @@ export function compileAction(
     ) {
       wrapperKeyframes.push(wrapperFrame);
     }
-    if (innerFrame.transform !== undefined) {
+    // Un pivot animé seul (srcafx/srcafy) reste une keyframe : il déplace le centre du zoom courant.
+    if (innerFrame.transform !== undefined || innerFrame.transformOrigin !== undefined) {
       innerKeyframes.push(innerFrame);
     }
   }

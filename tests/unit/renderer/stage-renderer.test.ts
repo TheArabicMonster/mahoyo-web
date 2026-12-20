@@ -1767,6 +1767,19 @@ describe("Texte — accessibilité et typographie (#314)", () => {
     expect(root.querySelector(".mh-stage-text-sr")?.textContent).toBe("Oui ! « bonjour »");
   });
 
+  it.each([true, false])("fondu par lettre et fin immédiate, mouvement réduit %s (#436)", async (reduceMotion) => {
+    renderer.setSettings(display({ reduceMotion }));
+    const pending = renderer.apply([{ kind: "text", segments: [{ text: "ABC" }] }], {
+      instant: false, textSpeed: 500, signal: new AbortController().signal,
+    });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(root.querySelectorAll(".mh-text-unit-enter")).toHaveLength(reduceMotion ? 0 : 1);
+    expect(root.querySelectorAll(".mh-text-unit-hidden")).toHaveLength(2);
+    renderer.hurryText();
+    await pending;
+    expect(root.querySelectorAll(".mh-text-unit-enter, .mh-text-unit-hidden")).toHaveLength(0);
+  });
+
   it("construit la structure DOM de la page entière dès le début de la frappe (#314)", async () => {
     const units = "Une phrase assez longue pour vérifier la stabilité.";
     const pending = renderer.apply([{ kind: "clearText" }, { kind: "text", segments: [{ text: units }] }], {

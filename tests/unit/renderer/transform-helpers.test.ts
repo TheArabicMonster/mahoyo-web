@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { partbgInnerTransform, partbgWrapperTransform, spriteTransform } from "@/renderer/transform-helpers.js";
+import { partbgInnerTransform, partbgOrigin, partbgWrapperTransform, spriteTransform } from "@/renderer/transform-helpers.js";
 import { compileAction } from "@/renderer/action-compiler.js";
 
 describe("transform helpers", () => {
@@ -46,5 +46,14 @@ describe("transform helpers", () => {
     const last = compiled!.keyframes.inner.find((k) => k.offset === 1);
     expect(last).toBeDefined();
     expect(last!.transform).toBe(expected);
+  });
+});
+
+describe("partbgOrigin (#437)", () => {
+  it("convertit pivots numériques, mots-clés de bord et valeurs absentes", () => {
+    expect(partbgOrigin(12, 30)).toBe("12px 30px");
+    expect(partbgOrigin()).toBe("50% 50%");
+    expect(partbgOrigin("left", "bottom")).toBe("0% 100%");
+    expect(partbgOrigin(Number.NaN, "center")).toBe("50% 50%");
   });
 });
