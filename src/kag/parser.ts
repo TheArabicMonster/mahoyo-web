@@ -272,6 +272,33 @@ function parsePartbgPivot(raw: string | undefined): number | string | undefined 
   return Number.isFinite(n) ? Math.trunc(n) : undefined;
 }
 
+/**
+ * Transition implicite des commandes d'image (`tagex.tjs` `dotrans`, `isDoTrans` de
+ * `fgplugin.tjs`/`partbgplugin.tjs`) : la présence de `rule`, `time` **ou** `vague` déclenche une
+ * transition, même avec `time=0` (instantanée). Sans `time`, le moteur prend sa durée par défaut
+ * (`@bg` 800 ms, plugins 300 ms). `noback=1` est transmis au `@wt` automatique ; `preback=0`
+ * empêche la copie fore→back préalable des plugins. `partbgplugin.tjs` surcharge `fg`/`chgfg`
+ * (`kt.partbg_overrided_*`) : un calque logé dans un partbg (`partbg=`/`partbgid=`) n'a jamais de
+ * backlay préalable (`preback = false`).
+ */
+function implicitTransArgs(
+  args: Record<string, string>,
+  defaultTime: number,
+  preback: "none" | "plugin" | "fgInPartbg" = "plugin",
+): { time: number; zeroTimeTrans?: true; noback?: true; preback?: false } {
+  const dotrans = (args.rule ?? "") !== "" || args.time !== undefined || args.vague !== undefined;
+  const time = parseIntArg(args.time, dotrans ? defaultTime : 0);
+  return {
+    time,
+    ...(dotrans && !(time > 0) ? { zeroTimeTrans: true as const } : {}),
+    ...(args.noback !== undefined && parseKagBool(args.noback) ? { noback: true as const } : {}),
+    ...((preback === "plugin" && args.preback === "0") ||
+    (preback === "fgInPartbg" && (args.preback === "0" || args.partbg !== undefined || args.partbgid !== undefined))
+      ? { preback: false as const }
+      : {}),
+  };
+}
+
 export function parseCommand(token: Extract<Token, { type: "command" }>): Instruction {
   const { name, args } = token;
 
@@ -280,7 +307,7 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
       return {
         kind: "bg",
         storage: normStorage(args.storage),
-        time: parseIntArg(args.time),
+        ...implicitTransArgs(args, 800, "none"),
         rule: args.rule,
         page: parsePageLayer(args.page),
         left: args.left !== undefined ? parseIntArg(args.left) : undefined,
@@ -303,7 +330,7 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
         page: parsePageLayer(args.page),
         id: args.id,
         partbgId: args.partbgid ?? (args.partbg ? normStorage(args.partbg) : undefined),
-        time: parseIntArg(args.time),
+        ...implicitTransArgs(args, 300, "fgInPartbg"),
         rule: args.rule,
         nowait: args.nowait === "1",
         canskip: args.canskip !== "0",
@@ -314,7 +341,6 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
       // @chgfg : change l'image d'un calque existant (garde position/z/opacity).
       return {
         kind: "chgfg",
-        ...(args.preback === "0" ? { preback: false } : {}),
         storage: normStorage(args.storage),
         ...partsArg(args.storage),
         id: args.id,
@@ -323,7 +349,7 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
         // `center`/`vcenter` ne sont appliqués que s'ils sont précisés (sinon position conservée).
         center: args.center !== undefined ? parseIntArg(args.center) : args.left !== undefined ? parseIntArg(args.left) : undefined,
         vcenter: args.vcenter !== undefined ? parseIntArg(args.vcenter) : args.top !== undefined ? parseIntArg(args.top) : undefined,
-        time: parseIntArg(args.time),
+        ...implicitTransArgs(args, 300, "fgInPartbg"),
         rule: args.rule,
         nowait: args.nowait === "1",
         canskip: args.canskip !== "0",
@@ -489,7 +515,7 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
       const id = args.id;
       const noclear = args.noclear === "1";
       const bgstorage = args.bgstorage ? normStorage(args.bgstorage) : undefined;
-      const time = parseIntArg(args.time);
+      const trans = implicitTransArgs(args, 300);
       const rule = args.rule;
       // srczoom (uniforme ; négatif = miroir horizontal seul) ou srczoomx/srczoomy (séparé). Défaut 100.
       const srcZoomRaw = args.srczoom !== undefined ? parseIntArg(args.srczoom, 100) : 100;
@@ -523,7 +549,7 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
         id,
         noclear,
         bgstorage,
-        time,
+        ...trans,
         rule,
         nowait: args.nowait === "1",
         canskip: args.canskip !== "0",
@@ -976,7 +1002,7 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
         storage: args.storage !== undefined ? normStorage(args.storage) : undefined,
         id: normStorage(args.id) || undefined,
         page: parsePageLayer(args.page),
-        time: args.time !== undefined ? parseIntArg(args.time) : undefined,
+        ...implicitTransArgs(args, 300),
         rule: args.rule,
         nowait: args.nowait !== undefined && parseKagBool(args.nowait),
         canskip: args.canskip !== undefined ? parseKagBool(args.canskip) : undefined,

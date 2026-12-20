@@ -1257,11 +1257,8 @@ export class Runtime {
     if (instruction.blurx !== undefined) target.bgBlurX = instruction.blurx;
     if (instruction.blury !== undefined) target.bgBlurY = instruction.blury;
 
-    // Trans implicite : @bg sans page explicite + time>0 → trans back→fore.
-    // Pas de backlay : on a écrit directement sur back.
-    if (!instruction.page && instruction.time && instruction.time > 0) {
-      return this.runImplicitTrans(instruction.time, instruction.rule, instruction.nowait, instruction.canskip);
-    }
+    // Trans implicite (`dotrans`) : @bg sans page explicite avec rule/time/vague → trans back→fore.
+    if (this.wantsImplicitTrans(instruction)) return this.runImplicitTrans(instruction);
     if (page === "back") return { events: [] };
     return { events: [this.emitScene(this.makeTransition(instruction.time ?? 0, instruction.rule))] };
   }
@@ -1318,16 +1315,42 @@ export class Runtime {
   }
 
   /**
-   * Trans implicite back→fore (cas @bg/@partbg sans page + time>0).
-   * fore = clone(back) ; back **conservé** (sémantique KAG exchange=false).
-   * Bloque jusqu'à la fin du trans sauf si nowait.
+   * Transition implicite d'une commande d'image (`tagex.tjs` `dotrans`, `isDoTrans` des plugins) :
+   * sans `page=` explicite, la présence de `rule`, `time` ou `vague` déclenche une transition,
+   * **y compris `time=0`** (transition instantanée : l'image posée sur back est montrée tout de suite).
    */
-  private runImplicitTrans(time: number, rule: string | undefined, nowait?: boolean, canskip?: boolean): { events: RenderEvent[]; stop?: StopReason } {
-    this.state.fore = { ...bgFieldsOf(this.state.back), layers: this.state.back.layers.slice() };
-    const events: RenderEvent[] = [this.emitScene(this.makeTransition(time, rule))];
+  private wantsImplicitTrans(instruction: { page?: PageLayer; time?: number; zeroTimeTrans?: boolean }): boolean {
+    return !instruction.page && ((instruction.time ?? 0) > 0 || instruction.zeroTimeTrans === true);
+  }
+
+  /**
+   * Backlay préalable des plugins (`fgplugin.tjs` `fg`/`chgfg`, `partbgplugin.tjs`
+   * `partbg`/`chgpartbg` : `kag.backupLayer(%[], true)`) : quand la commande vise back et déclenche
+   * une transition, le moteur recopie d'abord fore→back (sauf `preback=0`). Sans cela, après un
+   * `@trans noback=1` (back = ancien affichage), la transition ramenait l'ancienne scène.
+   */
+  private prebackBeforeImplicitTrans(instruction: { page?: PageLayer; time?: number; zeroTimeTrans?: boolean; preback?: boolean }): void {
+    if (this.wantsImplicitTrans(instruction) && instruction.preback !== false) this.backlayFromFore();
+  }
+
+  /**
+   * Transition implicite back→fore : le moteur appelle `tagHandlers.trans`, donc mêmes règles que
+   * `@trans` (échange fore/back, `@wt` automatique avec backlay sauf `noback=1`, `nowait=1` sans
+   * attente ni backlay). Voir {@link applyTrans}.
+   */
+  private runImplicitTrans(instruction: {
+    time?: number;
+    rule?: string;
+    nowait?: boolean;
+    canskip?: boolean;
+    noback?: boolean;
+  }): { events: RenderEvent[]; stop?: StopReason } {
+    const blocking = !instruction.nowait;
+    this.exchangePages(blocking, instruction.noback === true);
+    const events: RenderEvent[] = [this.emitScene(this.makeTransition(instruction.time ?? 0, instruction.rule))];
     events.push(...this.drainPendingBackEvents());
-    if (nowait) return { events };
-    return { events, stop: { kind: "waitFor", what: "transition", skippable: canskip ?? true } };
+    if (!blocking) return { events };
+    return { events, stop: { kind: "waitFor", what: "transition", skippable: instruction.canskip ?? true } };
   }
 
   /**
@@ -1339,17 +1362,16 @@ export class Runtime {
    */
   private revealLayerChange(
     page: PageLayer,
-    instruction: { page?: PageLayer; time?: number; rule?: string; nowait?: boolean; canskip?: boolean },
+    instruction: { page?: PageLayer; time?: number; zeroTimeTrans?: boolean; rule?: string; nowait?: boolean; canskip?: boolean; noback?: boolean },
   ): { events: RenderEvent[]; stop?: StopReason } {
-    if (!instruction.page && instruction.time && instruction.time > 0) {
-      return this.runImplicitTrans(instruction.time, instruction.rule, instruction.nowait, instruction.canskip);
-    }
+    if (this.wantsImplicitTrans(instruction)) return this.runImplicitTrans(instruction);
     if (page === "back") return { events: [] };
     return { events: [this.emitScene({ method: "none" })] };
   }
 
   private applyFg(instruction: Extract<Instruction, { kind: "fg" }>): { events: RenderEvent[]; stop?: StopReason } {
     const page = this.resolvePage("fg", instruction.page);
+    this.prebackBeforeImplicitTrans(instruction);
     const target = this.getPageState(page);
     let id = instruction.id;
     if (id !== undefined) {
@@ -1477,6 +1499,9 @@ export class Runtime {
 
   private applyPartbg(instruction: Extract<Instruction, { kind: "partbg" }>): { events: RenderEvent[]; stop?: StopReason } {
     const page = this.resolvePage("partbg", instruction.page);
+    // partbgplugin.tjs `partbg` : backlay préalable seulement sans `noclear` (avec `noclear=1`, le
+    // calque s'ajoute à la page arrière telle quelle).
+    if (!instruction.noclear) this.prebackBeforeImplicitTrans(instruction);
     const target = this.getPageState(page);
     const crop = instruction.crop;
     if (crop?.bgStorage) {
@@ -1507,10 +1532,8 @@ export class Runtime {
     clearAppearance(layer);
     patchAppearance(layer, instruction);
     target.layers.push(layer);
-    // Trans implicite : @partbg sans page + time>0 → trans back→fore.
-    if (!instruction.page && instruction.time && instruction.time > 0) {
-      return this.runImplicitTrans(instruction.time, instruction.rule, instruction.nowait, instruction.canskip);
-    }
+    // Trans implicite (`isDoTrans`) : @partbg sans page avec rule/time/vague → trans back→fore.
+    if (this.wantsImplicitTrans(instruction)) return this.runImplicitTrans(instruction);
     if (page === "back") return { events: [] };
     const transition = instruction.time && instruction.time > 0
       ? this.makeTransition(instruction.time, instruction.rule)
@@ -1520,7 +1543,8 @@ export class Runtime {
 
   private applyChgfg(instruction: Extract<Instruction, { kind: "chgfg" }>): { events: RenderEvent[]; stop?: StopReason } {
     const page = this.resolvePage("chgfg", instruction.page);
-    let target = this.getPageState(page);
+    this.prebackBeforeImplicitTrans(instruction);
+    const target = this.getPageState(page);
     // Moteur (fgplugin.tjs chgfg) : `.page = "back"` par défaut, et la **sélection** du calque se fait
     // sur la page opposée (`searchpage`) ; l'image est ensuite posée sur la page demandée. C'est ce qui
     // permet à un `@chgfg` sans `id` de conserver la position d'un personnage déjà affiché (au lieu de
@@ -1540,12 +1564,6 @@ export class Runtime {
     };
 
     let source = matches(target.layers) ?? matches(search.layers);
-    // Après @trans noback, la pose peut n’exister que sur fore. Pour une
-    // transition autonome, repartir du plan visible si le dos est vide.
-    if (source && !instruction.page && instruction.time && instruction.preback !== false && !target.layers.length) {
-      this.backlayFromFore();
-      target = this.state.back;
-    }
     let created = false;
     if (!source) {
       // Calque inexistant : repli tolérant du port (le moteur lèverait une exception), centré ou à
@@ -1721,6 +1739,9 @@ export class Runtime {
     instruction: Extract<Instruction, { kind: "chgpartbg" }>,
   ): { events: RenderEvent[]; stop?: StopReason } {
     const page = this.resolvePage("chgpartbg", instruction.page);
+    if ((instruction.time ?? 0) > 0 || instruction.rule || instruction.zeroTimeTrans) {
+      if (!instruction.page && instruction.preback !== false) this.backlayFromFore();
+    }
     const target = this.getPageState(page);
     const partbgs = target.layers.filter((l) => l.crop !== undefined);
     let selected: Layer | undefined;
@@ -1748,9 +1769,8 @@ export class Runtime {
     patchAppearance(updated, instruction);
     target.layers = target.layers.map((l) => (l.id === updated.id ? updated : l));
 
-    const time = instruction.time ?? 0;
-    if (time > 0 || instruction.rule) {
-      return this.runImplicitTrans(time, instruction.rule, instruction.nowait, instruction.canskip);
+    if ((instruction.time ?? 0) > 0 || instruction.rule || instruction.zeroTimeTrans) {
+      return this.runImplicitTrans(instruction);
     }
     if (page === "fore") return { events: [this.emitScene({ method: "none" })] };
     return { events: [] };
@@ -2266,6 +2286,24 @@ export class Runtime {
     return [];
   }
 
+  /**
+   * Fin de transition `exchange=true` (`tagex.tjs`) : fore et back sont échangés. Transition
+   * bloquante : le `@wt` automatique fait ensuite un backlay fore→back (sauf `noback`) ;
+   * `nowait` : pas de backlay automatique, un `@wt` ultérieur le fera.
+   */
+  private exchangePages(blocking: boolean, noback: boolean): void {
+    const oldFore = this.state.fore;
+    const prepared = this.state.back;
+    this.state.fore = { ...bgFieldsOf(prepared), layers: prepared.layers.slice() };
+    this.state.back = oldFore;
+    if (blocking) {
+      if (!noback) this.backlayFromFore();
+      this.state.transitionBacklayPending = false;
+    } else {
+      this.state.transitionBacklayPending = true;
+    }
+  }
+
   /** Copie fore → back (backlay) : le moteur l'exécute en fin de transition bloquante ou à `@wt`. */
   private backlayFromFore(): void {
     const backLayers = this.state.fore.layers.slice();
@@ -2311,18 +2349,7 @@ export class Runtime {
     const blocking = !instruction.nowait;
     const exchange = instruction.exchange !== false;
     if (exchange) {
-      const oldFore = this.state.fore;
-      const prepared = this.state.back;
-      this.state.fore = { ...bgFieldsOf(prepared), layers: prepared.layers.slice() };
-      this.state.back = oldFore;
-      if (blocking) {
-        // Le moteur insère un @wt automatique (noback transmis depuis @trans).
-        if (!instruction.noback) this.backlayFromFore();
-        this.state.transitionBacklayPending = false;
-      } else {
-        // nowait : pas de backlay automatique ; un @wt ultérieur le fera (sauf noback=1).
-        this.state.transitionBacklayPending = true;
-      }
+      this.exchangePages(blocking, instruction.noback === true);
     } else {
       // exchange=false : historique du port — fore = clone(back), back conservé.
       this.state.fore = { ...bgFieldsOf(this.state.back), layers: this.state.back.layers.slice() };

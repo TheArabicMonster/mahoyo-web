@@ -234,11 +234,11 @@ export type AppearanceArgs = {
 };
 
 export type Instruction =
-  | ({ kind: "bg"; storage: string; time: number; rule?: string; page?: PageLayer; left?: number; top?: number; noclear?: boolean; nowait?: boolean; canskip?: boolean } & TransformArgs & AppearanceArgs)
+  | ({ kind: "bg"; storage: string; time: number; rule?: string; /** Moteur (`dotrans`) : transition demandée avec `time=0` (instantanée). */ zeroTimeTrans?: boolean; /** Pas de backlay après la transition implicite (`noback=1`). */ noback?: boolean; page?: PageLayer; left?: number; top?: number; noclear?: boolean; nowait?: boolean; canskip?: boolean } & TransformArgs & AppearanceArgs)
   | ({ kind: "bgact"; storage: string; page?: PageLayer; keyframes: AnimKeyframe[] })
-  | ({ kind: "fg"; storage: string; parts?: string[]; center: number; vcenter: number; index: number; opacity?: number; page?: PageLayer; id?: string; partbgId?: string; time?: number; rule?: string; nowait?: boolean; canskip?: boolean } & TransformArgs & AppearanceArgs)
-  | ({ kind: "chgfg"; preback?: boolean; storage: string; parts?: string[]; id?: string; index?: number; page?: PageLayer; center?: number; vcenter?: number; time?: number; rule?: string; nowait?: boolean; canskip?: boolean } & TransformArgs & AppearanceArgs)
-  | ({ kind: "partbg"; storage: string; parts?: string[]; center: number; vcenter: number; index: number; opacity?: number; page?: PageLayer; id?: string; noclear?: boolean; bgstorage?: string; time?: number; rule?: string; nowait?: boolean; canskip?: boolean; crop: CropSpec } & AppearanceArgs)
+  | ({ kind: "fg"; storage: string; parts?: string[]; center: number; vcenter: number; index: number; opacity?: number; page?: PageLayer; id?: string; partbgId?: string; time?: number; rule?: string; preback?: boolean; /** Moteur (`dotrans`) : transition demandée avec `time=0` (instantanée). */ zeroTimeTrans?: boolean; /** Pas de backlay après la transition implicite (`noback=1`). */ noback?: boolean; nowait?: boolean; canskip?: boolean } & TransformArgs & AppearanceArgs)
+  | ({ kind: "chgfg"; preback?: boolean; storage: string; parts?: string[]; id?: string; index?: number; page?: PageLayer; center?: number; vcenter?: number; time?: number; rule?: string; /** Moteur (`dotrans`) : transition demandée avec `time=0` (instantanée). */ zeroTimeTrans?: boolean; /** Pas de backlay après la transition implicite (`noback=1`). */ noback?: boolean; nowait?: boolean; canskip?: boolean } & TransformArgs & AppearanceArgs)
+  | ({ kind: "partbg"; storage: string; parts?: string[]; center: number; vcenter: number; index: number; opacity?: number; page?: PageLayer; id?: string; noclear?: boolean; bgstorage?: string; time?: number; rule?: string; preback?: boolean; /** Moteur (`dotrans`) : transition demandée avec `time=0` (instantanée). */ zeroTimeTrans?: boolean; /** Pas de backlay après la transition implicite (`noback=1`). */ noback?: boolean; nowait?: boolean; canskip?: boolean; crop: CropSpec } & AppearanceArgs)
   | { kind: "animate"; def: AnimationDef }
   | {
       kind: "infg";
@@ -421,7 +421,7 @@ export type Instruction =
   | { kind: "cancelskip" }
   | { kind: "effectskip"; enabled: boolean }
   /** `@chgpartbg` : change l'image/les paramètres d'un partbg existant (avec transition optionnelle). */
-  | ({ kind: "chgpartbg"; storage?: string; parts?: string[]; id?: string; page?: PageLayer; time?: number; rule?: string; nowait?: boolean; canskip?: boolean } & TransformArgs & AppearanceArgs)
+  | ({ kind: "chgpartbg"; storage?: string; parts?: string[]; id?: string; page?: PageLayer; time?: number; rule?: string; preback?: boolean; /** Moteur (`dotrans`) : transition demandée avec `time=0` (instantanée). */ zeroTimeTrans?: boolean; /** Pas de backlay après la transition implicite (`noback=1`). */ noback?: boolean; nowait?: boolean; canskip?: boolean } & TransformArgs & AppearanceArgs)
   /** `@dispclock` : horloge in-game — fond + 4 aiguilles (plugin `macro.tjs`). */
   | { kind: "dispclock"; h: number; m: number; left: number; top: number; zoomx: number; zoomy: number; effect?: string; time?: number }
   /** `@tickclock` : avance les aiguilles de l'horloge (animations `fgact` de 300 ms). */
