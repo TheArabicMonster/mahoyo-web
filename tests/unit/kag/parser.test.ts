@@ -8,8 +8,8 @@ import { parse } from "@/kag/parser.js";
 const SAMPLE = `
 *page0|
 @bg time=100 rule=crossfade storage=black
-\u3000その子の影になったのは８年前の冬のこと。[l][r]
-\u3000彼女がはじめて命に[ruby text=ふ]触れた。
+\u3000青い風船が８個並んだ。[l][r]
+\u3000小さな[ruby text=ふね]船が浮かぶ。
 @pg
 *page1|
 @fg storage=青子 center=512 vcenter=288 index=1000
