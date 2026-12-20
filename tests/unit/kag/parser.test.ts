@@ -772,7 +772,7 @@ describe("sémantique [l]/[r]", () => {
     }
   });
 
-  it("zoom=-N applique un miroir horizontal (zoomx=-N, zoomy=+N) sans retourner verticalement", () => {
+  it("zoom=-N règle les deux axes, signe compris, comme le moteur (zoomx=zoomy=-N)", () => {
     const page = parse(
       lex("@bg storage=hall left=43 top=-442 zoom=-120\n@fg storage=sp zoomx=-80 zoomy=-80\n@pg\n"),
     ).pages[0]!;
@@ -780,7 +780,7 @@ describe("sémantique [l]/[r]", () => {
     expect(bg?.kind).toBe("bg");
     if (bg?.kind === "bg") {
       expect(bg.zoomx).toBe(-120);
-      expect(bg.zoomy).toBe(120);
+      expect(bg.zoomy).toBe(-120);
     }
     const fg = page.instructions.find((i) => i.kind === "fg");
     expect(fg?.kind).toBe("fg");

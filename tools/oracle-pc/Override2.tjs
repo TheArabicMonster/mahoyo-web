@@ -12,7 +12,8 @@
 //
 // Unattended run (optional): if a file "mhoracle_run.txt" sits next to the executable, the plugin
 // waits for the title screen, starts the scenario named on its first line (e.g. "1-0.ks"), turns
-// on skip mode and lets every [l]/[p] continue without a click after logging it. Journals and a
+// on skip mode and lets every [l]/[p] continue without a click after logging it. Before each
+// record it completes finite animations (as [wact] does in skip mode); loops keep running. Journals and a
 // status file ("mhoracle_status.txt") are then written next to the executable. The second line,
 // if any, is the maximum number of stops before the run stops logging.
 //
@@ -219,6 +220,19 @@ function mhOracleRecord(tag)
 	{
 		var o = global.mhOracle;
 		var c = kag.conductor;
+		// Unattended run: finish every finite animation first (what the engine itself does on
+		// [wact] in skip mode), so the journal holds final values. Loops (nowait) keep running.
+		if(o.auto)
+		{
+			try
+			{
+				kag.actmgr.stopAll(false);
+			}
+			catch(e)
+			{
+				dm("mhOracle: stopAll: " + e.message);
+			}
+		}
 		var script = string(c.curStorage);
 		var label = string(c.curLabel);
 		if(script != o.script)

@@ -132,8 +132,10 @@ function numArg(value: string | undefined): number | undefined {
 function parseTransformArgs(args: Record<string, string>): TransformArgs {
   const zoom = numArg(args.zoom);
   const zoomx = numArg(args.zoomx) ?? zoom;
-  // KAG3 / Mahoyo : `zoom=-N` est un miroir horizontal (zoomx=-N, zoomy=+N), pas un retournement vertical.
-  const zoomy = numArg(args.zoomy) ?? (zoom !== undefined ? Math.abs(zoom) : undefined);
+  // Moteur d'origine : `zoom` règle les deux axes, signe compris (AnimationLayer.zoom) ; `zoom=-N`
+  // retourne donc l'image horizontalement et verticalement (flipLR + flipUD). Constaté par l'oracle
+  // PC (#442) : `zoom=-100` donne zoomx=zoomy=-100.
+  const zoomy = numArg(args.zoomy) ?? zoom;
   const rawRotate = numArg(args.rotate);
   const out: TransformArgs = {};
   if (zoomx !== undefined) out.zoomx = zoomx;

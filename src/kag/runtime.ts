@@ -1491,7 +1491,14 @@ export class Runtime {
     const crop = instruction.crop;
     if (crop?.bgStorage) {
       if (!instruction.noclear) target.layers = [];
+      // Moteur (partbgplugin.tjs) : `bgstorage=` charge le fond par un `@bg` complet, qui repart
+      // sans position, zoom, rotation ni effet hérités du fond précédent (oracle PC, #442).
       target.background = crop.bgStorage;
+      target.bgLeft = undefined;
+      target.bgTop = undefined;
+      for (const key of ["bgZoomX", "bgZoomY", "bgRotate", "bgAfx", "bgAfy", "bgType", "bgEffect", "bgBrightness", "bgContrast", "bgBlurX", "bgBlurY"] as const) {
+        delete target[key];
+      }
     }
     let id = instruction.id;
     if (id !== undefined) {

@@ -102,7 +102,8 @@ function layerOf(layer: Layer): OracleLayer {
   };
   if (layer.zoomx !== undefined) out.zoomx = layer.zoomx;
   if (layer.zoomy !== undefined) out.zoomy = layer.zoomy;
-  if (layer.rotate !== undefined) out.rotate = layer.rotate;
+  // Le port stocke des degrés CSS (sens horaire) ; le moteur, le sens anti-horaire.
+  if (layer.rotate !== undefined) out.rotate = layer.rotate === 0 ? 0 : -layer.rotate;
   if (layer.effect !== undefined) out.effect = layer.effect;
   if (layer.id !== layer.storage) out.layerID = layer.id;
   if (layer.crop) {
@@ -127,9 +128,10 @@ export function pageOf(page: PageState, dims?: ImageDims): OraclePage {
   if (top !== undefined) base.top = top;
   if (page.bgZoomX !== undefined) base.zoomx = page.bgZoomX;
   if (page.bgZoomY !== undefined) base.zoomy = page.bgZoomY;
-  if (page.bgRotate !== undefined) base.rotate = page.bgRotate;
+  if (page.bgRotate !== undefined) base.rotate = page.bgRotate === 0 ? 0 : -page.bgRotate;
   if (page.bgEffect !== undefined) base.effect = page.bgEffect;
-  const layers = page.layers.filter((l) => l.visible !== false).map(layerOf);
+  // Les calques logés dans un partbg (`partbgid=`) ne sont pas encore journalisés côté PC.
+  const layers = page.layers.filter((l) => l.visible !== false && !l.partbgId).map(layerOf);
   return { base, layers };
 }
 

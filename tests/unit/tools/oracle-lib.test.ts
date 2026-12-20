@@ -116,6 +116,13 @@ describe("oracle PC — rejeu du port", () => {
     writeFileSync(join(dir, "u.ks"), ["*page0|", "@fgact page=fore storage=anim props=storage,center,vcenter keys=(0,anim,512,288)(100,,600,288)", "x[p]"].join("\n"));
     const act = await replayScript(dir, "u.ks");
     expect(act[0]!.fore.layers.map((l) => [l.storage, l.absolute])).toEqual([["anim", 1000]]);
+    // `@partbg bgstorage=` recharge le fond sans la position ni le zoom du fond précédent.
+    writeFileSync(
+      join(dir, "v.ks"),
+      ["*page0|", "@bg storage=fond left=300 top=-200 zoomx=-400 zoomy=140 rotate=2 page=fore", "@partbg storage=pb srctop=48 width=496 height=576 center=750 bgstorage=black page=fore id=pb1", "x[p]"].join("\n"),
+    );
+    const bg = (await replayScript(dir, "v.ks"))[0]!.fore.base;
+    expect([bg.storage, bg.zoomx, bg.zoomy, bg.rotate]).toEqual(["black", undefined, undefined, undefined]);
     // Le port comparé à lui-même : aucun écart.
     expect(compareJournals(records, records).totals.stopsWithDiff).toBe(0);
   });
