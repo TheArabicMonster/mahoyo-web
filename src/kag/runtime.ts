@@ -485,6 +485,16 @@ export class Runtime {
     return this.context.scriptName;
   }
 
+  /** Index de la page courante dans le script courant (outillage : oracle PC, #442). */
+  get currentPageIndex(): number {
+    return this.context.pc;
+  }
+
+  /** Script courant analysé (outillage : oracle PC, #442). */
+  get currentScript(): ParsedScript {
+    return this.context.script;
+  }
+
   /**
    * Assets visuels à venir depuis la position courante (#367, PERF-04).
    *

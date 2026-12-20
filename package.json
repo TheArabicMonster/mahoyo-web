@@ -44,6 +44,8 @@
     "diag:transitions": "tsx tools/diagnose-transitions.ts",
     "text:overflow": "tsx tools/text-overflow.ts",
     "oracle:state": "tsx tools/state-oracle.ts",
+    "oracle:port": "tsx tools/oracle-port.ts",
+    "oracle:compare": "tsx tools/oracle-compare.ts",
     "assets:dimensions": "tsx tools/image-dimensions.ts",
     "assets:optimize": "tsx tools/optimize-assets.ts",
     "validate:visual": "tsx tools/validate-visual.ts",

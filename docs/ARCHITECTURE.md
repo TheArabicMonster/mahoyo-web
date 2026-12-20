@@ -375,3 +375,4 @@ Les contrats `src/kag/events.ts`, `src/renderer/types.ts` et `src/ui/types.ts` s
 - Les assets originaux ne sont jamais versionnés.
 
 - **`state-oracle.ts`** (`npm run oracle:state`) : rejoue les scripts et hashe l'état logique à chaque événement `text` + compte les `scene` (#317) — preuve de non-régression de la refonte des pistes.
+- **`oracle-port.ts`**, **`oracle-compare.ts`**, **`oracle-lib.ts`** et **`oracle-pc/Override2.tjs`** (`npm run oracle:port`, `npm run oracle:compare`) : oracle PC (#442). Le plugin TJS journalise l'état du moteur d'origine à chaque arrêt de lecture, le port écrit le même journal, le comparateur liste les écarts (voir `docs/ORACLE_PC.md`).

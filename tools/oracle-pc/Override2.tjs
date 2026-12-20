@@ -1,0 +1,229 @@
+// mahoyo-web PC oracle (#442) -- original code, not part of the game.
+//
+// Logs the logical state of the original KiriKiri/KAG engine at every reading stop
+// ([l], [p], [s]) so that it can be compared with the web port (npm run oracle:compare).
+//
+// Install: copy this file, unchanged, next to the game executable (same folder as the .exe).
+// The engine loads "Override2.tjs" from the executable folder by itself (see
+// override/Initialize.tjs), so no game archive is modified. Remove the file to disable it.
+//
+// Output: one JSON Lines file per scenario, "mhoracle_<script>.jsonl", in the save data folder
+// (System.dataPath). Records only contain file names and numbers, never any game text.
+//
+// Keep this file ASCII only.
+
+global.mhOracle = %[
+	version : 1,
+	seq : 0,
+	script : "",
+	label : "",
+	n : 0,
+	lines : [],
+	path : ""
+];
+
+function mhOracleEscape(s)
+{
+	s = s.replace(/\\/g, "\\\\");
+	s = s.replace(/"/g, "\\\"");
+	s = s.replace(/\r/g, "\\r");
+	s = s.replace(/\n/g, "\\n");
+	s = s.replace(/\t/g, "\\t");
+	return s;
+}
+
+function mhOracleJson(v)
+{
+	if(v === void)
+		return "null";
+	var t = typeof v;
+	if(t == "Integer")
+		return string(v);
+	if(t == "Real")
+	{
+		if(v != v)
+			return "null";	// NaN
+		return string(v);
+	}
+	if(t == "String")
+		return "\"" + mhOracleEscape(v) + "\"";
+	if(t == "Object")
+	{
+		if(v instanceof "Array")
+		{
+			var parts = [];
+			for(var i = 0; i < v.count; i++)
+				parts.add(mhOracleJson(v[i]));
+			return "[" + parts.join(",") + "]";
+		}
+		if(v instanceof "Dictionary")
+		{
+			var flat = [];
+			flat.assign(v);
+			var parts = [];
+			for(var i = 0; i + 1 < flat.count; i += 2)
+				parts.add("\"" + mhOracleEscape(string(flat[i])) + "\":" + mhOracleJson(flat[i + 1]));
+			return "{" + parts.join(",") + "}";
+		}
+	}
+	return "null";
+}
+
+// Reads a property without ever throwing; returns void for anything that is not a plain value.
+function mhOracleProp(obj, name)
+{
+	try
+	{
+		var v = obj[name];
+		var t = typeof v;
+		if(t == "Integer" || t == "Real" || t == "String")
+			return v;
+	}
+	catch(e)
+	{
+	}
+	return void;
+}
+
+global.mhOracleLayerProps = [
+	"storage", "left", "top", "center", "vcenter", "width", "height", "imageWidth", "imageHeight",
+	"opacity", "absolute", "visible", "zoomx", "zoomy", "rotate", "afx", "afy", "type", "effect",
+	"brightness", "contrast", "xblur", "yblur", "layerID",
+	"srcleft", "srctop", "srczoomx", "srczoomy", "srcrotate", "srcafx", "srcafy", "srcopacity",
+	"bordersize"
+];
+
+function mhOracleLayer(lay, kind)
+{
+	var d = %[ kind : kind ];
+	var names = global.mhOracleLayerProps;
+	for(var i = 0; i < names.count; i++)
+	{
+		var v = mhOracleProp(lay, names[i]);
+		if(v !== void)
+			d[names[i]] = v;
+	}
+	return d;
+}
+
+function mhOracleVisible(lay)
+{
+	try
+	{
+		return lay !== void && lay.visible;
+	}
+	catch(e)
+	{
+	}
+	return false;
+}
+
+function mhOraclePage(pageName)
+{
+	var page = kag[pageName];
+	var d = %[];
+	d.base = mhOracleLayer(page.base, "base");
+	var layers = [];
+	var list = page.layers;
+	for(var i = 0; i < list.count; i++)
+	{
+		if(mhOracleVisible(list[i]))
+			layers.add(mhOracleLayer(list[i], "fg"));
+	}
+	if(typeof global.partbg_object != "undefined" && global.partbg_object !== void)
+	{
+		try
+		{
+			var parts = global.partbg_object[pageName];
+			for(var i = 0; i < parts.count; i++)
+			{
+				var p = parts[i];
+				if(p === void || p.notuse || !mhOracleVisible(p))
+					continue;
+				layers.add(mhOracleLayer(p, "partbg"));
+			}
+		}
+		catch(e)
+		{
+		}
+	}
+	d.layers = layers;
+	return d;
+}
+
+function mhOracleRecord(tag)
+{
+	try
+	{
+		var o = global.mhOracle;
+		var c = kag.conductor;
+		var script = string(c.curStorage);
+		var label = string(c.curLabel);
+		if(script != o.script)
+		{
+			o.script = script;
+			o.lines = [];
+			o.path = System.dataPath + "mhoracle_" + script + ".jsonl";
+			o.label = "";
+		}
+		if(label != o.label)
+		{
+			o.label = label;
+			o.n = 0;
+		}
+		var n = o.n;
+		if(tag != "s")
+			o.n = o.n + 1;
+		o.seq = o.seq + 1;
+		var rec = %[];
+		rec.v = o.version;
+		rec.seq = o.seq;
+		rec.script = script;
+		rec.label = label;
+		rec.n = n;
+		rec.tag = tag;
+		rec.line = mhOracleProp(c, "curLine");
+		rec.trans = mhOracleProp(kag, "transCount");
+		rec.skip = mhOracleProp(kag, "skipMode");
+		rec.fore = mhOraclePage("fore");
+		rec.back = mhOraclePage("back");
+		o.lines.add(mhOracleJson(rec));
+		o.lines.save(o.path);
+	}
+	catch(e)
+	{
+		dm("mhOracle: " + e.message);
+	}
+}
+
+KAGWindow.mhOracle_org_getHandlers = KAGWindow.getHandlers;
+KAGWindow.getHandlers = function()
+{
+	var handlers = mhOracle_org_getHandlers();
+	with(handlers)
+	{
+		.mhOracle_org_l = .l;
+		.l = function(mp)
+		{
+			global.mhOracleRecord("l");
+			return tagHandlers.mhOracle_org_l(...);
+		} incontextof this;
+
+		.mhOracle_org_p = .p;
+		.p = function(mp)
+		{
+			global.mhOracleRecord("p");
+			return tagHandlers.mhOracle_org_p(...);
+		} incontextof this;
+
+		.mhOracle_org_s = .s;
+		.s = function(mp)
+		{
+			global.mhOracleRecord("s");
+			return tagHandlers.mhOracle_org_s(...);
+		} incontextof this;
+	}
+	return handlers;
+};
+
+dm("mhOracle: PC oracle loaded (" + System.dataPath + ")");
