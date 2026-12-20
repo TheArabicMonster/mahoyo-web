@@ -6,8 +6,8 @@ const SAMPLE = `
 *page0|
 @bg time=100 rule=crossfade storage=black
 @invisibleframe
-\u3000その子の影になったのは８年前の冬のこと。[l][r]
-\u3000彼女がはじめて命に[ruby text=ふ]触れた、[ruby char=1 text=しず]厳かな朝の出来事だ。
+\u3000青い風船が８個並んだ。[l][r]
+\u3000小さな[ruby text=ふね]船が[ruby char=1 text=みなと]港に着く。
 @pg
 `;
 
@@ -28,7 +28,7 @@ describe("lex", () => {
   });
 
   it("tokenizes text with inline tags", () => {
-    const tokens = lex("\u3000その子の影になったのは８年前の冬のこと。[l][r]");
+    const tokens = lex("\u3000青い風船が８個並んだ。[l][r]");
     const [text1, l, r] = tokens;
     expect(text1.type).toBe("text");
     expect(l).toEqual({ type: "tag", name: "l", args: {} });

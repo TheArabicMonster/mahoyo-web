@@ -6,6 +6,7 @@
  * s'affichent dans le DOM.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { lex } from "@/kag/lexer.js";
 import { readFileSync } from "fs";
 import { join } from "path";
 import { hasAssets, manifestPath, scenarioDir } from "./skip-if-no-assets.js";
@@ -57,7 +58,10 @@ describe.skipIf(!hasAssets)("Player UI — prologue", () => {
     // Le texte du prologue doit être présent dans la textbox.
     const textEl = document.getElementById("text");
     expect(textEl).toBeTruthy();
-    // Le texte japonais du prologue commence par cette phrase.
-    expect(textEl!.textContent).toContain("その子の影になったのは８年");
+    // Vérifier le début du scénario fourni sans exposer son texte dans les logs.
+    const first = lex(SCENARIO_1_0).find(token => token.type === "text" && token.content.trim());
+    if (first?.type !== "text") throw new Error("Scénario sans texte lisible");
+    const prefix = first.content.trim().slice(0, 12);
+    expect(textEl!.textContent?.includes(prefix)).toBe(true);
   });
 });

@@ -43,7 +43,7 @@ l'agent reprend ensuite la documentation (#187 étape 2) puis l'écran de choix 
 
 1. **Joindre les fichiers** au fil de discussion de l'issue #187 (ou de la PR de documentation) — les
    pièces jointes GitHub restent hors dépôt ; ou
-2. **Indiquer le chemin local** du dossier (ex. `/Users/<nom>/mahoyo-captures/`) si l'agent travaille sur
+2. **Indiquer le chemin local** du dossier (ex. `~/mahoyo-captures/`) si l'agent travaille sur
    la même machine et peut les lire directement.
 
 Un simple index local (`INDEX.txt`) listant « fichier → scénario » suffit ; il ne doit contenir **aucun

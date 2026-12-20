@@ -45,12 +45,12 @@ describe("@infg — parse et runtime", () => {
   it("parse nz2.ks : position finale, offsets mx/my, temps, zoom et index", () => {
     const [instruction] = instructions(`
 *page0|
-@infg time=800 storage=im18なぜなに有珠園児普2 center=977 vcenter=89 index=1700 zoom=40 mx=-50 my=-20 id=a
+@infg time=800 storage=im18架空の灯台と青い気球2 center=977 vcenter=89 index=1700 zoom=40 mx=-50 my=-20 id=a
 @pg
     `);
     expect(instruction).toMatchObject({
       kind: "infg",
-      storage: "im18なぜなに有珠園児普2",
+      storage: "im18架空の灯台と青い気球2",
       id: "a",
       center: 977,
       vcenter: 89,
