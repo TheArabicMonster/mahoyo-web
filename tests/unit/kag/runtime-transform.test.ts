@@ -209,3 +209,42 @@ texte inventé
     expect(scene.sprites[0]).toMatchObject({ zoomx: 200, zoomy: 200 });
   });
 });
+
+describe("Fonds et extraits (#437)", () => {
+  it.each(["", "@bg storage=ancien zoom=200"])("installe le fond de départ et conserve les personnages (%s)", initial => {
+    const runtime = new Runtime(parse(lex(`
+${initial}
+@fg storage=personnage page=back center=100 vcenter=200
+@bgact page=back props=-storage,left,top keys=(0,0,l,nouveau,-20,-50)(500,,,,,-5)
+@trans time=0 nowait=1
+texte
+`)));
+    const events = runtime.step().events;
+    const scene = events.find(e => e.kind === "scene");
+    expect(scene?.scene).toMatchObject({ bg: "nouveau", bgLeft: -20, bgTop: -50, sprites: [{ id: "personnage" }] });
+    expect(scene?.scene.bgZoomX).toBeUndefined();
+    expect(runtime.getSaveData().state.fore.bgTop).toBe(-5);
+  });
+
+  it("transmet le pivot et l’angle source sans modifier le zoom", () => {
+    const runtime = new Runtime(parse(lex(`
+@partbg storage=fond width=100 height=120 srcafx=0 srcafy=70 srcrotate=-14 srczoom=160
+@trans time=0 nowait=1
+texte
+`)));
+    const scene = runtime.step().events.find(e => e.kind === "scene");
+    expect(scene?.scene.sprites[0]?.crop).toMatchObject({ srcAfx: 0, srcAfy: 70, srcRotate: -14, srcZoomX: 160 });
+  });
+});
+
+it("lit les pivots source symboliques et ignore les valeurs invalides (#437)", () => {
+  const runtime = new Runtime(parse(lex(`
+@partbg storage=fond width=100 height=120 srcafx=right srcafy=abc srcrotate=x
+@trans time=0 nowait=1
+texte
+`)));
+  const crop = runtime.step().events.find(e => e.kind === "scene")?.scene.sprites[0]?.crop;
+  expect(crop?.srcAfx).toBe("right");
+  expect(crop?.srcAfy).toBeUndefined();
+  expect(crop?.srcRotate).toBeUndefined();
+});

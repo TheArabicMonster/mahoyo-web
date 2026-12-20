@@ -263,6 +263,15 @@ function skipCockrobinBlock(tokens: Token[], start: number): number {
   return tokens.length;
 }
 
+/** Valeur brute de `srcafx`/`srcafy` : nombre, mot-clé de bord, ou absent (centre). */
+function parsePartbgPivot(raw: string | undefined): number | string | undefined {
+  if (raw === undefined) return undefined;
+  const v = raw.trim();
+  if (v === "left" || v === "top" || v === "right" || v === "bottom") return v;
+  const n = parseFloat(v);
+  return Number.isFinite(n) ? Math.trunc(n) : undefined;
+}
+
 export function parseCommand(token: Extract<Token, { type: "command" }>): Instruction {
   const { name, args } = token;
 
@@ -493,6 +502,9 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
         height: parseIntArg(args.height),
         srcLeft: parseFloat(args.srcleft ?? "0"),
         srcTop: parseFloat(args.srctop ?? "0"),
+        ...(parsePartbgPivot(args.srcafx) !== undefined ? { srcAfx: parsePartbgPivot(args.srcafx) } : {}),
+        ...(parsePartbgPivot(args.srcafy) !== undefined ? { srcAfy: parsePartbgPivot(args.srcafy) } : {}),
+        ...(Number.isFinite(parseFloat(args.srcrotate ?? "")) ? { srcRotate: parseFloat(args.srcrotate!) } : {}),
         srcZoomX,
         srcZoomY,
         bgStorage: bgstorage,

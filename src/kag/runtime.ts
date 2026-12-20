@@ -1145,17 +1145,7 @@ export class Runtime {
       opacity: layer.opacity,
     };
     if (layer.crop) {
-      sprite.crop = {
-        width: layer.crop.width,
-        height: layer.crop.height,
-        srcLeft: layer.crop.srcLeft,
-        srcTop: layer.crop.srcTop,
-        srcZoomX: layer.crop.srcZoomX,
-        srcZoomY: layer.crop.srcZoomY,
-        bgStorage: layer.crop.bgStorage,
-        ...(layer.crop.borderSize !== undefined ? { borderSize: layer.crop.borderSize } : {}),
-        ...(layer.crop.borderColor !== undefined ? { borderColor: layer.crop.borderColor } : {}),
-      };
+      sprite.crop = { ...layer.crop };
     }
     if (layer.visible !== undefined) sprite.visible = layer.visible;
     if (layer.partbgId) sprite.partbgId = layer.partbgId;
@@ -1417,18 +1407,24 @@ export class Runtime {
     else delete target.bgAfy;
   }
 
-  /**
-   * @bgact : animation du fond (panoramique, zoom, rotation). L'animation n'est pas rejouée :
-   * on pose seulement la première keyframe (l'état de départ), sans toucher au fond, à ses
-   * calques ni à ce que la keyframe ne précise pas. Avant, la commande était lue comme un
-   * `@bg` sans position et réinitialisait le fond (recentré) et ses calques.
-   */
-  private applyBgact(instruction: Extract<Instruction, { kind: "bgact" }>): RenderEvent | null {
+  /** La clé storage de départ peut installer le fond sans commande @bg préalable. */
+  private applyBgact(events: RenderEvent[], instruction: Extract<Instruction, { kind: "bgact" }>): RenderEvent | null {
     const first = instruction.keyframes[0];
     const last = instruction.keyframes[instruction.keyframes.length - 1];
     if (!first || !last) return null;
     const page = this.resolvePage("bgact", instruction.page);
     const target = this.getPageState(page);
+    const image = first.storage && storageKey(first.storage);
+    if (image && image !== target.background) {
+      const res = this.applyBg({
+        kind: "bg", storage: image, page, time: 0, noclear: true,
+        left: first.left, top: first.top, afx: first.afx, afy: first.afy,
+        zoomx: first.zoomx === undefined ? undefined : first.zoomx * 100,
+        zoomy: first.zoomy === undefined ? undefined : first.zoomy * 100,
+        rotate: first.rotate,
+      });
+      events.push(...res.events);
+    }
     if (!target.background) return null;
     // Piste unifiée (#317) : une seule propriété `transform` pour la cible `bg`.
     const track: Extract<RenderEvent, { kind: "track" }>["track"] = {
@@ -2173,6 +2169,9 @@ export class Runtime {
     if (
       merged.crop &&
       (lastFrame?.srcleft !== undefined ||
+        lastFrame?.srcafx !== undefined ||
+        lastFrame?.srcafy !== undefined ||
+        lastFrame?.srcrotate !== undefined ||
         lastFrame?.srctop !== undefined ||
         lastFrame?.srczoomx !== undefined ||
         lastFrame?.srczoomy !== undefined ||
@@ -2185,6 +2184,9 @@ export class Runtime {
         width: lastFrame?.width ?? merged.crop.width,
         height: lastFrame?.height ?? merged.crop.height,
         srcLeft: lastFrame?.srcleft ?? merged.crop.srcLeft,
+        srcAfx: lastFrame?.srcafx ?? merged.crop.srcAfx,
+        srcAfy: lastFrame?.srcafy ?? merged.crop.srcAfy,
+        srcRotate: lastFrame?.srcrotate ?? merged.crop.srcRotate,
         srcTop: lastFrame?.srctop ?? merged.crop.srcTop,
         srcZoomX: lastFrame?.srczoomx ?? merged.crop.srcZoomX,
         srcZoomY: lastFrame?.srczoomy ?? merged.crop.srcZoomY,
@@ -3148,7 +3150,7 @@ export class Runtime {
         break;
       }
       case "bgact": {
-        const ev = this.applyBgact(instruction);
+        const ev = this.applyBgact(events, instruction);
         if (ev) events.push(ev);
         break;
       }

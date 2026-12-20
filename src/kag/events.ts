@@ -68,6 +68,9 @@ export type SpriteState = {
     height: number;
     srcLeft: number;
     srcTop: number;
+    srcAfx?: number | string;
+    srcAfy?: number | string;
+    srcRotate?: number;
     srcZoomX: number;
     srcZoomY: number;
     bgStorage?: string;

@@ -35,7 +35,7 @@ function decodeStorageName(url: string): string {
     return file;
   }
 }
-import { PARTBG_INNER_ORIGIN, partbgInnerTransform, partbgWrapperTransform, spriteTransform } from "./transform-helpers.js";
+import { partbgOrigin, partbgInnerTransform, partbgWrapperTransform, spriteTransform } from "./transform-helpers.js";
 import { partbgClipRect, resolvePlacement, spriteVerticalAnchorY, type ImageSize, type Rect } from "./sprite-placement.js";
 import { SpriteComposer, compositionKey, metaAnchor, monoFrameFor, spriteMetaFor, type SpriteMetaTable } from "./sprite-compose.js";
 import { storageKey, storageParts } from "@/core/storage-key.js";
@@ -543,7 +543,6 @@ export class DomStageRenderer implements StageRenderer {
       const groupEl = document.createElementNS(SVG_NS, "g") as SVGGElement;
       const imgEl = document.createElementNS(SVG_NS, "image") as SVGImageElement;
       imgEl.style.setProperty("transform-box", "fill-box");
-      imgEl.style.transformOrigin = PARTBG_INNER_ORIGIN;
       groupEl.appendChild(imgEl);
       maskEl.appendChild(groupEl);
       defs.appendChild(maskEl);
@@ -555,7 +554,9 @@ export class DomStageRenderer implements StageRenderer {
     entry.imgEl.setAttribute("href", src);
     entry.imgEl.setAttribute("width", String(size.width));
     entry.imgEl.setAttribute("height", String(size.height));
+    entry.imgEl.style.transformOrigin = partbgOrigin(crop.srcAfx, crop.srcAfy);
     entry.imgEl.style.transform = partbgInnerTransform({
+      srcrotate: crop.srcRotate,
       srcleft: crop.srcLeft,
       srctop: crop.srcTop,
       srczoomx: crop.srcZoomX,
@@ -2436,12 +2437,13 @@ export class DomStageRenderer implements StageRenderer {
             }
           }
           innerImg.style.transform = partbgInnerTransform({
+            srcrotate: crop.srcRotate,
             srcleft: crop.srcLeft,
             srctop: crop.srcTop,
             srczoomx: crop.srcZoomX,
             srczoomy: crop.srcZoomY,
           });
-          innerImg.style.transformOrigin = PARTBG_INNER_ORIGIN;
+          innerImg.style.transformOrigin = partbgOrigin(crop.srcAfx, crop.srcAfy);
         }
         this.spritesEl.appendChild(wrapper);
       } else {
@@ -3549,8 +3551,10 @@ export class DomStageRenderer implements StageRenderer {
         });
       }
     } else {
-      if (last.srcleft !== undefined || last.srctop !== undefined || last.srczoomx !== undefined || last.srczoomy !== undefined) {
+      if (last.srcafx !== undefined || last.srcafy !== undefined) el.style.transformOrigin = partbgOrigin(last.srcafx, last.srcafy);
+      if (last.srcrotate !== undefined || last.srcleft !== undefined || last.srctop !== undefined || last.srczoomx !== undefined || last.srczoomy !== undefined) {
         el.style.transform = partbgInnerTransform({
+          srcrotate: last.srcrotate,
           srcleft: last.srcleft,
           srctop: last.srctop,
           srczoomx: last.srczoomx,

@@ -56,6 +56,11 @@ export type CropSpec = {
   srcLeft: number;
   /** Offset source vertical (px). */
   srcTop: number;
+  /** Pivot source du zoom/rotation (px dans l'image, ou left/top/right/bottom ; absent = centre). */
+  srcAfx?: number | string;
+  srcAfy?: number | string;
+  /** Rotation source (degrés KiriKiri, sens anti-horaire). */
+  srcRotate?: number;
   /** Zoom source X (100 = 1.0). */
   srcZoomX: number;
   /** Zoom source Y (100 = 1.0). */
@@ -130,6 +135,9 @@ export type AnimKeyframe = {
   afy?: number;       // pivot affine Y (px dans l'image)
   absolute?: number;  // z-index
   // Props continues spécifiques aux partbg (crop interne) :
+  srcafx?: number;
+  srcafy?: number;
+  srcrotate?: number;
   srcleft?: number;
   srctop?: number;
   srczoomx?: number;

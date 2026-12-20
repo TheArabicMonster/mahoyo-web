@@ -170,7 +170,11 @@ port, la boîte (fond noir à 70 %, bas à y = 547) laisse voir ce bord ; c'est 
 occurrences dans 107 scripts, surtout `page=back` suivies d'un `@trans`). Le moteur le lisait comme un
 `@bg` sans position : il recentrait le fond **et vidait les calques de la page**. Maintenant :
 
-- `@bgact` ne touche ni au fond, ni aux calques ;
+- `@bgact` ne vide pas les calques. Si la **première clé `storage`** désigne une autre image que le
+  fond de la page, elle l'installe (`keyframeactionplugin.tjs` : `bgact` cible la base et délègue
+  l'image à l'action), y compris sur une page encore vide ; sinon le fond est conservé (#437).
+  Mesure par rejeu de tous les scripts français : 32 scripts et 537 arrêts affichent désormais
+  l'image de l'action au lieu du fond précédent ou du noir ; 1-2, 1-3 et 1-4 sont inchangés ;
 - seule la **première keyframe** est posée (position, zoom, rotation, si elle les précise) : c'est
   l'état de départ de l'animation. Les keyframes suivantes (panoramique ou zoom lent de plusieurs
   secondes) **ne sont pas rejouées** : le fond reste à l'image de départ. Limite connue ;
@@ -202,6 +206,14 @@ height=576 type=13 effect=monocro noclear=1 srczoom=400 id=pb1`
   Un pivot au coin haut gauche repoussait l'image dans un coin de la fenêtre dès que
   `srcleft`/`srctop` sont négatifs (636 des 2 171 `@partbg` du corpus japonais) — correction #169
   conservée.
+- `srcafx`/`srcafy`/`srcrotate` (#437) : pivot et angle de la transformation affine de l'image source
+  (`getCurrentEAF` : translation de −pivot, zoom, rotation, retour au pivot, puis décalage
+  `−srcleft/−srctop`). Pivot en px de l'image native, `left`/`top` = 0, `right`/`bottom` = bord opposé,
+  absent ou `center` = centre. Rendu : `transform-origin` de l'image interne et
+  `translate(−srcleft, −srctop) rotate(−srcrotate) scale(srczoom)` (KiriKiri tourne en sens
+  anti-horaire). Animés par `@partbgact`, y compris un pivot seul. Limite : sans zoom ni rotation,
+  `extraCopyFrame` décale la région de `srcafx − largeur/2` ; le port ignore ce cas quand le pivot
+  n'est pas centré (aucune occurrence vérifiée en vidéo).
 - `bordersize=N` / `bordercolor=` : largeur (px logiques, **défaut 40**, `0` = bord net) du fondu
   appliqué aux bords **intérieurs** du recadrage. Rendu par un masque CSS en dégradé linéaire
   (`applyPartbgFeather`), borné à la moitié de la plus petite dimension du rect. Sans
