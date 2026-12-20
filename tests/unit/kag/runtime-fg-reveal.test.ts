@@ -15,7 +15,10 @@ function play(source: string) {
 }
 
 const FOND = "@bg storage=fond noclear=0";
-const PANNEAU = "@partbg storage=cuisine srcleft=4 srctop=344 index=1000 width=723 height=576 center=401 bgstorage=black noclear=1 id=pb1";
+// Le panneau est affiché (transition instantanée `time=0`) : une commande à transition implicite
+// recopie fore→back avant de poser son calque (backlay préalable des plugins).
+const PANNEAU =
+  "@partbg storage=cuisine srcleft=4 srctop=344 index=1000 width=723 height=576 center=401 bgstorage=black noclear=1 id=pb1 rule=crossfade time=0 nowait=1";
 
 /**
  * `@fg`/`@chgfg` avec `time>0` et sans `page=` font leur propre transition (comme `@bg`/`@partbg`).
@@ -51,7 +54,7 @@ texte inventé
   it("@chgfg time=300 sans rule : crossfade, le visage change sur place avec la position gardée", () => {
     const { scenes } = play(`
 ${FOND}
-@fg storage=perso center=768 vcenter=305 index=2100
+@fg storage=perso center=768 vcenter=305 index=2100 time=0 nowait=1
 @chgfg storage=perso2 id=perso time=300 nowait=1
 texte inventé
 `);
@@ -64,7 +67,7 @@ texte inventé
   it("@chgfg time=300 : le sprite posé plus haut sur back apparaît dans la scène émise", () => {
     const { last } = play(`
 ${FOND}
-@fg storage=perso center=768 vcenter=305 index=2100
+@fg storage=perso center=768 vcenter=305 index=2100 time=0 nowait=1
 @chgfg storage=perso2 id=perso time=300 nowait=1
 texte inventé
 `);
@@ -89,13 +92,15 @@ texte inventé
     expect(scenes.some((s) => s.scene.sprites.some((sp) => sp.id === "perso"))).toBe(false);
   });
 
-  it("time=0 : pas de transition implicite", () => {
+  it("time=0 : transition instantanée (le moteur `isDoTrans` la déclenche dès que `time` est présent)", () => {
     const { scenes } = play(`
 ${FOND}
-@fg time=0 storage=perso center=768 vcenter=305 index=2100
+@fg time=0 nowait=1 storage=perso center=768 vcenter=305 index=2100
 texte inventé
 `);
-    expect(scenes.some((s) => s.scene.sprites.some((sp) => sp.id === "perso"))).toBe(false);
+    const withFg = scenes.filter((s) => s.scene.sprites.some((sp) => sp.id === "perso"));
+    expect(withFg).toHaveLength(1);
+    expect(withFg[0].transition).toEqual({ method: "none" });
   });
 
   it("le panneau (partbg) et le zoom du personnage restent dans la scène du fondu", () => {

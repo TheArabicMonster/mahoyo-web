@@ -53,10 +53,35 @@ Règles vérifiées dans les sources locales du moteur (`data/override/tagex.tjs
     la scène précédente (conservés à tort par l'ancien modèle) disparaissent — conforme au moteur
     (`@trans … noback=1` : back = ancien affichage). Le nombre de différences de back est attendu
     (22/108 sur 1-0, 36/204 sur 1-1, 2/136 sur 4-3).
-- **Trans implicite** : une commande avec `time>0` et `rule=` mais sans `page=` (ex.
-  `@bg time=1200 rule=crossfade storage=white`) passe par `dotrans` : la commande est appliquée sur
-  back puis une transition est lancée. `nowait=1` → non bloquant. S'applique à `@bg`, `@partbg`,
-  `@fg` et `@chgfg`, conformément à `@fg`/`@bg` de `tagex.tjs` et #166.
+- **Trans implicite** (#409, `tagex.tjs` `dotrans`, `isDoTrans`/`doTrans` de `fgplugin.tjs` et
+  `partbgplugin.tjs`) : sans `page=`, `@bg`, `@fg`, `@chgfg`, `@partbg` et `@chgpartbg` posent leur
+  image sur back puis appellent `tagHandlers.trans`. Règles du moteur, appliquées par le port :
+  - **déclencheur** : `rule`, `time` **ou** `vague` présent. `time=0` déclenche donc une transition
+    **instantanée** (38 occurrences : `wik_*`, `nz1`, `wik_robby`…) ; avant, le port laissait
+    l'image sur back et l'écran restait sur le fond précédent. Sans `time`, durée par défaut du
+    moteur (`@bg` 800 ms, plugins 300 ms) ;
+  - **mêmes règles que `@trans`** : échange fore/back (`exchange=true`), `@wt` automatique suivi
+    d'un backlay sauf `noback=1` (transmis par la commande), `nowait=1` sans attente ni backlay ;
+  - **backlay préalable** des plugins (`kag.backupLayer(%[], true)`) : `@fg`, `@chgfg`,
+    `@chgpartbg` et `@partbg` **sans `noclear`** recopient fore→back **avant** de poser leur calque,
+    sauf `preback=0`. `partbgplugin.tjs` surcharge `fg`/`chgfg`/`clfg`/`movefg` : un calque logé dans
+    un partbg (`partbg=`/`partbgid=`) n'a **jamais** ce backlay. Sans cette copie, après un
+    `@trans noback=1` (828 occurrences, back = ancien affichage) ou un `@bgact page=fore`, la
+    transition repartait d'une page arrière périmée : ancienne scène qui réapparaît, fond qui
+    « saute » à sa position d'avant le panoramique (ex. `1-3.ks` p. 9, `@chgfg` après le
+    panoramique du couloir). Le corpus confirme la règle : une préparation sur back suivie d'une
+    commande à transition implicite (qui l'effacerait) n'apparaît que 3 fois, hors partbg ;
+  - mesure (rejeu headless des 204 scripts, état fore à chaque arrêt) : 84 scripts changent
+    (33 par `time=0`, 54 par le backlay préalable, 3 par l'échange), aucune nouvelle erreur.
+- **Transitions à image de règle** (`universal`, #409 ; 55 `@bg`, 1 `@fg`, 1 `@movefg`) : chaque pixel
+  passe à la nouvelle scène quand la phase (0 → 255 + `vague` sur la durée) atteint le gris de la
+  règle, avec un fondu local de largeur `vague` (défaut moteur **256**, 20 ou 80 dans le corpus).
+  Le renderer anime un `<mask>` SVG de luminance sur l'ancienne scène : l'image de règle
+  (`assets/rule/`, décodée avant le départ) passe par un `feComponentTransfer` linéaire
+  (pente `255/vague`, ordonnée `1 - phase/vague`). Repli en fondu enchaîné si la règle manque.
+  Approximation : une règle plus petite que l'écran (`ランダム`, 111×104, 1 occurrence) est étirée.
+- **Limite connue** : un `@wt` après une transition `nowait` déjà terminée fait quand même le
+  backlay (le moteur l'ignore si plus aucune transition ne tourne).
 - **Placement par défaut d'un fond** (vérifié dans `tagex.tjs`, handler `bg`) : quand `left`/`top`
   sont omis, chaque axe est indépendant et vaut `left = (scWidth - imageWidth) / 2` (centré en X) et
   `top = scHeight - imageHeight + 48` (bas de l'image 48 px **sous** le bas de l'écran, `scHeight`
@@ -68,10 +93,10 @@ Règles vérifiées dans les sources locales du moteur (`data/override/tagex.tjs
 
 ### Conservation pendant les changements de plan (#431)
 
-- Pour un changement de pose temporisé sans page explicite, si la page arrière ne contient
-  aucun calque et que le personnage existe sur la page visible, le port copie le plan visible
-  avant de remplacer la pose. Cette règle de repli respecte `preback=0` et laisse intacte une
-  page arrière déjà préparée.
+- Un changement de pose temporisé sans page explicite part du plan visible : c'est le backlay
+  préalable du moteur (§2, « Trans implicite »), qui remplace la règle de repli de #431 (copie
+  seulement si back était vide). Il respecte `preback=0` et ne s'applique pas à un calque logé
+  dans un partbg.
 - Une clé d’action qui désigne une image avec une expression sépare la clé de fichier des parties
   du visage. Le rendu des clés discrètes et celui des extraits utilisent le même cache de composition
   que les sprites. Une clé sans suffixe conserve les parties si elle garde la même image.

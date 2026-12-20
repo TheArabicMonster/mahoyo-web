@@ -1410,6 +1410,7 @@ describe("Runtime — commandes visuelles secondaires (#85)", () => {
 *page0|
 @partbg page=back storage=p1 center=100 vcenter=100 index=1000 width=100 height=100 id=pb1
 @partbg page=back storage=p2 center=200 vcenter=200 index=1100 width=100 height=100 id=pb2
+@trans time=0 nowait=1
 @chgpartbg id=pb2 storage=p2b time=300
 @pg
 `);
