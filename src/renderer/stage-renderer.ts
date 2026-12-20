@@ -1534,6 +1534,12 @@ export class DomStageRenderer implements StageRenderer {
       .mh-text-unit.mh-text-unit-hidden {
         visibility: hidden;
       }
+      .mh-text-unit-enter {
+        animation: mh-unit-appear 183ms linear;
+      }
+      @keyframes mh-unit-appear {
+        from { opacity: 0; }
+      }
       .mh-text-unit[data-read="1"] {
         opacity: var(--mh-read-opacity, ${READ_TEXT_OPACITY});
         transition: opacity var(--mh-read-duration, 300ms) ease;
@@ -4185,8 +4191,8 @@ export class DomStageRenderer implements StageRenderer {
     this.placeIndicator();
   }
 
-  /** Révèle les `n` premières unités sans retoucher la mise en page (visibility seule). */
-  private revealTextUpTo(n: number): void {
+  /** Révèle les `n` premières unités sans retoucher la mise en page. */
+  private revealTextUpTo(n: number, progressive = false): void {
     const limit = Math.max(0, n);
     const from = this.typedUnits;
     if (limit < from) {
@@ -4197,7 +4203,14 @@ export class DomStageRenderer implements StageRenderer {
     } else {
       // Un seul wrapper DOM modifié par caractère révélé (#314) ; les groupes ruby partagent
       // l'index de leur premier caractère.
-      for (let i = from; i < limit; i++) this.unitByIndex.get(i)?.classList.remove("mh-text-unit-hidden");
+      // Le fondu inclut l’ombre et se superpose aux lettres suivantes sans retarder la frappe.
+      const fade = progressive && this.settings.textAnimation === "fade"
+        && !this.settings.reduceMotion && !this.settings.instantEffects;
+      for (let i = from; i < limit; i++) {
+        const unit = this.unitByIndex.get(i);
+        if (fade) unit?.classList.replace("mh-text-unit-hidden", "mh-text-unit-enter");
+        else unit?.classList.remove("mh-text-unit-hidden");
+      }
     }
     this.typedUnits = limit;
     this.placeIndicator();
@@ -4358,7 +4371,7 @@ export class DomStageRenderer implements StageRenderer {
           return;
         }
         i++;
-        this.revealTextUpTo(i);
+        this.revealTextUpTo(i, true);
         if (i >= units.length) {
           this.typedUnits = units.length;
           settle();

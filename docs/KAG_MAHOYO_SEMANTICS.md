@@ -1225,3 +1225,7 @@ Règle du runtime (`revealTextboxForText`, `src/kag/runtime.ts`) :
 - Sens de `mode=` de `@ploysay` (côté, direction, taille de la bulle) et choix de
   l'image (`balloon01`/`balloon02`) : à déduire du plugin TJS d'origine ou d'une
   capture du jeu.
+
+### Apparition progressive du texte (#436)
+
+En mode fondu, chaque unité typographique passe linéairement de zéro à son opacité normale en 183 ms, ombre comprise. Cette durée correspond à la médiane de 14 mesures de luminance sur un fond noir de la référence PS5 anglaise, partie 2 vers 17 min 48 s. Elle est indépendante du délai entre lettres. Les unités suivantes peuvent commencer leur apparition pendant le fondu des précédentes. La frappe instantanée, le mouvement réduit et les effets instantanés contournent ce fondu par unité.
