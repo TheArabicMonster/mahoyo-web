@@ -428,7 +428,19 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
       const storage = normStorageOpt(args.storage);
       const index = args.index !== undefined ? parseIntArg(args.index) : undefined;
       const id = args.id;
-      return { kind: "clfg", storage, index, id, page };
+      // Moteur (fgplugin.tjs `clfg`, partbgplugin.tjs `clpartbg`) : comme `@fg`, la commande fait
+      // sa propre transition dès que `rule`, `time` ou `vague` est donné (preback compris).
+      return {
+        kind: "clfg",
+        storage,
+        index,
+        id,
+        page,
+        ...implicitTransArgs(args, 300, name === "clfg" ? "fgInPartbg" : "plugin"),
+        rule: args.rule,
+        nowait: args.nowait === "1",
+        canskip: args.canskip !== "0",
+      };
     }
     case "backlay":
       return { kind: "backlay", storage: args.storage };

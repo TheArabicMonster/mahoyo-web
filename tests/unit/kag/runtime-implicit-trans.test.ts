@@ -21,6 +21,27 @@ const ids = (layers: readonly { id: string }[]) => layers.map((l) => l.id).sort(
  * (`fgplugin.tjs`, `partbgplugin.tjs`). Scénarios inventés.
  */
 describe("Runtime — transitions implicites (règles TJS, #409)", () => {
+  it("@clfg time= sans page : preback puis transition, le calque disparaît de l'écran (oracle PC, #442)", () => {
+    const state = runAll(`
+@bg storage=fonda time=100
+@fg storage=perso center=300 vcenter=288 index=1000 time=100
+@fg storage=autre center=700 vcenter=288 index=1100 time=100
+@clfg storage=perso time=500
+`);
+    expect(ids(state.fore.layers)).toEqual(["autre"]);
+    expect(ids(state.back.layers)).toEqual(["autre"]);
+  });
+
+  it("@clfg sans time : le calque n'est retiré que de back", () => {
+    const state = runAll(`
+@bg storage=fonda time=100
+@fg storage=perso center=300 vcenter=288 index=1000 time=100
+@clfg storage=perso
+`);
+    expect(ids(state.fore.layers)).toEqual(["perso"]);
+    expect(ids(state.back.layers)).toEqual([]);
+  });
+
   it("@bg time=0 sans page : transition instantanée, le fond est affiché", () => {
     const state = runAll(`
 @bg storage=fonda time=0 rule=crossfade

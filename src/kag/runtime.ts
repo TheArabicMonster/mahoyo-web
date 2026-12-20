@@ -2288,8 +2288,9 @@ export class Runtime {
     return this.emitScene({ method: "none" });
   }
 
-  private applyClfg(instruction: Extract<Instruction, { kind: "clfg" }>): RenderEvent | null {
+  private applyClfg(instruction: Extract<Instruction, { kind: "clfg" }>): { events: RenderEvent[]; stop?: StopReason } {
     const page = this.resolvePage("clfg", instruction.page);
+    this.prebackBeforeImplicitTrans(instruction);
     const target = this.getPageState(page);
     if (instruction.id) {
       target.layers = target.layers.filter((l) => l.id !== instruction.id);
@@ -2298,8 +2299,7 @@ export class Runtime {
     } else if (instruction.index !== undefined) {
       target.layers = target.layers.filter((l) => l.index !== instruction.index);
     }
-    if (page === "back") return null;
-    return this.emitScene({ method: "none" });
+    return this.revealLayerChange(page, instruction);
   }
 
   private applyBacklay(instruction: Extract<Instruction, { kind: "backlay" }>): RenderEvent[] {
@@ -3256,8 +3256,9 @@ export class Runtime {
         break;
       }
       case "clfg": {
-        const ev = this.applyClfg(instruction);
-        if (ev) events.push(ev);
+        const res = this.applyClfg(instruction);
+        events.push(...res.events);
+        if (res.stop) return { events, stop: res.stop };
         break;
       }
       case "backlay":

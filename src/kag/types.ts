@@ -285,7 +285,22 @@ export type Instruction =
   /** @cm4pg (tagex.tjs) : `cm` + copie des drapeaux de cache moteur (sans effet visible ici). */
   | { kind: "cm4pg" }
   | { kind: "clall"; page?: PageLayer }
-  | { kind: "clfg"; storage?: string; index?: number; id?: string; page?: PageLayer }
+  | {
+      kind: "clfg";
+      storage?: string;
+      index?: number;
+      id?: string;
+      page?: PageLayer;
+      /** Transition implicite (fgplugin/partbgplugin `doTrans`), comme `@fg`. */
+      time?: number;
+      rule?: string;
+      vague?: number;
+      zeroTimeTrans?: boolean;
+      noback?: boolean;
+      nowait?: boolean;
+      canskip?: boolean;
+      preback?: boolean;
+    }
   | { kind: "backlay"; storage?: string }
   | {
       kind: "trans";

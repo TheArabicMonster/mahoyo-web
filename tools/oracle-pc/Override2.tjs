@@ -311,6 +311,33 @@ KAGWindow.getHandlers = function()
 	return handlers;
 };
 
+// Optional dump: every storage listed in "mhoracle_dump.txt" (one per line) is read through the
+// engine (archives, patches and decryption included) and written as UTF-16 text to
+// "mhoracle_dump_<name>" next to the executable. Local use only: never commit or share them.
+function mhOracleDump()
+{
+	try
+	{
+		if(!Storages.isExistentStorage(System.exePath + "mhoracle_dump.txt"))
+			return;
+		var names = [];
+		names.load(System.exePath + "mhoracle_dump.txt");
+		for(var i = 0; i < names.count; i++)
+		{
+			if(names[i] == "")
+				continue;
+			var text = [];
+			text.load(names[i]);
+			text.save(System.exePath + "mhoracle_dump_" + names[i]);
+		}
+		mhOracleStatus("dumped " + names.count + " storages");
+	}
+	catch(e)
+	{
+		mhOracleStatus("dump error: " + e.message);
+	}
+}
+
 // Unattended run: poll until the engine and its plugins are up, then start the scenario.
 function mhOracleTick()
 {
@@ -323,7 +350,10 @@ function mhOracleTick()
 			return;
 		r.ticks = r.ticks + 1;
 		if(r.ticks == 1)
+		{
 			mhOracleStatus("engine up");
+			mhOracleDump();
+		}
 		if(typeof global.partbg_object == "undefined" || global.partbg_object === void)
 			return;
 		if(r.ticks < 10)

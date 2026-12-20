@@ -55,7 +55,9 @@ Règles vérifiées dans les sources locales du moteur (`data/override/tagex.tjs
     (22/108 sur 1-0, 36/204 sur 1-1, 2/136 sur 4-3).
 - **Trans implicite** (#409, `tagex.tjs` `dotrans`, `isDoTrans`/`doTrans` de `fgplugin.tjs` et
   `partbgplugin.tjs`) : sans `page=`, `@bg`, `@fg`, `@chgfg`, `@partbg` et `@chgpartbg` posent leur
-  image sur back puis appellent `tagHandlers.trans`. Règles du moteur, appliquées par le port :
+  image sur back puis appellent `tagHandlers.trans`. `@clfg` et `@clpartbg` font de même : ils
+  retirent le calque de back et font la transition (preback compris). Sans cette règle, un
+  `@clfg … time=500` laissait le calque à l'écran (constaté par l'oracle PC, #442). Règles du moteur, appliquées par le port :
   - **déclencheur** : `rule`, `time` **ou** `vague` présent. `time=0` déclenche donc une transition
     **instantanée** (38 occurrences : `wik_*`, `nz1`, `wik_robby`…) ; avant, le port laissait
     l'image sur back et l'écran restait sur le fond précédent. Sans `time`, durée par défaut du
@@ -143,8 +145,10 @@ Règles vérifiées dans les sources locales du moteur (`data/override/tagex.tjs
 
 ### Zoom et rotation de `@bg`, `@fg`, `@chgfg` (#164)
 
-Ces trois commandes portent aussi `zoom=` (en %, les deux axes), `zoomx=`/`zoomy=` (un axe, négatif
-= miroir) et `rotate=` (degrés, sens horaire). Elles sont partout dans le corpus japonais :
+Ces trois commandes portent aussi `zoom=` (en %, les deux axes, **signe compris** : `zoom=-100`
+retourne l'image horizontalement et verticalement, `AnimationLayer.zoom` + `flipLR`/`flipUD`,
+vérifié sur le moteur par l'oracle PC, #442), `zoomx=`/`zoomy=` (un axe, négatif = miroir) et
+`rotate=` (degrés, sens anti-horaire dans le moteur, stockés en degrés CSS horaires par le port). Elles sont partout dans le corpus japonais :
 2 389 `@bg` avec `zoom`, 1 095 avec `rotate`, 6 215 `@fg` avec `zoom`, 8 710 avec `rotate`, 546
 `@chgfg` avec `zoom` (comptes des valeurs différentes de 100 % et de 0°). Les ignorer affichait les
 sprites et les fonds à leur taille d'origine, à une position pensée pour l'image zoomée : fond noir,

@@ -49,6 +49,18 @@ titre, active l'avance rapide et passe chaque `[l]`/`[p]` sans clic. Les journau
 `mhoracle_status.txt` sont alors écrits à côté de l'exécutable. Penser à sauvegarder `savedata`
 avant et à retirer les deux fichiers après.
 
+### Quels scripts le jeu PC joue-t-il ?
+
+Le jeu installé peut charger des archives de patch (`savedata/patches/*.xp3`) qui **remplacent**
+les scripts d'origine. Sur le PC de référence, `patch1.xp3` est une traduction française : le PC
+joue donc ces scripts-là, pas ceux de `data.xp3`. Le port doit rejouer **les mêmes scripts**,
+sinon les arrêts `[l]` ne s'alignent pas.
+
+Pour les obtenir tels que le moteur les lit (archives, patchs et chiffrement compris), poser à
+côté de l'exécutable un fichier `mhoracle_dump.txt` (un nom de script par ligne) : au démarrage,
+le plugin écrit `mhoracle_dump_<script>` (UTF-16) à côté de l'exécutable. Ces copies du texte du
+jeu restent **locales** (scratchpad) : ne jamais les commiter ni les publier.
+
 ## Côté port : produire le journal et comparer
 
 ```bash
@@ -73,10 +85,11 @@ npm run oracle:compare -- --pc reports/oracle/pc
 
 - Le port rejoue chaque script depuis un état vide (sauf `--chain`) : les tout premiers arrêts
   d'un script peuvent différer du PC, qui arrive avec l'état du script précédent.
-- Les positions des calques sont lues **à l'instant de l'arrêt** côté PC. Un calque encore animé
-  (`@movefg`, `@fgact`, boucles comprises) est marqué `acting` : seule sa profondeur est comparée.
-  Sur 1-0, c'est le cas de 127 calques sur 140 : l'essentiel des positions et opacités n'y est
-  donc pas encore vérifié.
+- En lancement sans surveillance, le plugin termine les animations finies avant chaque
+  enregistrement (`actmgr.stopAll(false)`, ce que fait `[wact]` en avance rapide) : les valeurs
+  journalisées sont les valeurs finales, comme celles du port. Un calque encore animé au moment
+  de l'arrêt (cas d'une partie jouée à la main) est marqué `acting` : seule sa profondeur est
+  alors comparée.
 - Les calques logés dans un partbg (`partbgid=`) ne sont pas encore journalisés côté PC.
 - Les choix (`[link]`, sélections) ne sont pas journalisés ; seuls `[l]`, `[p]` et `[s]` le sont.
 - Le rendu pixel n'est pas comparé ici : étape suivante, captures d'écran du jeu PC aux mêmes
