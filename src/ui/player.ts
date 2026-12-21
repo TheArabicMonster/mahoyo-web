@@ -155,6 +155,8 @@ type HistoryEntry = {
   stage: StageSnapshot;
   audio: AudioSnapshot;
   text: string;
+  /** Numéro de la page de texte : les points d'une même page le partagent. */
+  textPage: number;
   /** Scripts d'interlude encore à jouer (voir `chainQueue`) : à restaurer avec le point. */
   chainQueue: string[];
   /** Chemin de choix de la partie à ce point (restauré avec lui). */
@@ -229,6 +231,14 @@ function previewOf(stage: StageSnapshot): string {
     .join("")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/** Texte d'une page pour l'historique : alinéas (U+3000) et retours à la ligne conservés. */
+function pageTextOf(stage: StageSnapshot): string {
+  return stage.text
+    .map((s) => ("text" in s ? s.text : ""))
+    .join("")
+    .replace(/^\n+|\n+$/g, "");
 }
 
 function snapshotToEvents(snapshot: AudioSnapshot): RenderEvent[] {
@@ -327,6 +337,7 @@ export class Player implements PlayerCommands {
   private scriptInflight = new Map<string, Promise<ParsedScript | null>>();
   private stageSnap: StageSnapshot = { scene: { bg: null, sprites: [], effect: null }, textbox: { visible: true, frame: true }, text: [], staffroll: null };
   private audioSnap: AudioSnapshot = { loops: [] };
+  private textPage = 0;
   private history: HistoryEntry[] = [];
 
   /** Le renderer est en train d'afficher du texte (un clic doit appeler hurry). */
@@ -946,6 +957,7 @@ export class Player implements PlayerCommands {
         stage: record.stage,
         audio: record.audio,
         text: record.previewText,
+        textPage: this.textPage,
         chainQueue: record.chainQueue ?? [],
         choices: record.choices ?? [],
       },
@@ -1148,6 +1160,7 @@ export class Player implements PlayerCommands {
       else if (event.kind === "cancelSkip") this.cancelSkip();
       else visual.push(event);
     }
+    if (step.events.some((event) => event.kind === "clearText")) this.textPage += 1;
     this.stageSnap = applyStageSnapshot(this.stageSnap, step.events);
     this.audioSnap = reduceAudio([...snapshotToEvents(this.audioSnap), ...step.events]);
     if (visual.length === 0) return;
@@ -1537,6 +1550,7 @@ export class Player implements PlayerCommands {
       stage: this.stageSnap,
       audio: this.audioSnap,
       text: previewOf(this.stageSnap),
+      textPage: this.textPage,
       chainQueue: [...this.chainQueue],
       choices: this.choicePath,
     };
@@ -1607,6 +1621,7 @@ export class Player implements PlayerCommands {
       this.autoPaused = data.state.autoModePaused ?? false;
       this.chainQueue = [...entry.chainQueue];
       this.stageSnap = entry.stage;
+      this.textPage = entry.textPage;
       this.audioSnap = entry.audio;
       this.audio.stopAll();
       this.audio.restore(entry.audio);
@@ -2352,6 +2367,11 @@ export class Player implements PlayerCommands {
   }
 
   private backlog(): BacklogEntry[] {
-    return this.history.filter((e) => e.text).map((e) => ({ text: e.text }));
+    // Comme la couche d'historique du moteur d'origine, chaque texte n'apparaît qu'une fois : on ne
+    // garde que le dernier point de chaque page.
+    return this.history
+      .filter((e, i) => e.textPage !== this.history[i + 1]?.textPage)
+      .map((e) => ({ text: pageTextOf(e.stage) }))
+      .filter((e) => e.text.trim() !== "");
   }
 }

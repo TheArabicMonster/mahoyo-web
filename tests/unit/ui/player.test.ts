@@ -535,6 +535,29 @@ describe("Player", () => {
       expect(ctx.player.currentState).toBe("waiting-click");
     });
 
+    it("une entrée par page, alinéas et retours à la ligne conservés", async () => {
+      const step = (events: Step["events"]): Step => ({
+        position: { scriptName: "t.ks", page: 0, instruction: 0 },
+        events,
+        stop: { kind: "click", style: "line" },
+      });
+      const text = (value: string): Step["events"][number] => ({ kind: "text", segments: [{ text: value }] });
+      const ctx = setup([
+        step([text("\u3000Un vent")]),
+        step([text(" tiède."), { kind: "lineBreak" }]),
+        step([{ kind: "clearText" }, text("\u3000La nuit.")]),
+      ]);
+      await start(ctx);
+      for (const expected of [2, 3]) {
+        ctx.player.advance();
+        await until(() => ctx.stage.applyCalls.length >= expected && ctx.player.currentState === "waiting-click");
+      }
+      ctx.player.openScreen("backlog");
+      await until(() => ctx.ui.views.at(-1)?.screen === "backlog", "vue historique");
+      const view = ctx.ui.views.at(-1) as unknown as { entries: { text: string }[] };
+      expect(view.entries).toEqual([{ text: "\u3000Un vent tiède." }, { text: "\u3000La nuit." }]);
+    });
+
     it("rouvrir l'historique déjà ouvert (raccourci) n'empile rien : une seule fermeture suffit", async () => {
       const ctx = setup();
       await start(ctx);
@@ -555,20 +578,22 @@ describe("Player", () => {
       expect(ctx.player.currentState).toBe("waiting-click");
     });
 
-    it("le retour arrière garde sa sémantique : un point en arrière, une page de moins dans l'historique", async () => {
+    it("le retour arrière garde sa sémantique : un point en arrière, le texte annulé quitte l'historique", async () => {
       const ctx = setup();
       await start(ctx);
       ctx.player.advance();
       await until(() => ctx.ui.statuses.at(-1)?.canRollback === true, "canRollback");
       ctx.player.openScreen("backlog");
       await until(() => ctx.ui.views.at(-1)?.screen === "backlog", "vue historique");
-      const before = (ctx.ui.views.at(-1) as unknown as { entries: unknown[] }).entries.length;
+      const read = () => (ctx.ui.views.at(-1) as unknown as { entries: { text: string }[] }).entries.map((e) => e.text).join("");
+      const before = read();
       ctx.player.closeScreen();
       await ctx.player.rollback();
       await until(() => ctx.player.currentState === "waiting-click");
       ctx.player.openScreen("backlog");
       await until(() => ctx.ui.views.at(-1)?.screen === "backlog", "vue historique");
-      expect((ctx.ui.views.at(-1) as unknown as { entries: unknown[] }).entries.length).toBe(before - 1);
+      expect(read().length).toBeLessThan(before.length);
+      expect(before.startsWith(read())).toBe(true);
     });
   });
 

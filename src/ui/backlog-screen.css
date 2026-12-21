@@ -76,12 +76,13 @@
   padding: 0;
   list-style: none;
 }
-/* Entrée : même corps et même interligne que le texte de jeu (DESIGN §3), retrait d'un em, une ligne vide entre pages. */
+/* Entrée : même corps et même interligne que le texte de jeu (DESIGN §3), alinéa porté par le texte, une ligne vide entre pages. */
 .mh-bl-entry {
   margin: 0 0 1.5em;
   font-size: var(--mh-text-size, 2.1rem);
   line-height: var(--mh-text-leading, 1.5);
   user-select: text;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
