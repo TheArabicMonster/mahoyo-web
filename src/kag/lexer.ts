@@ -34,26 +34,36 @@ function tokenizeInlineTag(tagContent: string): Token {
   return { type: "tag", name, args: parseArgs(rest) };
 }
 
+/**
+ * Retire les blancs de tête sauf l'espace idéographique U+3000 : une ligne qui
+ * commence par lui est du texte, même suivie de `*`, `;` ou `@`.
+ */
+function stripIndent(line: string): string {
+  return line.replace(/^[^\S\u3000]+/, "");
+}
+
 function tokenizeLine(line: string): Token[] {
   const trimmed = line.trimEnd();
+  // Sert à reconnaître `;`, `*` et `@` ; le texte, lui, perd aussi ses U+3000.
+  const head = stripIndent(trimmed);
   const stripped = trimmed.trimStart();
 
   if (stripped.length === 0) return [];
 
   // Comment line
-  if (stripped.startsWith(";")) {
-    return [{ type: "comment", content: stripped.slice(1).trim() }];
+  if (head.startsWith(";")) {
+    return [{ type: "comment", content: head.slice(1).trim() }];
   }
 
   // Label
-  const labelMatch = stripped.match(/^\*([^\s|]+)\|?/);
+  const labelMatch = head.match(/^\*([^\s|]+)\|?/);
   if (labelMatch) {
     return [{ type: "label", name: labelMatch[1] }];
   }
 
   // Command
-  if (stripped.startsWith("@")) {
-    const content = stripped.slice(1);
+  if (head.startsWith("@")) {
+    const content = head.slice(1);
     const spaceIndex = content.search(/\s/);
     let name: string;
     let rest = "";
@@ -94,7 +104,7 @@ export function lex(input: string): Token[] {
   const tokens: Token[] = [];
   let inScript = false;
   for (const line of lines) {
-    const stripped = line.trimStart();
+    const stripped = stripIndent(line);
     if (inScript) {
       if (stripped.startsWith("@endscript")) {
         inScript = false;

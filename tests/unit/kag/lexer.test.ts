@@ -64,4 +64,30 @@ console.log("hello");
     const commands = tokens.filter((t) => t.type === "command");
     expect(commands.map((c) => c.name)).toEqual(["iscript", "endscript", "bg"]);
   });
+
+  it.each(["*", ";", "@"])("garde en texte une ligne U+3000 puis %s", (char) => {
+    // Comme les autres lignes de texte, elle perd son indentation à l'affichage.
+    expect(lex(`\t \u3000${char}tintement[l]`)).toEqual([
+      { type: "text", content: `${char}tintement` },
+      { type: "tag", name: "l", args: {} },
+      { type: "linebreak" },
+    ]);
+  });
+
+  it("reconnaît label, commentaire et commande indentés par tabulations et espaces", () => {
+    const tokens = lex("\t *porte|\n \t; note\n\t @wait time=10").filter((t) => t.type !== "linebreak");
+    expect(tokens).toEqual([
+      { type: "label", name: "porte" },
+      { type: "comment", content: "note" },
+      { type: "command", name: "wait", args: { time: "10" } },
+    ]);
+  });
+
+  it("n'ouvre pas de bloc script sur une ligne U+3000 puis @iscript", () => {
+    const tokens = lex("\u3000@iscript\n@wait time=10").filter((t) => t.type !== "linebreak");
+    expect(tokens).toEqual([
+      { type: "text", content: "@iscript" },
+      { type: "command", name: "wait", args: { time: "10" } },
+    ]);
+  });
 });
