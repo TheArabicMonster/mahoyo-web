@@ -81,7 +81,6 @@
   margin: 0 0 1.5em;
   font-size: var(--mh-text-size, 2.1rem);
   line-height: var(--mh-text-leading, 1.5);
-  text-indent: 1em;
   user-select: text;
   overflow-wrap: anywhere;
 }

@@ -66,9 +66,8 @@ console.log("hello");
   });
 
   it.each(["*", ";", "@"])("garde en texte une ligne U+3000 puis %s", (char) => {
-    // Comme les autres lignes de texte, elle perd son indentation à l'affichage.
     expect(lex(`\t \u3000${char}tintement[l]`)).toEqual([
-      { type: "text", content: `${char}tintement` },
+      { type: "text", content: `\u3000${char}tintement` },
       { type: "tag", name: "l", args: {} },
       { type: "linebreak" },
     ]);
@@ -86,8 +85,13 @@ console.log("hello");
   it("n'ouvre pas de bloc script sur une ligne U+3000 puis @iscript", () => {
     const tokens = lex("\u3000@iscript\n@wait time=10").filter((t) => t.type !== "linebreak");
     expect(tokens).toEqual([
-      { type: "text", content: "@iscript" },
+      { type: "text", content: "\u3000@iscript" },
       { type: "command", name: "wait", args: { time: "10" } },
     ]);
+  });
+
+  it("conserve l'alinéa U+3000 d'une ligne de texte, pas les tabulations qui le précèdent", () => {
+    const [text] = lex("\t\u3000La cloche sonne.");
+    expect(text).toEqual({ type: "text", content: "\u3000La cloche sonne." });
   });
 });
