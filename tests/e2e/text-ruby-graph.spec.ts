@@ -36,10 +36,10 @@ async function boot(page: Page): Promise<void> {
  */
 async function advanceToRubyEmojiPage(page: Page): Promise<void> {
   for (let i = 0; i < 30; i++) {
+    // Attendre **avant** de vérifier : une page apparue pendant la pause serait sinon dépassée par l'Entrée.
+    await page.waitForTimeout(120);
     if ((await text(page).innerText()).includes(PLACEHOLDER_RUBY_EMOJI_MARKER)) return;
     if ((await page.locator(".mh-stage-text ruby").count()) > 0) return;
-    // Laisse la frappe/la transition démarrer avant de presser Entrée (hurry puis page suivante).
-    await page.waitForTimeout(120);
     await page.keyboard.press("Enter");
   }
   throw new Error("La page de test ruby + emoji n'a pas été atteinte (marqueur/ruby absents)");
