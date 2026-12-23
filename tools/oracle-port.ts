@@ -136,7 +136,9 @@ async function main(): Promise<void> {
     console.error("Usage : npm run oracle:port -- --scenario <dossier des .ks d'origine> [--out <dossier>] [--scripts a.ks,b.ks] [--chain]");
     process.exit(2);
   }
-  const dims = existsSync(dimsPath) ? (JSON.parse(readFileSync(dimsPath, "utf-8")) as ImageDims) : undefined;
+  // Le fichier du pipeline range les tailles sous « dimensions ».
+  const file = existsSync(dimsPath) ? (JSON.parse(readFileSync(dimsPath, "utf-8")) as { dimensions?: ImageDims }) : undefined;
+  const dims = file ? (file.dimensions ?? (file as ImageDims)) : undefined;
   if (scripts.length === 0) scripts = readdirSync(scenarioDir).filter((f) => f.toLowerCase().endsWith(".ks")).sort();
   const targets = chain ? scripts.slice(0, 1) : scripts;
   mkdirSync(out, { recursive: true });

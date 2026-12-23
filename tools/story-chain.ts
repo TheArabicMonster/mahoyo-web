@@ -24,6 +24,18 @@ function readThumbs(assetsDir: string): Map<string, string> {
     const image = firstImageOf(readFileSync(join(dir, file), "utf-8"));
     if (image !== undefined) thumbs.set(nodeId(file), image);
   }
+  // Scripts sans @bg (opening) : premier fond non uni de leur chronologie.
+  const timelines = join(assetsDir, "timelines.json");
+  if (existsSync(timelines)) {
+    const data = JSON.parse(readFileSync(timelines, "utf-8")) as {
+      scripts: Record<string, Record<string, { bg?: { storage: string }[] }>>;
+    };
+    for (const [file, scenes] of Object.entries(data.scripts)) {
+      if (thumbs.has(nodeId(file))) continue;
+      const bg = Object.values(scenes).flatMap((s) => s.bg ?? []).find((k) => !/^(black|white|@.*)$/.test(k.storage));
+      if (bg) thumbs.set(nodeId(file), bg.storage);
+    }
+  }
   return thumbs;
 }
 

@@ -26,6 +26,7 @@
     "audit:guard": "tsx tools/audit-guard.ts",
     "audit:doc": "tsx tools/audit-commands-doc.ts",
     "translation": "tsx tools/translation.ts",
+    "voices": "tsx tools/voices.ts",
     "progress": "tsx tools/progress.ts",
     "check:assets": "tsx tools/check-no-assets.ts",
     "check:conflict-markers": "tsx tools/check-conflict-markers.ts",

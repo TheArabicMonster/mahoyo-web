@@ -94,8 +94,7 @@ export const APPROXIMATIONS: readonly Approximation[] = [
   {
     id: "shake-fullscreen",
     ecart:
-      "@shake/@swing visent un calque dans le moteur ; le port applique l'oscillation à la scène entière et " +
-      "ignore storage/page/actmode/force. Une seule secousse active à la fois.",
+      "@shake/@swing visent le sprite désigné (à défaut la scène pour @shake) ; `actmode` et `force` restent ignorés, et les secousses ne sont pas restaurées après un chargement.",
     issue: APPROXIMATIONS_ISSUE,
     test: "tests/unit/kag/plugin-effects.test.ts",
     compteur: 1,
@@ -139,9 +138,7 @@ export const APPROXIMATIONS: readonly Approximation[] = [
   {
     id: "action-modules-subset",
     ecart:
-      "Seul le module d'action réellement utilisé (LayerNormalMoveModule) est complet : les autres modules " +
-      "sont approximés en translation linéaire et `accel` de `@action` n'est pas interpolé (les keyframes " +
-      "`@fgact`/`@bgact`/`@partbgact` l'appliquent par segment) ; `needlayer` (création du calque manquant) n'est pas reproduit.",
+      "Seul le module d'action réellement utilisé (LayerNormalMoveModule) est complet : les autres modules sont approximés en translation linéaire et l'`accel` de `@action` est rendu par des courbes CSS quadratiques ; `needlayer` (création du calque manquant) n'est pas reproduit.",
     issue: APPROXIMATIONS_ISSUE,
     test: "tests/unit/kag/actions-runtime.test.ts",
     compteur: 1,

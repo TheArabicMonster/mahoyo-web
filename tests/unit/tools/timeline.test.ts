@@ -253,15 +253,15 @@ describe("buildTimelineScenes", () => {
       expect(keys.every((k) => k.accel === undefined)).toBe(true);
       const moves = keys.filter((k) => k.time > 0);
       expect(moves.length).toBe(16); // 8 morceaux avant le fondu, 8 pendant (invisible ensuite)
-      // Les extrémités des morceaux suivent la courbe : x(t) = 400 * (t / 100)^k avec k = 1 + ln 4.
-      const k = 1 + Math.log(4);
+      // Les extrémités suivent la courbe n° 3 du moteur (Quad Out) : x(t) = 400 * (1 - (1 - t/100)^2).
+      const quadOut = (t: number) => 1 - (1 - t) ** 2;
       const at30 = moves[7]!;
       expect(at30.at + at30.time).toBe(1500);
-      expect(at30.x).toBeCloseTo(400 * Math.pow(0.3, k), 1);
+      expect(at30.x).toBeCloseTo(400 * quadOut(0.3), 1);
       expect(at30.opacity).toBe(1);
       const at70 = moves[15]!;
       expect(at70.at + at70.time).toBe(3500);
-      expect(at70.x).toBeCloseTo(400 * Math.pow(0.7, k), 1);
+      expect(at70.x).toBeCloseTo(400 * quadOut(0.7), 1);
       expect(at70.opacity).toBe(0);
     });
 
@@ -342,7 +342,8 @@ describe("buildTimelineScenes", () => {
     expect(scenes["4"]!.audio).toEqual([
       { at: 1000, channel: "bgm", storage: "m01", loop: false, volume: 1, action: "play" },
       { at: 187500, channel: "se", storage: "rain", loop: true, volume: 0, action: "play" },
-      { at: 190000, channel: "se", loop: false, volume: 0.5, action: "volume" },
+      // Rampe linéaire de la lecture (187,5 s, volume 0) à la clé suivante (190 s).
+      { at: 187500, channel: "se", loop: false, volume: 0.5, action: "volume", ramp: 2500 },
     ]);
   });
 

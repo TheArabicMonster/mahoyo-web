@@ -40,7 +40,8 @@
  * Logique pure ; l'I/O est dans `timelines.ts`.
  */
 import { parseTjs, type TjsValue } from "./story-chain-lib.js";
-import { easeProgress } from "../src/core/easing.js";
+import { tlaProgress } from "../src/core/easing.js";
+import { PAGE_STORAGE } from "../src/core/timeline.js";
 import type { TimelineAudio, TimelineBg, TimelineData, TimelineLayerKey, TimelineMove, TimelineScene } from "../src/core/timeline.js";
 
 /** Durée d'une unité de temps de la timeline, en ms. */
@@ -158,7 +159,7 @@ export function numericCurve(track: Track, prop: string): Curve {
 
 /** Position d'un instant dans le segment a -> b, avec l'accélération du segment. */
 function lerp(a: Curve[number], b: Curve[number], t: number): number {
-  return a.v + (b.v - a.v) * easeProgress(a.a ?? 0, (t - a.t) / (b.t - a.t));
+  return a.v + (b.v - a.v) * tlaProgress(a.a ?? 0, (t - a.t) / (b.t - a.t));
 }
 
 /** Valeur à l'instant t (après un éventuel saut à t) ; undefined avant le premier point. */
@@ -419,6 +420,59 @@ function buildBg(pageTrack: Track | null, pages: Map<number, Page>, end: number)
   return { bg, moves };
 }
 
+/**
+ * Composition page par page (#425) : chaque page porte son fond et ses calques à leur opacité propre,
+ * et la page 1, posée sur la page 0, suit la courbe `page`. Absente si un fond est zoomé ou tourné.
+ */
+function buildPages(pageTrack: Track | null, pages: Map<number, Page>, sources: LayerSource[], end: number): TimelineLayerKey[] | null {
+  if (!pageTrack || pages.size !== 2 || !pages.has(0) || !pages.has(1)) return null;
+  if ([...pages.values()].some((p) => p.transformed)) return null;
+  const ms = (u: number): number => round3(u * TIME_UNIT_MS);
+  const keys: TimelineLayerKey[] = [];
+
+  for (const [number, page] of pages) {
+    const push = (u: number, left: number, top: number, time: number, accel = 0): void => {
+      const storage = storageAt(page.storage, u);
+      if (!storage) return;
+      const key: TimelineLayerKey = { at: ms(u), id: `@bg${number}`, storage, x: round2(left), y: round2(top), opacity: 1, z: -100000, time: ms(time), page: number, corner: true };
+      if (accel !== 0) key.accel = round3(accel);
+      keys.push(key);
+    };
+    const left = valueAt(page.left, 0);
+    const top = valueAt(page.top, 0);
+    if (left !== undefined && top !== undefined) push(0, left, top, 0);
+    for (const s of page.segments) push(s.u, s.to.left, s.to.top, s.w - s.u, s.accel);
+    // Changement d'image : la nouvelle reprend le mouvement en cours, ou la position tenue.
+    for (const { t } of page.storage) {
+      // Un saut ou un panoramique qui commence ici porte déjà la nouvelle image : le reposer
+      // immobile annulerait le mouvement.
+      if (t <= 0 || page.segments.some((s) => s.u === t)) continue;
+      const moving = page.segments.find((s) => s.u < t && t < s.w);
+      const l = moving ? moving.to.left : valueAt(page.left, t);
+      const tp = moving ? moving.to.top : valueAt(page.top, t);
+      if (l !== undefined && tp !== undefined) push(t, l, tp, moving ? moving.w - t : 0);
+    }
+    const own = sources.filter((source) => source.page === number);
+    for (const key of buildLayers(own, null, number, end)) {
+      // Les identifiants restent uniques d'une page à l'autre.
+      keys.push({ ...key, id: `p${number}-${key.id}`, page: number });
+    }
+  }
+
+  const curve = numericCurve(pageTrack, "page");
+  const weight = (v: number): number => round3(Math.min(1, Math.max(0, v)));
+  const pageKey = (u: number, v: number, time: number): TimelineLayerKey => ({ at: ms(u), id: "@page1", storage: PAGE_STORAGE, x: 0, y: 0, opacity: weight(v), z: 1, time: ms(time), page: 1 });
+  keys.push(pageKey(0, valueAt(curve, 0) ?? curve[0]?.v ?? 0, 0));
+  for (let i = 1; i < curve.length; i++) {
+    const a = curve[i - 1]!;
+    const b = curve[i]!;
+    if (a.v !== b.v) keys.push(pageKey(a.t, b.v, b.t - a.t));
+  }
+  // Sans les deux fonds et un vrai changement de page, la composition ne remplacerait rien.
+  const complete = keys.some((k) => k.id === "@bg0") && keys.some((k) => k.id === "@bg1") && curve.some((p) => p.v !== curve[0]!.v);
+  return complete ? keys.sort((a, b) => a.at - b.at) : null;
+}
+
 // ── Calques ──
 
 /** Colonne de l'indicateur « calque masqué ». */
@@ -676,6 +730,7 @@ export function buildTimelineScenes(graph: TjsValue): Record<string, TimelineSce
           });
         }
       } else if (kind === "BGMObject" || kind === "SEObject") {
+        let previousKeyMs: number | null = null;
         for (const row of tl.rows) {
           const ms = (row[0] as number) * TIME_UNIT_MS;
           const state = cell(row, tl.props, "state");
@@ -685,8 +740,12 @@ export function buildTimelineScenes(graph: TjsValue): Record<string, TimelineSce
           const channel = kind === "BGMObject" ? "bgm" : "se";
           if (state === "play" && storage) {
             audio.push({ at: ms, channel, storage, loop, volume: (volume ?? 100) / 100, action: "play" });
+            previousKeyMs = ms;
           } else if (state === "continuous" && volume !== undefined) {
-            audio.push({ at: ms, channel, loop, volume: volume / 100, action: "volume" });
+            // La piste glisse linéairement de la clé précédente à celle-ci.
+            const at = previousKeyMs ?? ms;
+            audio.push({ at, channel, loop, volume: volume / 100, action: "volume", ...(ms > at ? { ramp: ms - at } : {}) });
+            previousKeyMs = ms;
           }
         }
       }
@@ -698,6 +757,8 @@ export function buildTimelineScenes(graph: TjsValue): Record<string, TimelineSce
     audio.sort((a, b) => a.at - b.at);
     const built: TimelineScene = { name, duration: end * TIME_UNIT_MS, bg, moves, audio };
     if (layers.length > 0) built.layers = layers;
+    const composed = buildPages(pageTrack, pages, layerSources, end);
+    if (composed) built.pages = composed;
     out[String(id)] = built;
   }
   return out;
