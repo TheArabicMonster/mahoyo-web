@@ -248,7 +248,7 @@ function decodeTlg6Residuals(data: Uint8Array, out: Uint8Array, component: numbe
     let zeros = 0;
     while (((data[bit >>> 3]! >>> (bit & 7)) & 1) === 0) {
       zeros++;
-      if (++bit >= limit) throw new TlgFormatError("TLG6 : flux de résidus tronqué");
+      if (!(++bit < limit)) throw new TlgFormatError("TLG6 : flux de résidus tronqué");
     }
     bit++;
     return zeros;
@@ -261,6 +261,8 @@ function decodeTlg6Residuals(data: Uint8Array, out: Uint8Array, component: numbe
   let at = 0;
   while (at < count) {
     const bits = unary();
+    // Au-delà, `1 << bits` déborde et la plage deviendrait nulle ou négative.
+    if (bits > 30 || bit + bits > limit) throw new TlgFormatError("TLG6 : longueur de plage invalide");
     let run = 1 << bits;
     for (let i = 0; i < bits; i++, bit++) run += ((data[bit >>> 3]! >>> (bit & 7)) & 1) << i;
     if (at + run > count) throw new TlgFormatError("TLG6 : dépassement de la bande");
@@ -268,6 +270,8 @@ function decodeTlg6Residuals(data: Uint8Array, out: Uint8Array, component: numbe
       at += run;
     } else {
       for (const end = at + run; at < end; at++) {
+        // Hors table, `k` serait indéfini et la position deviendrait NaN (boucle sans fin).
+        if (!(a >= 0 && a < 1024)) throw new TlgFormatError("TLG6 : contexte de Golomb invalide");
         const k = TLG6_GOLOMB_K[n * 1024 + a]!;
         let high: number;
         if (peek() !== 0) {
@@ -280,6 +284,7 @@ function decodeTlg6Residuals(data: Uint8Array, out: Uint8Array, component: numbe
         }
         let v = (high << k) + (peek() & ((1 << k) - 1));
         bit += k;
+        if (!(bit <= limit)) throw new TlgFormatError("TLG6 : flux de résidus tronqué");
         const sign = (v & 1) - 1;
         v >>= 1;
         a += v;
