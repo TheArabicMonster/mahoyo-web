@@ -1,379 +1,260 @@
-/* ── Écran de sauvegarde et de chargement (HUD-10, #196) ─────────────────────────────────────────────
-   Grille de 2 colonnes × 4 lignes, 15 pages, sur le fond « nuit bleue » (`mh-ui-night`, night.css), en
-   CSS pur (aucun asset, docs/DESIGN.md §9).
-
-   Mesures de l'original (docs/ANALYSE_HUD_ORIGINAL.md §2.3), repère 1920×1080 puis ramenées à ×2/3 dans le repère
-   logique 1280×720 du #viewport (le HUD n'est PAS dans le repère 1024×576 de la scène) :
-     grille   x 22–1537 × y 118–977         -> x 15–1025 × y 79–651   (1,2 % ; 11 % ; 78,9 % ; 79,6 %)
-     colonnes 746 px, gouttière 22 px       -> 497 px, gouttière 15 px
-     fiche    746 × 202 px, pas 219 px       -> 497 × 135 px, pas 146 px
-     vignette 244 × 136 px, décalage 15/13   -> 163 × 91 px, décalage 10/9
-     boutons  112 × 36 px                    -> 75 × 24 px (ici 24 px de haut, largeur selon le libellé)
-     pages    chiffres x 172–1362, y 1012–1041 -> x 115–908, y 675–694 (9 % ; 93,8 % ; 62 %)
-     « Back » x 1640–1745, y 1000–1035       -> x 1093–1163, y 667–690
-   Les positions sont en pourcentages du conteneur, les dimensions de la fiche en rem (1 rem = 16 px). */
+/* ── Écran de sauvegarde et de chargement (HUD-10, #196) : « Liste et aperçu » ────────────────────────
+   Repère logique 1280×720 (1 rem = 16 px) : liste à x 41, large de 500 px, 8 lignes de 66 px dès y 98 ;
+   aperçu de x 580 à 1232. Couleurs et rayons du socle (theme.css), feuille au survol, aucun cadre.
+   Chaque `article` porte sa ligne et son détail : seul le détail de l'emplacement choisi est affiché,
+   placé par rapport à l'écran (`.mh-sl`) — la liste et les articles restent donc non positionnés. */
 
 .mh-sl {
   position: absolute;
   inset: 0;
   box-sizing: border-box;
-  color: var(--mh-text-ui, #eef4f5);
+  color: var(--mh-theme-ink, #eef4f5);
   font-family: var(--mh-font-ui, system-ui, sans-serif);
   user-select: none;
 }
+.mh-sl *, .mh-sl *::before, .mh-sl *::after { box-sizing: border-box; }
 
 /* ── En-tête ── */
 .mh-sl-header {
   position: absolute;
-  left: 1.95%;
-  top: 3.5%;
+  left: 3rem;
+  top: 1.875rem;
+  height: 3rem;
   display: flex;
-  align-items: baseline;
-  gap: 1rem;
+  align-items: center;
 }
 .mh-sl-title {
   margin: 0;
   font-family: var(--mh-font-title, Georgia, serif);
   font-weight: 400;
-  font-size: var(--mh-screen-title-size, 2.4rem);
+  font-size: 2.25rem;
   line-height: 1.1;
-  color: var(--mh-text-title, #f2fbff);
-  text-shadow: 0 0 12px rgba(0, 192, 192, 0.45);
 }
-.mh-sl-subtitle {
-  font-family: var(--mh-font-ja, sans-serif);
-  font-size: var(--mh-screen-subtitle-size, 0.8rem);
-  color: var(--mh-text-menu, #a9c8cc);
-}
-
-/* Export / import JSON : en haut à droite de la grille. */
 .mh-sl-transfer {
   position: absolute;
-  right: 19.9%;
-  top: 4.4%;
+  right: 3rem;
+  top: 1.875rem;
+  height: 3rem;
   display: flex;
-  gap: 0.5rem;
+  align-items: center;
+  gap: 1.5rem;
 }
 
-/* ── Grille 2 × 4 ── */
+/* ── Liste ── */
 .mh-sl-grid {
-  position: absolute;
-  left: 1.2%;
-  top: 11%;
-  width: 78.9%;
-  height: 79.6%;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: repeat(4, minmax(0, 1fr));
-  column-gap: 0.9375rem; /* 15 px */
-  row-gap: 0.6875rem; /* 11 px */
-}
-
-.mh-sl-card {
-  position: relative;
-  box-sizing: border-box;
-  min-width: 0;
-  min-height: 0;
-  padding: 0.5625rem 0.625rem 0.375rem; /* 9 / 10 / 6 px */
-  display: grid;
-  grid-template-columns: 10.1875rem minmax(0, 1fr); /* vignette de 163 px */
-  grid-template-rows: 5.6875rem minmax(0, 1fr); /* 91 px */
-  column-gap: 0.625rem;
-  row-gap: 0.1875rem;
-  overflow: hidden;
-  background: var(--mh-panel-fill, #151f2b);
-  border: 2px solid;
-  /* Filet clair en haut à gauche, plus sombre en bas à droite (DESIGN §2.2). */
-  border-color: var(--mh-panel-border-light, #59616b) var(--mh-panel-border-dark, #333b45) var(--mh-panel-border-dark, #333b45)
-    var(--mh-panel-border-light, #59616b);
-}
-.mh-sl-card:focus-visible,
-.mh-sl-card:focus {
-  outline: var(--mh-focus-width, 2px) solid var(--mh-focus, #5fcfc5);
-  outline-offset: var(--mh-focus-offset, 2px);
-}
-.mh-sl-card:focus:not(:focus-visible):not([data-focus-ring="true"]) {
-  outline: none;
-}
-
-/* Emplacement vide : cadre sombre, volute décorative en bas à gauche, aucun contenu. */
-.mh-sl-card--empty {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: space-between;
-  background: #18222d;
-}
-.mh-sl-card--empty::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  width: 3.5rem;
-  height: 3.5rem;
-  pointer-events: none;
-  background:
-    radial-gradient(circle at 0 100%, transparent 1.45rem, var(--mh-dialog-ornament, #376b74) 1.5rem 1.6rem, transparent 1.65rem),
-    radial-gradient(circle at 0 100%, transparent 0.75rem, var(--mh-dialog-ornament, #376b74) 0.8rem 0.9rem, transparent 0.95rem);
-  opacity: 0.55;
-}
-.mh-sl-card--empty .mh-sl-actions {
-  align-self: flex-end;
-}
-
-/* Emplacements spéciaux (auto, rapide) : marque distincte, liseré cyan à gauche. */
-.mh-sl-card--special {
-  box-shadow: inset 0.1875rem 0 0 var(--mh-cyan-rail, #3f889c);
-}
-.mh-sl-badge {
-  padding: 0 0.5rem;
-  border-radius: 0.6rem;
-  background: linear-gradient(180deg, var(--mh-teal-on-top, #3d746f), var(--mh-teal-on-bottom, #133c39));
-  border: 1px solid var(--mh-teal-on-border, #447671);
-  color: var(--mh-text-ui, #eef4f5);
-  letter-spacing: 0.04em;
-  white-space: nowrap;
-}
-
-/* ── Contenu d'une fiche pleine ── */
-.mh-sl-thumb {
-  grid-column: 1;
-  grid-row: 1;
-  position: relative;
-  width: 10.1875rem;
-  height: 5.6875rem;
-  background: var(--mh-field-fill, #04080e);
-  border: 1px solid var(--mh-panel-border, #444c56);
-  box-sizing: border-box;
-  overflow: hidden;
-}
-.mh-sl-thumb img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.mh-sl-info {
-  grid-column: 2;
-  grid-row: 1;
-  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+  width: 31.25rem;
+  height: 34.75rem;
+  margin: 6.125rem 0 0 2.5625rem;
 }
-.mh-sl-head {
-  display: flex;
-  align-items: baseline;
-  gap: 0.5rem;
-  min-width: 0;
+.mh-sl-card { flex: none; cursor: pointer; }
+.mh-sl-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr) 1.75rem;
+  column-gap: 1rem;
+  align-items: center;
+  height: 4.125rem;
+  padding: 0.375rem;
 }
-.mh-sl-name {
-  flex: none;
-  font-size: 0.8125rem;
-  line-height: 1.3;
-  color: var(--mh-text-menu, #a9c8cc);
+.mh-sl-thumb,
+.mh-sl-preview {
+  position: relative;
+  overflow: hidden;
+  background: var(--mh-theme-panel, rgb(21 31 43 / 0.8));
 }
+.mh-sl-thumb { height: 3.375rem; border-radius: var(--mh-radius-control, 6px); }
+.mh-sl-preview { flex: 1 1 0; min-height: 0; border-radius: var(--mh-radius, 10px); }
+.mh-sl-card--empty .mh-sl-thumb,
+.mh-sl-card--empty .mh-sl-preview {
+  background: var(--mh-theme-panel-2, rgb(86 208 223 / 0.1));
+  border: 1px dashed var(--mh-theme-line, rgb(89 143 149 / 0.24));
+}
+.mh-sl-thumb img,
+.mh-sl-preview img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.mh-sl-thumb-text {
+  position: absolute;
+  inset: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+  margin: 0;
+  padding: 0.25rem 0.4rem;
+  font-size: 0.5rem;
+  line-height: 1.35;
+  color: #f2f6f6;
+}
+.mh-sl-preview .mh-sl-thumb-text { padding: 1.5rem 2rem; font-size: 1.25rem; line-height: 1.6; -webkit-line-clamp: 8; }
+.mh-sl-thumb-text[data-bg="white"] { color: #101418; }
+
+.mh-sl-info { min-width: 0; }
 .mh-sl-scene {
   margin: 0;
-  min-width: 0;
-  flex: 1 1 auto;
-  font-size: 1.0625rem;
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--mh-text-ui, #eef4f5);
-  white-space: nowrap;
   overflow: hidden;
+  white-space: nowrap;
   text-overflow: ellipsis;
+  font-family: var(--mh-font-title, Georgia, serif);
+  font-weight: 400;
+  font-size: 1.25rem;
+  line-height: 1.3;
 }
 .mh-sl-date {
+  display: flex;
+  gap: 0.75rem;
   margin: 0;
   font-size: 0.9375rem;
-  line-height: 1.2;
   font-variant-numeric: tabular-nums;
-  color: var(--mh-text-menu, #a9c8cc);
+  color: var(--mh-theme-ink-soft, #a9c8cc);
 }
+.mh-sl-name { font-size: 0.9375rem; color: var(--mh-theme-ink-soft, #a9c8cc); white-space: nowrap; }
+.mh-sl-badge { color: var(--mh-theme-accent, #5fcfc5); }
+.mh-sl-lockmark { visibility: hidden; display: flex; color: var(--mh-theme-ink-soft, #a9c8cc); }
+.mh-sl-card--locked .mh-sl-lockmark { visibility: visible; }
 
+/* ── Aperçu de l'emplacement choisi ── */
+.mh-sl-detail { display: none; cursor: default; }
+.mh-sl-card--selected .mh-sl-detail {
+  position: absolute;
+  left: 36.25rem;
+  right: 3rem;
+  top: 6.125rem;
+  bottom: 4.875rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+.mh-sl-detail--empty .mh-sl-preview { flex: 0 0 23rem; }
+.mh-sl-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin-top: 0.375rem; }
+.mh-sl-detail-title {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--mh-font-title, Georgia, serif);
+  font-size: 1.75rem;
+  line-height: 1.2;
+}
+.mh-sl-detail-date { flex: none; font-variant-numeric: tabular-nums; color: var(--mh-theme-ink-soft, #a9c8cc); }
+.mh-sl-excerpt {
+  flex: none;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  height: 2.8em;
+  margin: 0;
+  font-size: 1.0625rem;
+  line-height: 1.4;
+  color: var(--mh-theme-ink-soft, #a9c8cc);
+}
 .mh-sl-comment {
-  box-sizing: border-box;
+  flex: none;
   width: 100%;
-  height: 1.75rem;
-  padding: 0 0.5rem;
+  height: 2.25rem;
+  padding: 0;
   font: inherit;
-  font-size: 0.9375rem;
-  color: var(--mh-text-ui, #eef4f5);
-  background: var(--mh-field-fill, #04080e);
-  border: 1px solid var(--mh-panel-border, #444c56);
+  font-size: 1rem;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--mh-theme-line, rgb(89 143 149 / 0.24));
   border-radius: 0;
   user-select: text;
 }
-.mh-sl-comment:focus-visible {
-  outline: var(--mh-focus-width, 2px) solid var(--mh-focus, #5fcfc5);
-  outline-offset: var(--mh-focus-offset, 2px);
-}
+.mh-sl-comment::placeholder { color: var(--mh-theme-ink-soft, #a9c8cc); opacity: 0.7; }
 
-/* Case « Verr. » */
+/* ── Actions : une seule principale ── */
+.mh-sl-actions { display: flex; flex: none; gap: 0.75rem; margin-top: 0.5rem; }
+.mh-sl-btn,
 .mh-sl-lock {
-  grid-column: 1;
-  grid-row: 2;
+  position: relative;
   display: inline-flex;
   align-items: center;
-  align-self: center;
-  gap: 0.4rem;
-  font-size: 0.9375rem;
-  color: var(--mh-text-menu, #a9c8cc);
+  justify-content: center;
+  gap: 0.625rem;
+  min-height: 2.625rem;
+  padding: 0 1.5rem;
+  font: inherit;
+  font-size: 1.0625rem;
+  color: var(--mh-theme-ink, #eef4f5);
+  background: var(--mh-theme-panel-2, rgb(86 208 223 / 0.1));
+  border: 0;
+  border-radius: var(--mh-radius-control, 6px);
   white-space: nowrap;
   cursor: pointer;
 }
-.mh-sl-lock input {
-  appearance: none;
-  position: relative;
+.mh-sl-primary {
+  min-width: 11.25rem;
+  color: var(--mh-theme-accent-ink, #04080e);
+  background: var(--mh-theme-accent-fill, #33a9a9);
+}
+.mh-sl-delete { color: var(--mh-theme-danger, #ff9f9c); }
+.mh-sl-transfer .mh-sl-btn { background: none; padding: 0 0.5rem 0 1.25rem; }
+.mh-sl-btn:disabled,
+.mh-sl-btn[aria-disabled="true"] { opacity: 0.45; cursor: default; }
+/* La case reste une vraie case à cocher, étendue et invisible sur le bouton. */
+.mh-sl-lock input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.mh-sl-icon {
   flex: none;
-  width: 1rem;
-  height: 1rem;
-  margin: 0;
-  background: var(--mh-field-fill, #04080e);
-  border: 1px solid var(--mh-text-menu, #a9c8cc);
-  cursor: pointer;
-}
-.mh-sl-lock input:checked {
-  background: var(--mh-teal-on-bottom, #133c39);
-  border-color: var(--mh-cyan-glint, #5fcfc5);
-}
-/* Cochée = coche visible (jamais la couleur seule, DESIGN §10). */
-.mh-sl-lock input:checked::after {
-  content: "";
-  position: absolute;
-  left: 0.3125rem;
-  top: 0.0625rem;
-  width: 0.25rem;
-  height: 0.5625rem;
-  border: solid var(--mh-cyan-glint, #5fcfc5);
-  border-width: 0 2px 2px 0;
-  transform: rotate(40deg);
-}
-.mh-sl-lock input:focus-visible {
-  outline: var(--mh-focus-width, 2px) solid var(--mh-focus, #5fcfc5);
-  outline-offset: var(--mh-focus-offset, 2px);
+  width: 1.375rem;
+  height: 1.375rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-/* ── Boutons Supprimer / Charger (ou Sauvegarder) ── */
-.mh-sl-actions {
-  grid-column: 2;
-  grid-row: 2;
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 0.5rem;
-}
-.mh-sl-btn {
-  box-sizing: border-box;
-  height: 1.5rem; /* 24 px */
-  min-width: 4.6875rem; /* 75 px */
-  padding: 0 0.75rem;
+/* ── Pagination et « Retour » ── */
+.mh-sl-pager { position: absolute; left: 2.5625rem; bottom: 1.375rem; width: 31.25rem; }
+.mh-sl-pages { display: flex; justify-content: space-between; margin: 0; padding: 0; list-style: none; }
+.mh-sl-page {
+  min-width: 1.875rem;
+  min-height: 2.125rem;
+  padding: 0;
   font: inherit;
   font-size: 1rem;
-  line-height: 1;
-  color: var(--mh-text-ui, #eef4f5);
-  background: linear-gradient(180deg, var(--mh-slot-button-top, #586888), var(--mh-slot-button-bottom, #283858));
-  border: 1px solid var(--mh-slot-button-top, #586888);
+  font-variant-numeric: tabular-nums;
+  color: var(--mh-theme-ink-soft, #a9c8cc);
+  background: none;
+  border: 0;
+  border-radius: var(--mh-radius-control, 6px);
   cursor: pointer;
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.5);
-  white-space: nowrap;
 }
-/* Survol : le dégradé s'éclaircit et le bord vire au bleu (valeur d'origine non mesurée, DESIGN §2.4). */
-.mh-sl-btn:hover:not(:disabled):not([aria-disabled="true"]) {
-  background: linear-gradient(180deg, #7a90bf, #3a5190);
-  border-color: var(--mh-cyan-glint, #5fcfc5);
-}
-.mh-sl-btn:focus-visible {
-  outline: var(--mh-focus-width, 2px) solid var(--mh-focus, #5fcfc5);
-  outline-offset: var(--mh-focus-offset, 2px);
-}
-.mh-sl-btn:disabled,
-.mh-sl-btn[aria-disabled="true"] {
-  background: linear-gradient(180deg, var(--mh-grey-off-top, #404342), var(--mh-grey-off-bottom, #171717));
-  border-color: var(--mh-grey-off-top, #404342);
-  color: var(--mh-text-menu, #a9c8cc);
-  opacity: 0.6;
-  cursor: default;
-}
-
-/* ── Pagination : 15 chiffres cursifs, l'actif en cyan ── */
-.mh-sl-pager {
+.mh-sl-foot {
   position: absolute;
-  left: 9%;
-  top: 93%;
-  width: 62%;
-}
-.mh-sl-pages {
+  right: 3rem;
+  bottom: 1.375rem;
+  height: 2.75rem;
   display: flex;
-  justify-content: space-between;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border-bottom: 1px solid var(--mh-panel-border, #444c56);
+  align-items: center;
+  gap: 1rem;
 }
-.mh-sl-page {
-  min-width: 2rem;
-  min-height: 1.75rem;
-  padding: 0 0.25rem;
-  font-family: var(--mh-font-title, Georgia, serif);
-  font-style: italic;
-  font-size: 1.25rem;
-  line-height: 1.2;
-  color: var(--mh-text-menu, #a9c8cc);
-  background: none;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  cursor: pointer;
-}
-.mh-sl-page:hover {
-  color: var(--mh-text-menu-hover, #b1d6da);
-  text-shadow: 0 0 10px rgba(0, 192, 192, 0.45);
-}
-.mh-sl-page[aria-current="page"] {
-  color: var(--mh-cyan-glint, #5fcfc5);
-  border-bottom-color: var(--mh-cyan-glint, #5fcfc5);
-  text-shadow: 0 0 10px rgba(0, 192, 192, 0.45);
-}
-.mh-sl-page:focus-visible {
-  outline: var(--mh-focus-width, 2px) solid var(--mh-focus, #5fcfc5);
-  outline-offset: var(--mh-focus-offset, 2px);
-}
-
-/* ── Pied d'écran « Retour » ── */
 .mh-sl-back {
-  position: absolute;
-  right: 6.5%;
-  bottom: 3.5%;
-  padding: 0.125rem 0.25rem;
-  font: inherit;
-  font-size: var(--mh-back-size, 1.8rem);
-  line-height: 1.1;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.25rem 0.375rem;
+  font-family: var(--mh-font-title, Georgia, serif);
+  font-size: 1.5rem;
   white-space: nowrap;
-  color: #c7dfe1;
+  color: inherit;
   background: none;
   border: 0;
-  text-shadow: 0 1px 2px #000;
   cursor: pointer;
 }
-.mh-sl-back::before {
-  content: "‹‹";
-  margin-right: 0.45rem;
-  color: var(--mh-cyan-glint, #5fcfc5);
-  letter-spacing: -0.12em;
+.mh-sl-esc {
+  padding: 0.25rem 0.45rem;
+  font: 0.875rem/1 var(--mh-font-ui, system-ui, sans-serif);
+  color: var(--mh-theme-ink-soft, #a9c8cc);
+  border: 1px solid var(--mh-theme-line, rgb(89 143 149 / 0.24));
+  border-radius: 5px;
 }
-.mh-sl-back:hover {
-  color: #fff;
-  text-shadow: 0 0 14px rgba(95, 207, 197, 0.55);
-}
-.mh-sl-back:focus-visible {
-  outline: var(--mh-focus-width, 2px) solid var(--mh-focus, #5fcfc5);
-  outline-offset: var(--mh-focus-offset, 2px);
-}
-
-/* Texte pour lecteurs d'écran seulement. */
 .mh-sl-sr {
   position: absolute;
   width: 1px;
@@ -386,7 +267,55 @@
   border: 0;
 }
 
-/* ── Portrait (#210, WEB-02) : 1 colonne × 4 lignes par page (30 pages), cibles ≥ 44 px ── */
+/* ── Sélection et survol : la surbrillance, jamais de cadre ──
+   Les classes répétées passent devant les lueurs communes de menu-light.css. */
+.mh-sl.mh-sl.mh-sl.mh-sl.mh-sl.mh-sl :is(.mh-sl-card, .mh-sl-btn, .mh-sl-page, .mh-sl-back, input):is(:hover, :focus, :focus-visible, [data-focus-ring="true"]) {
+  box-shadow: none;
+  filter: none;
+  scale: none; /* `1` ferait de l'article le repère du détail */
+}
+.mh-sl-card--selected .mh-sl-row .mh-sl-scene { color: var(--mh-theme-accent, #5fcfc5); text-shadow: var(--mh-glow); }
+:root:not([data-mh-keyboard]) .mh-sl .mh-sl-row:hover .mh-sl-scene,
+.mh-sl .mh-sl-btn:is(:hover, :focus):not(.mh-sl-primary),
+.mh-sl .mh-sl-lock:is(:hover, :focus),
+.mh-sl .mh-sl-back:is(:hover, :focus) { text-shadow: var(--mh-glow); }
+
+/* Survol (souris) et focus (clavier). */
+:root:not([data-mh-keyboard]) .mh-sl.mh-sl.mh-sl.mh-sl.mh-sl.mh-sl :is(.mh-sl-btn:enabled, .mh-sl-lock, .mh-sl-back):hover::before,
+.mh-sl.mh-sl.mh-sl.mh-sl.mh-sl.mh-sl :is(.mh-sl-btn, .mh-sl-back):focus::before,
+.mh-sl.mh-sl.mh-sl.mh-sl.mh-sl.mh-sl .mh-sl-lock:focus-within::before { opacity: 1; }
+.mh-sl.mh-sl.mh-sl.mh-sl.mh-sl.mh-sl :is(.mh-sl-card, .mh-sl-btn:not(.mh-sl-primary), .mh-sl-lock input):focus {
+  text-shadow: 0 0 0.6em rgb(95 207 197 / 0.55);
+}
+.mh-sl.mh-sl.mh-sl.mh-sl.mh-sl.mh-sl .mh-sl-primary:focus { text-shadow: 0 0 0.6em rgb(255 255 255 / 0.9); }
+:root:not([data-mh-keyboard]) .mh-sl.mh-sl.mh-sl.mh-sl.mh-sl.mh-sl .mh-sl-primary:hover:not([aria-disabled="true"]),
+.mh-sl.mh-sl.mh-sl.mh-sl.mh-sl.mh-sl .mh-sl-primary:focus {
+  background: color-mix(in srgb, var(--mh-theme-accent-fill, #33a9a9) 80%, #fff);
+}
+.mh-sl.mh-sl.mh-sl.mh-sl.mh-sl.mh-sl .mh-sl-lock:focus-within .mh-sl-lock-text { text-shadow: 0 0 0.6em rgb(95 207 197 / 0.55); }
+.mh-sl.mh-sl.mh-sl.mh-sl.mh-sl.mh-sl .mh-sl-comment:focus { border-bottom-color: var(--mh-theme-accent, #5fcfc5); text-shadow: 0 0 0.6em rgb(95 207 197 / 0.35); }
+.mh-sl.mh-sl.mh-sl.mh-sl.mh-sl.mh-sl .mh-sl-back:is(:hover, :focus) { background: none; color: var(--mh-theme-accent, #5fcfc5); text-shadow: 0 0 0.6em rgb(95 207 197 / 0.4); }
+.mh-sl.mh-sl.mh-sl.mh-sl.mh-sl.mh-sl .mh-sl-page { scale: none; text-shadow: none; }
+:root:not([data-mh-keyboard]) .mh-sl.mh-sl.mh-sl.mh-sl.mh-sl.mh-sl .mh-sl-page:hover,
+.mh-sl.mh-sl.mh-sl.mh-sl.mh-sl.mh-sl .mh-sl-page:focus { color: var(--mh-theme-accent, #5fcfc5); text-shadow: 0 0 0.6em rgb(95 207 197 / 0.55); }
+.mh-sl.mh-sl.mh-sl.mh-sl.mh-sl.mh-sl .mh-sl-page[aria-current="page"] {
+  color: var(--mh-theme-accent-ink, #04080e);
+  background: var(--mh-theme-accent-fill, #33a9a9);
+}
+.mh-sl.mh-sl.mh-sl.mh-sl.mh-sl.mh-sl .mh-sl-page[aria-current="page"]:focus { text-shadow: 0 0 0.6em #fff; }
+
+/* Contraste élevé du système : les lueurs disparaissent, le contour redevient le repère. */
+@media (forced-colors: active) {
+  .mh-sl :focus-visible {
+    outline: var(--mh-focus-width, 2px) solid var(--mh-focus, #5fcfc5);
+    outline-offset: var(--mh-focus-offset, 2px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mh-sl *::before { transition: none; }
+}
+
+/* ── Portrait (#210, WEB-02) : 4 fiches par page, détail sous la ligne choisie, cibles ≥ 44 px ── */
 @media (orientation: portrait) {
   .mh-sl {
     display: flex;
@@ -395,58 +324,36 @@
     padding: calc(0.5rem + env(safe-area-inset-top, 0px)) 4% calc(0.5rem + env(safe-area-inset-bottom, 0px));
     overflow: hidden;
   }
-  .mh-sl-header {
-    position: static;
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 0.5rem;
-    flex: none;
-  }
+  .mh-sl-header,
+  .mh-sl-transfer { position: static; height: auto; flex: none; }
   .mh-sl-title { font-size: 1.6rem; }
-  .mh-sl-transfer {
-    position: static;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    flex: none;
-  }
-  .mh-sl-transfer .mh-ui-button { min-height: 44px; }
   .mh-sl-grid {
-    position: static;
     flex: 1;
     min-height: 0;
     width: auto;
     height: auto;
-    display: grid;
-    grid-template-columns: 1fr;
-    grid-template-rows: none;
-    grid-auto-rows: minmax(64px, 1fr);
-    row-gap: 0.5rem;
+    margin: 0;
+    padding-left: 1.5rem;
     overflow-y: auto;
     overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
-    padding-right: 0.25rem;
   }
-  .mh-sl-card {
-    grid-template-columns: 6.5rem minmax(0, 1fr);
-    grid-template-rows: auto;
-    row-gap: 0.4rem;
-    min-height: 64px;
-  }
-  .mh-sl-card .mh-sl-thumb { height: 100%; min-height: 44px; }
-  .mh-sl-actions .mh-ui-button,
-  .mh-sl-actions button { min-height: 44px; }
-  .mh-sl-pager {
-    position: static;
-    flex: none;
-    max-width: none;
-    margin: 0;
-    overflow-x: auto;
-    overflow-y: hidden;
-    white-space: nowrap;
-    -webkit-overflow-scrolling: touch;
-  }
+  .mh-sl-row { min-height: 64px; height: auto; }
+  .mh-sl-date { flex-wrap: wrap; column-gap: 0.75rem; }
+  .mh-sl-card--selected .mh-sl-detail { position: static; padding: 0.25rem 0 0.75rem; }
+  .mh-sl-card--selected .mh-sl-preview { flex: none; width: 100%; aspect-ratio: 16 / 9; }
+  .mh-sl-card--selected.mh-sl-card--empty .mh-sl-preview { display: none; }
+  .mh-sl-actions { flex-wrap: wrap; }
+  .mh-sl-btn,
+  .mh-sl-lock { min-height: 44px; }
+  .mh-sl-pager { position: static; width: 100%; flex: none; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; }
+  .mh-sl-pages { gap: 0.25rem; }
   .mh-sl-page { min-width: 44px; min-height: 44px; }
-  .mh-sl-back { position: static; align-self: center; min-height: 44px; min-width: 44px; }
+  .mh-sl-foot { position: static; flex: none; justify-content: flex-end; }
+  .mh-sl-back { min-height: 44px; min-width: 44px; }
 }
+@media (hover: none) {
+  .mh-sl-esc { display: none; }
+}
+
+.mh-sl .mh-sl-primary:is(:hover, :focus) { filter: none; box-shadow: 0 0 0.8em #83e4ff !important; }

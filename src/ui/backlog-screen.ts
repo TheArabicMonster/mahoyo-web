@@ -1,4 +1,4 @@
-import { decoKeyOf, t } from "@/ui/i18n.js";
+import { t } from "@/ui/i18n.js";
 import type { BacklogEntry, PlayerCommands } from "@/ui/types.js";
 import "./backlog-screen.css";
 
@@ -7,12 +7,13 @@ import "./backlog-screen.css";
  * docs/DESIGN.md §9.7).
  *
  * Composant autonome : il ne connaît pas `DomUIManager`. Il reçoit les entrées (texte des pages déjà
- * lues) et la commande `closeScreen`, et rend :
- * - un titre « Back Log » (+ sous-titre japonais décoratif) ;
- * - une liste `<ol>` dans la police et la zone du texte de jeu, défilante par la barre **native** stylée
+ * lues, voix de la page si elles sont installées) et les commandes `closeScreen` et `replayVoices`, et rend :
+ * « Page de livre » (maquette, alternative A) :
+ * - un titre, et les deux boutons de défilement (haut, bas) à droite ;
+ * - une colonne centrée `<ol>` dans la police du jeu, pages anciennes estompées, barre native fine
  *   (molette, tactile et clavier restent ceux du navigateur) ;
- * - trois boutons ronds sous la barre : bas, haut, fermer.
- * Le fond « nuit bleue » (`mh-ui-night`) est posé par `syncNightDemo` sur le conteneur.
+ * - en pied, l'aide de défilement et « Retour » avec son rappel Échap.
+ * Le fond (`mh-ui-night`, habillé par theme.css) est posé par `syncNightDemo` sur le conteneur.
  *
  * Le retour arrière (rollback) n'est pas touché : l'historique ne fait qu'afficher le texte.
  * Échap est géré par `DomUIManager` (comme pour tous les écrans superposés), pas ici.
@@ -21,7 +22,7 @@ import "./backlog-screen.css";
 export interface BacklogScreenDeps {
   /** Texte des pages déjà lues, de la plus ancienne à la plus récente. */
   readonly entries: readonly BacklogEntry[];
-  readonly commands: Pick<PlayerCommands, "closeScreen">;
+  readonly commands: Pick<PlayerCommands, "closeScreen" | "replayVoices">;
 }
 
 export interface BacklogScreen {
@@ -44,14 +45,26 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: s
   return el;
 }
 
-function roundButton(kind: "down" | "up" | "close", label: string): HTMLButtonElement {
-  const btn = h("button", `mh-bl-btn mh-bl-${kind}`);
+const ICONS = {
+  up: "M6 15l6-6 6 6",
+  down: "M6 9l6 6 6-6",
+  close: "M14 6l-6 6 6 6",
+  voice: "M4 10v4h3l5 4V6L7 10zM15 9a4 4 0 0 1 0 6M17.5 6.5a8 8 0 0 1 0 11",
+} as const;
+
+/** Bouton « icône + libellé » : le texte visible est le nom accessible, l'icône est décorative. */
+function actionButton(kind: keyof typeof ICONS, label: string, cls = ""): HTMLButtonElement {
+  const btn = h("button", `mh-bl-action mh-bl-${kind}${cls}`);
   btn.type = "button";
   btn.dataset.action = kind;
-  btn.setAttribute("aria-label", label);
-  const icon = h("span", "mh-bl-icon");
-  icon.setAttribute("aria-hidden", "true");
-  btn.appendChild(icon);
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "mh-bl-icon");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", ICONS[kind]);
+  svg.appendChild(path);
+  btn.append(svg, h("span", "mh-bl-label", label));
   return btn;
 }
 
@@ -62,13 +75,15 @@ export function createBacklogScreen(deps: BacklogScreenDeps): BacklogScreen {
   root.setAttribute("aria-modal", "true");
   root.setAttribute("aria-labelledby", `${id}-title`);
 
-  // ── En-tête : « Back Log » et son sous-titre japonais (décoratif) ──
+  // ── En-tête : titre et boutons de défilement ──
   const header = h("header", "mh-bl-header");
   const title = h("h2", "mh-bl-title", t("history.title"));
   title.id = `${id}-title`;
-  const deco = h("span", "mh-bl-deco", t(decoKeyOf("history.title")));
-  deco.setAttribute("aria-hidden", "true");
-  header.append(title, deco);
+  const up = actionButton("up", t("history.scrollUp"));
+  const down = actionButton("down", t("history.scrollDown"));
+  const controls = h("div", "mh-bl-controls");
+  controls.append(up, down);
+  header.append(title, controls);
 
   // ── Liste : zone défilante focusable (clavier), `<ol>` nommée ──
   const scroll = h("div", "mh-bl-scroll");
@@ -78,21 +93,30 @@ export function createBacklogScreen(deps: BacklogScreenDeps): BacklogScreen {
   const list = h("ol", "mh-bl-list");
   list.setAttribute("role", "list");
   list.setAttribute("aria-label", t("history.listLabel"));
+  const voiceButtons: HTMLButtonElement[] = [];
   for (const entry of deps.entries) {
     const li = h("li", "mh-bl-entry", entry.text);
-    if (entry.voice) li.dataset.voice = entry.voice;
+    const { voices } = entry;
+    if (voices && voices.length > 0) {
+      const replay = actionButton("voice", t("history.replayVoice"));
+      replay.addEventListener("click", () => deps.commands.replayVoices?.(voices));
+      voiceButtons.push(replay);
+      li.prepend(replay);
+    }
     list.appendChild(li);
   }
   scroll.appendChild(list);
 
-  // ── Boutons ronds : bas, haut, fermer ──
-  const controls = h("div", "mh-bl-controls");
-  const down = roundButton("down", t("history.scrollDown"));
-  const up = roundButton("up", t("history.scrollUp"));
-  const close = roundButton("close", t("history.close"));
-  controls.append(down, up, close);
+  // ── Pied : aide de défilement et retour ──
+  const footer = h("footer", "mh-bl-footer");
+  const hint = h("span", "mh-bl-hint", t("history.hint"));
+  const close = actionButton("close", t("common.back"), " mh-ui-back");
+  close.setAttribute("aria-keyshortcuts", "Escape");
+  const esc = h("kbd", "mh-bl-kbd", t("key.escape"));
+  esc.setAttribute("aria-hidden", "true");
+  footer.append(hint, close, esc);
 
-  root.append(header, scroll, controls);
+  root.append(header, scroll, footer);
 
   // ── Défilement ──
   const lineStep = (): number => {
@@ -108,7 +132,7 @@ export function createBacklogScreen(deps: BacklogScreenDeps): BacklogScreen {
   up.addEventListener("click", () => scrollBy(-pageStep()));
   close.addEventListener("click", () => deps.commands.closeScreen());
 
-  const focusables: HTMLElement[] = [scroll, down, up, close];
+  const focusables: HTMLElement[] = [up, down, scroll, ...voiceButtons, close];
   root.addEventListener("keydown", (e) => {
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     switch (e.key) {
@@ -137,7 +161,7 @@ export function createBacklogScreen(deps: BacklogScreenDeps): BacklogScreen {
         scroll.scrollTop = scroll.scrollHeight;
         break;
       case "Tab": {
-        // Piège de focus : l'écran est modal, Tab boucle entre la liste et les trois boutons.
+        // Piège de focus : l'écran est modal, Tab boucle entre les boutons et la liste, dans l'ordre de l'écran.
         const i = focusables.indexOf(document.activeElement as HTMLElement);
         const next = e.shiftKey ? (i <= 0 ? focusables.length - 1 : i - 1) : i === focusables.length - 1 ? 0 : i + 1;
         e.preventDefault();

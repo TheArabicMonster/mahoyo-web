@@ -296,6 +296,36 @@ function button(cls: string, label: string, ariaLabel?: string): HTMLButtonEleme
   return btn;
 }
 
+function icon(path: string): SVGSVGElement {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("class", "mh-sound-icon");
+  const shape = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  shape.setAttribute("d", path);
+  svg.appendChild(shape);
+  return svg;
+}
+
+const ICONS = {
+  back: "M14 6l-6 6 6 6",
+  play: "M8 5l11 7-11 7z",
+  pause: "M8 5v14M16 5v14",
+  stop: "M7 7h10v10H7z",
+  prev: "M6 5v14M19 5l-10 7 10 7z",
+  next: "M18 5v14M5 5l10 7-10 7z",
+  repeat: "M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4",
+  repeatOne: "M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4M11 10.5l1.5-1v5.5",
+  shuffle: "M4 7h3c5 0 5 10 10 10h3M4 17h3c5 0 5-10 10-10h3M17 4l3 3-3 3M17 14l3 3-3 3",
+};
+
+/** Bouton à icône seule : le nom accessible vient toujours de l'i18n. */
+function iconButton(cls: string, path: string, ariaLabel: string): HTMLButtonElement {
+  const btn = button(cls, "", ariaLabel);
+  btn.append(icon(path));
+  return btn;
+}
+
 /** Colonnes effectives de la grille (fallback 3 hors mise en page). */
 function gridColumns(grid: HTMLElement): number {
   try {
@@ -320,9 +350,6 @@ export function createSoundMode(options: SoundModeOptions): SoundMode {
   // ── En-tête ──
   const header = h("header", "mh-sound-header");
   header.appendChild(h("h2", "mh-sound-title", t("sound.title")));
-  const subtitle = h("p", "mh-sound-subtitle mh-sound-subtitle-deco", t("sound.title.deco"));
-  subtitle.setAttribute("aria-hidden", "true");
-  header.appendChild(subtitle);
   screen.appendChild(header);
 
   // ── Liste des morceaux ──
@@ -344,15 +371,15 @@ export function createSoundMode(options: SoundModeOptions): SoundMode {
   const transport = h("div", "mh-sound-transport");
   transport.setAttribute("role", "toolbar");
   transport.setAttribute("aria-label", t("sound.controls"));
-  const play = button("mh-sound-button mh-sound-play", "▶", t("sound.play"));
-  const stop = button("mh-sound-button mh-sound-stop", "■", t("sound.stop"));
-  const prev = button("mh-sound-button mh-sound-prev", "|◀", t("sound.previous"));
-  const next = button("mh-sound-button mh-sound-next", "▶|", t("sound.next"));
-  const repeatOne = button("mh-sound-toggle mh-sound-repeat-one", "1", t("sound.repeatOne"));
+  const play = iconButton("mh-sound-button mh-sound-play", ICONS.play, t("sound.play"));
+  const stop = iconButton("mh-sound-button mh-sound-stop", ICONS.stop, t("sound.stop"));
+  const prev = iconButton("mh-sound-button mh-sound-prev", ICONS.prev, t("sound.previous"));
+  const next = iconButton("mh-sound-button mh-sound-next", ICONS.next, t("sound.next"));
+  const repeatOne = iconButton("mh-sound-toggle mh-sound-repeat-one", ICONS.repeatOne, t("sound.repeatOne"));
   repeatOne.setAttribute("aria-pressed", "false");
-  const repeatAll = button("mh-sound-toggle mh-sound-repeat-all", "∞", t("sound.repeatAll"));
+  const repeatAll = iconButton("mh-sound-toggle mh-sound-repeat-all", ICONS.repeat, t("sound.repeatAll"));
   repeatAll.setAttribute("aria-pressed", "false");
-  const shuffle = button("mh-sound-toggle mh-sound-shuffle", "⤨", t("sound.shuffle"));
+  const shuffle = iconButton("mh-sound-toggle mh-sound-shuffle", ICONS.shuffle, t("sound.shuffle"));
   shuffle.setAttribute("aria-pressed", "false");
   transport.append(play, stop, prev, next, repeatOne, repeatAll, shuffle);
 
@@ -389,7 +416,8 @@ export function createSoundMode(options: SoundModeOptions): SoundMode {
   // ── Pied ──
   const footer = h("footer", "mh-sound-footer");
   const back = button("mh-sound-back", t("common.back"));
-  footer.appendChild(back);
+  back.prepend(icon(ICONS.back));
+  footer.append(back, h("kbd", "mh-sound-esc", t("slot.escKey")));
   screen.appendChild(footer);
 
   // ── Grille ──
@@ -402,8 +430,9 @@ export function createSoundMode(options: SoundModeOptions): SoundMode {
       const title = h("span", "mh-sound-track-title", trackTitle(track, index));
       const composer = h("span", "mh-sound-track-composer", track.composer?.trim() ?? "");
       composer.hidden = !track.composer || track.composer.trim() === "";
-      const marker = h("span", "mh-sound-track-marker", "▶");
+      const marker = h("span", "mh-sound-track-marker");
       marker.setAttribute("aria-hidden", "true");
+      marker.append(icon(ICONS.play));
       const tile = h("button", "mh-sound-track");
       tile.type = "button";
       tile.dataset.key = track.key;
@@ -440,7 +469,7 @@ export function createSoundMode(options: SoundModeOptions): SoundMode {
   // ── Rendu de l'état du lecteur ──
   const render = (state: ReturnType<SoundPlayer["state"]>): void => {
     if (destroyed) return;
-    play.textContent = state.playing ? "❚❚" : "▶";
+    play.replaceChildren(icon(state.playing ? ICONS.pause : ICONS.play));
     play.setAttribute("aria-label", state.playing ? t("sound.pause") : t("sound.play"));
     play.setAttribute("aria-pressed", state.playing ? "true" : "false");
     repeatOne.setAttribute("aria-pressed", state.repeat === "one" ? "true" : "false");

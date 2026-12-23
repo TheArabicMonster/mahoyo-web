@@ -98,7 +98,7 @@ describe("CG mode — écran (HUD-15)", () => {
     expect(screen.classList.contains("mh-ui-night")).toBe(true);
     expect(screen.getAttribute("role")).toBe("dialog");
     expect(screen.getAttribute("aria-modal")).toBe("true");
-    expect(host.querySelector(".mh-cg-title")!.textContent).toBe("CG mode");
+    expect(host.querySelector(".mh-cg-title")!.textContent).toBe("Galerie");
     expect(tabs().map((tab) => tab.textContent)).toEqual(["Évènement", "Arrière-plan"]);
   });
 

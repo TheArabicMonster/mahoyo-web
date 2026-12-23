@@ -54,8 +54,8 @@ describe("createConfigScreen", () => {
   afterEach(() => setUiLanguage("fr"));
 
   describe("interrupteur « Flowchart : tout révéler » (FLOW-03)", () => {
-    it("est dans l'onglet Système, désactivé par défaut", () => {
-      const { q } = setup();
+    it("est dans la catégorie Confort, désactivé par défaut", () => {
+      const { q } = setup(base, "comfort");
       const input = q<HTMLInputElement>('input[name="flowchartRevealAll"]');
       expect(input).not.toBeNull();
       expect(input!.type).toBe("checkbox");
@@ -64,12 +64,12 @@ describe("createConfigScreen", () => {
     });
 
     it("reflète la valeur enregistrée", () => {
-      const { q } = setup({ ...base, flowchartRevealAll: true });
+      const { q } = setup({ ...base, flowchartRevealAll: true }, "comfort");
       expect(q<HTMLInputElement>('input[name="flowchartRevealAll"]')!.checked).toBe(true);
     });
 
     it("envoie flowchartRevealAll seul à updateSettings, à chaque changement", () => {
-      const { q, commands, views } = setup();
+      const { q, commands, views } = setup(base, "comfort");
       const input = q<HTMLInputElement>('input[name="flowchartRevealAll"]')!;
       input.click();
       expect(commands.updateSettings).toHaveBeenLastCalledWith({ flowchartRevealAll: true });
@@ -87,7 +87,7 @@ describe("createConfigScreen", () => {
       for (const lang of ["fr", "en", "ja"] as const) {
         setUiLanguage(lang);
         document.body.innerHTML = "";
-        labels.set(lang, setup().q('input[name="flowchartRevealAll"]')!.closest(".mh-cfg-row")!.textContent ?? "");
+        labels.set(lang, setup(base, "comfort").q('input[name="flowchartRevealAll"]')!.closest(".mh-cfg-row")!.textContent ?? "");
       }
       expect(new Set(labels.values()).size).toBe(3);
       expect(labels.get("en")).toContain("reveal everything");
@@ -103,58 +103,82 @@ describe("createConfigScreen", () => {
       expect(commands.updateSettings).toHaveBeenCalledWith({ display: { ...base.display, fontScale: 1.5 } });
     });
 
-    it("un bouton à bascule applique l'option, marque aria-pressed et n'en garde qu'une", () => {
-      const { q, qa, commands } = setup();
-      const buttons = qa('button[name="fullscreenMode"]');
-      expect(buttons.map((b) => b.dataset.value)).toEqual(["fit", "fill", "none"]);
-      expect(buttons.map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "false", "false"]);
-      q('button[name="fullscreenMode"][data-value="fill"]')!.click();
-      expect(commands.updateSettings).toHaveBeenCalledWith({ display: { ...base.display, fullscreenMode: "fill" } });
-      expect(qa('button[name="fullscreenMode"]').map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "true", "false"]);
-      expect(q('button[name="fullscreenMode"][data-value="fill"]')!.classList.contains("active")).toBe(true);
+    it("un choix segmenté applique l'option, marque aria-pressed et n'en garde qu'une", () => {
+      const { q, qa, commands } = setup(base, "shortcuts");
+      const pressed = () => qa('button[name="mouseMode"]').map((b) => b.getAttribute("aria-pressed"));
+      expect(pressed()).toEqual(["true", "false"]);
+      q('button[name="mouseMode"][data-value="hideThenMenu"]')!.click();
+      expect(commands.updateSettings).toHaveBeenCalledWith({ display: { ...base.display, mouseMode: "hideThenMenu" } });
+      expect(pressed()).toEqual(["false", "true"]);
+      expect(q('button[name="mouseMode"][data-value="hideThenMenu"]')!.classList.contains("active")).toBe(true);
     });
 
-    it("les spinners du fondu (2 chiffres) changent la durée et l'opacité, bornés", () => {
-      const { q, commands } = setup();
-      const duration = q('[role="spinbutton"][data-name="readFadeDuration"]')!;
-      expect(duration.textContent).toBe("15"); // 1500 ms = 15 dixièmes de seconde
-      expect(duration.getAttribute("aria-valuetext")).toBe("1500 ms");
-      duration.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
-      expect(commands.updateSettings).toHaveBeenLastCalledWith({ display: { ...base.display, readFadeDuration: 1600 } });
-      expect(duration.textContent).toBe("16");
-      duration.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
-      expect(duration.textContent).toBe("30");
-      duration.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
-      expect(duration.textContent).toBe("30");
+    it("n'a pas de réglage de fenêtre ou de plein écran (jeu dans le navigateur)", () => {
+      const { qa } = setup();
+      expect(qa('[name="fullscreenMode"], [name="windowSize"], .mh-ui-fullscreen')).toEqual([]);
+    });
 
-      const opacity = q('[role="spinbutton"][data-name="readFadeOpacity"]')!;
-      expect(opacity.textContent).toBe("40");
-      const plus = opacity.parentElement!.querySelectorAll("button")[1]!;
-      plus.click();
+    it("les curseurs du fondu changent la durée et l'opacité", () => {
+      const { q, commands } = setup();
+      const duration = q<HTMLInputElement>('input[name="readFadeDuration"]')!;
+      expect([duration.value, duration.max, duration.step]).toEqual(["1500", "3000", "100"]);
+      duration.value = "1600";
+      duration.dispatchEvent(new Event("input"));
+      expect(commands.updateSettings).toHaveBeenLastCalledWith({ display: { ...base.display, readFadeDuration: 1600 } });
+      expect(duration.closest(".mh-cfg-row")!.textContent).toContain("1600 ms");
+      const opacity = q<HTMLInputElement>('input[name="readFadeOpacity"]')!;
+      expect(opacity.value).toBe("40");
+      opacity.value = "41";
+      opacity.dispatchEvent(new Event("input"));
       expect(commands.updateSettings).toHaveBeenLastCalledWith({
-        display: { ...base.display, readFadeDuration: 3000, readFadeOpacity: 0.41 },
+        display: { ...base.display, readFadeDuration: 1600, readFadeOpacity: 0.41 },
       });
     });
 
-    it("l'onglet Son/Effet garde ses volumes, radios Oui/Non et le bouton de test", () => {
-      const { q, qa, commands } = setup(base, "sound");
+    it("une seule famille de commandes : ni radio, ni liste, ni compteur", () => {
+      for (const tab of SETTINGS_TABS) {
+        document.body.innerHTML = "";
+        expect(setup(base, tab).qa('input[type="radio"], select, [role="spinbutton"]')).toEqual([]);
+      }
+    });
+
+    it("la catégorie Son garde ses volumes et le bouton de test", () => {
+      const { q, commands } = setup(base, "sound");
       const bgm = q<HTMLInputElement>('input[name="bgm"]')!;
       bgm.value = "50";
       bgm.dispatchEvent(new Event("input"));
       expect(commands.updateSettings).toHaveBeenCalledWith({ audio: { ...base.audio, bgm: 0.5 } });
-      q<HTMLInputElement>('input[type="radio"][name="instantEffects"][value="yes"]')!.click();
-      expect(commands.updateSettings).toHaveBeenLastCalledWith({ display: { ...base.display, instantEffects: true } });
-      expect(qa('input[type="radio"]')).toHaveLength(10); // 4 réglages d'effets × Oui/Non + réduction (#99)
-      expect(q('input[name="reduceMotion"]')).not.toBeNull();
       q(".mh-ui-test-se")!.click();
       expect(commands.testSe).toHaveBeenCalled();
     });
 
-    it("l'onglet Message garde la langue et le saut du texte non lu", () => {
-      const { q, commands } = setup(base, "message");
-      expect([...q<HTMLSelectElement>('select[name="language"]')!.options].map((o) => o.value)).toEqual(["ja", "en", "fr"]);
-      q<HTMLInputElement>('input[name="skipUnread"]')!.click();
-      expect(commands.updateSettings).toHaveBeenCalledWith({ skipUnread: true });
+    it("la catégorie Confort règle les effets par interrupteurs", () => {
+      const { q, commands } = setup(base, "comfort");
+      q<HTMLInputElement>('input[name="instantEffects"]')!.click();
+      expect(commands.updateSettings).toHaveBeenLastCalledWith({ display: { ...base.display, instantEffects: true } });
+      expect(q('input[name="reduceMotion"][role="switch"]')).not.toBeNull();
+    });
+
+    it("la langue est dans Texte, le saut du texte non lu dans Vitesse et auto", () => {
+      const text = setup();
+      expect(text.qa('button[name="language"]').map((b) => b.dataset.value)).toEqual(["ja", "en", "fr"]);
+      text.q('button[name="language"][data-value="en"]')!.click();
+      expect(text.commands.updateSettings).toHaveBeenCalledWith({ language: "en" });
+      document.body.innerHTML = "";
+      const speed = setup(base, "message");
+      speed.q<HTMLInputElement>('input[name="skipUnread"]')!.click();
+      expect(speed.commands.updateSettings).toHaveBeenCalledWith({ skipUnread: true });
+    });
+
+    it("l'aperçu suit la taille du texte et le voile, et n'apparaît que dans Vitesse et auto", () => {
+      const { q } = setup();
+      const input = q<HTMLInputElement>('input[name="fontScale"]')!;
+      input.value = "1.5";
+      input.dispatchEvent(new Event("input"));
+      expect(q(".mh-cfg-preview")!.style.getPropertyValue("--mh-cfg-scale")).toBe("1.5");
+      expect(q(".mh-cfg-preview")!.hidden).toBe(true);
+      q('[data-tab="message"]')!.click();
+      expect(q(".mh-cfg-preview")!.hidden).toBe(false);
     });
 
     it("l'onglet Raccourcis : affiche uniquement les raccourcis navigateur, clavier visuel et capture", () => {
@@ -191,8 +215,8 @@ describe("createConfigScreen", () => {
       expect(q('[role="tablist"]')).not.toBeNull();
       const tabs = qa('[role="tab"]');
       expect(tabs.map((t) => t.dataset.tab)).toEqual([...SETTINGS_TABS]);
-      expect(tabs.map((t) => t.getAttribute("aria-selected"))).toEqual(["false", "true", "false", "false"]);
-      expect(tabs.map((t) => t.tabIndex)).toEqual([-1, 0, -1, -1]);
+      expect(tabs.map((t) => t.getAttribute("aria-selected"))).toEqual(["false", "true", "false", "false", "false"]);
+      expect(tabs.map((t) => t.tabIndex)).toEqual([-1, 0, -1, -1, -1]);
       const panel = q('[role="tabpanel"]')!;
       expect(panel.getAttribute("aria-labelledby")).toBe(tabs[1]!.id);
     });
@@ -203,35 +227,61 @@ describe("createConfigScreen", () => {
       expect(document.activeElement).toBe(q('[data-tab="sound"]'));
     });
 
-    it("← → Début Fin changent d'onglet sans perdre le focus, avec rappel", () => {
+    it("↑ ↓ Début Fin changent de catégorie sans perdre le focus, avec rappel ; → entre dans le panneau", () => {
       const { q, tabs } = setup();
-      const press = (key: string) => q('[role="tablist"]')!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      const press = (key: string) =>
+        document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
       q('[data-tab="system"]')!.focus();
-      press("ArrowRight");
+      press("ArrowDown");
       expect(q('[data-tab="message"]')!.getAttribute("aria-selected")).toBe("true");
       expect(document.activeElement).toBe(q('[data-tab="message"]'));
       expect(q('input[name="textSpeedUnread"]')).not.toBeNull();
       press("End");
-      expect(document.activeElement).toBe(q('[data-tab="shortcuts"]'));
-      press("ArrowRight"); // boucle
+      expect(document.activeElement).toBe(q('[data-tab="comfort"]'));
+      press("ArrowDown"); // boucle
       expect(document.activeElement).toBe(q('[data-tab="system"]'));
-      press("ArrowLeft");
-      expect(document.activeElement).toBe(q('[data-tab="shortcuts"]'));
+      press("ArrowUp");
+      expect(document.activeElement).toBe(q('[data-tab="comfort"]'));
       press("Home");
       expect(document.activeElement).toBe(q('[data-tab="system"]'));
-      expect(tabs).toEqual(["message", "shortcuts", "system", "shortcuts", "system"]);
+      expect(tabs).toEqual(["message", "comfort", "system", "comfort", "system"]);
+      press("ArrowRight");
+      expect(document.activeElement).toBe(q('input[name="fontScale"]'));
     });
 
-    it("le titre décoratif japonais et les sous-titres de section sont aria-hidden", () => {
-      const { q } = setup();
-      expect(q(".mh-cfg-title-deco")!.getAttribute("aria-hidden")).toBe("true");
-      expect(q(".mh-cfg-heading")!.getAttribute("aria-hidden")).toBe("true");
+    it("choix segmenté : un arrêt clavier, → change la valeur, ← au premier choix revient à la catégorie", () => {
+      const { q, commands } = setup(base, "shortcuts");
+      const first = q<HTMLButtonElement>('button[name="mouseMode"][data-value="menu"]')!;
+      const second = q<HTMLButtonElement>('button[name="mouseMode"][data-value="hideThenMenu"]')!;
+      expect([first.tabIndex, second.tabIndex]).toEqual([0, -1]);
+      const press = (key: string) =>
+        document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      first.focus();
+      press("ArrowRight");
+      expect(document.activeElement).toBe(second);
+      expect(commands.updateSettings).toHaveBeenLastCalledWith({ display: { ...base.display, mouseMode: "hideThenMenu" } });
+      expect([first.tabIndex, second.tabIndex]).toEqual([-1, 0]);
+      press("ArrowLeft");
+      press("ArrowLeft");
+      expect(document.activeElement).toBe(q('[data-tab="shortcuts"]'));
+    });
+
+    it("« Retour » rappelle la touche Échap", () => {
+      const { q, commands } = setup();
+      expect(q(".mh-cfg-kbd")!.textContent).toBe("Échap");
+      q(".mh-cfg-back")!.click();
+      expect(commands.closeScreen).toHaveBeenCalled();
+    });
+
+    it("n'affiche pas de doublon japonais sous les titres", () => {
+      const { qa } = setup();
+      expect(qa(".mh-cfg-title-deco, .mh-cfg-heading")).toEqual([]);
     });
 
     it("chaque panneau est un groupe nommé par son libellé (fieldset + legend)", () => {
       const { qa } = setup();
       const panels = qa("fieldset.mh-cfg-panel");
-      expect(panels.length).toBeGreaterThanOrEqual(4);
+      expect(panels.length).toBeGreaterThanOrEqual(2);
       for (const p of panels) expect(p.querySelector(":scope > legend")!.textContent).not.toBe("");
     });
   });

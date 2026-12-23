@@ -1,153 +1,402 @@
-/* ── Menu système plein cadre (HUD-06, #194) ─────────────────────────────────
-   docs/ANALYSE_HUD_ORIGINAL.md §2.5 et docs/DESIGN.md §2.2, §3, §4, §6, §7. CSS pur, aucun asset.
-
-   Repères : les mesures de l'analyse sont en 1920x1080 ; le HUD du port vit dans #viewport, en
-   1280x720 logique (facteur 2/3, PAS le repère 1024x576 de la scène, qui est agrandi de 1,25).
-   Colonne : texte aligné à gauche en x = 1638 @1080 -> 1092 @720 (85,3 % de la largeur) ; centres
-   y = 172, 232, 290, 347, 408, 472, 536, 603 @1080 -> 115, 155, 193, 231, 272, 315, 357, 402 @720
-   (pas moyen 41,25 px, ici régulier pour que l'insertion d'une entrée ne décale que les suivantes) ;
-   en-tête 1087-1241 x 29-69 @720 ; « Back » 1095-1161 x 666-687 @720.
-   Les positions sont en pourcentages de #ui-pause (1280x720), les tailles en rem (1 rem = 16 px). */
+/* ── Menu « Pause » ──────────────────────────────────────────────────────────
+   À gauche la scène en cours (elle dézoome depuis le plein cadre), à droite les actions.
+   Repère : #ui-pause, 1280×720 logique (1 rem = 16 px). CSS pur, aucun asset : le ciel arrive par
+   --mh-asset-c_background (`createUiAssets().apply`), absent = dégradé seul. */
 
 #ui-pause.mh-ui-pause {
-  /* Teintes propres au menu : DESIGN §2.3, « ≈ #c2dee0 pour l'en-tête et Back ». */
-  --mh-sysmenu-head: #c2dee0;
-  --mh-sysmenu-hover-bright: #e0e4ec; /* entrée survolée « plus vive » (ANALYSE §2.5) */
-  --mh-sysmenu-glow: rgba(95, 207, 197, 0.55);
-  --mh-sysmenu-row: 2.578rem; /* pas des entrées : 41,25 px @720 (61,9 px @1080) */
-  --mh-back-size: 1.8rem; /* DESIGN §3 : capitale 32 px @1080, corps ≈ 29 px @720 */
+  --mh-pause-ink: #edf4fb;
+  --mh-pause-ink-soft: #a9c2dc;
+  --mh-pause-accent: #8fd0ff;
+  --mh-pause-zoom: 700ms;
 }
 
-/* Le slot : voile bleu nuit (night.css) qui apparaît en --mh-dur-menu, sans le centrage du panneau « Pause » d'avant. */
 #ui-pause.mh-ui-pause.mh-ui-night.mh-ui-night-veil:not(:empty) {
   display: block;
   pointer-events: auto;
-  background: color-mix(in srgb, var(--mh-night-veil, #152539) var(--mh-night-veil-alpha, 82%), transparent);
-  animation: mh-sysmenu-in var(--mh-dur-menu, 270ms) var(--mh-ease, linear) both;
+  background: none;
+  animation: none; /* l'entrée est le dézoom de la scène, pas le fondu commun des écrans */
 }
 
-@keyframes mh-sysmenu-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
+/* Pas le feuillage des autres écrans : il apparaissait sur la scène le temps de préparer l'image. */
+#ui-pause.mh-ui-pause.mh-ui-night::before,
+#ui-pause.mh-ui-pause.mh-ui-night::after {
+  content: none;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  #ui-pause.mh-ui-pause.mh-ui-night.mh-ui-night-veil:not(:empty) { animation: none; }
+/* À l'ouverture, le texte de la scène s'efface vite ; au retour, il revient sous le menu qui s'en va. */
+:root:has(#ui-pause .mh-sysmenu:not(.is-leaving)) :is(.mh-stage-textbox, .mh-stage-indicator) {
+  opacity: 0 !important;
+  transition: opacity 150ms ease-out;
 }
 
 .mh-sysmenu {
   position: absolute;
   inset: 0;
   margin: 0;
-  padding: 0;
-  color: var(--mh-text-menu, #a9c8cc);
-  font-family: var(--mh-font-ui, system-ui, sans-serif);
+  overflow: hidden;
+  color: var(--mh-pause-ink);
+  font-family: var(--mh-font-text, Georgia, serif);
+  /* Le fond bleu nuit des réglages d'origine, assombri vers le bas. */
+  background:
+    linear-gradient(rgb(4 10 22 / 0.2), rgb(4 10 22 / 0.75)),
+    var(--mh-asset-c_background, none) center / cover,
+    #0a1830;
 }
 
-/* En-tête « SYSTÈME » : capitales serif très espacées, ligne japonaise décorative dessous. */
-.mh-sysmenu-head {
-  position: absolute;
-  left: 84.92%; /* x = 1087 @720 */
-  top: 4.03%; /* y = 29 @720 */
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  font-weight: 400;
-  color: var(--mh-sysmenu-head);
-  text-shadow: 0 0 12px rgba(0, 192, 192, 0.45);
-}
-.mh-sysmenu-title {
-  font-family: var(--mh-font-title, Georgia, serif);
-  font-size: 1.3rem;
-  line-height: 1.2;
-  letter-spacing: 0.45em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-.mh-sysmenu-deco {
-  font-family: var(--mh-font-ja, sans-serif);
-  font-size: var(--mh-screen-subtitle-size, 0.8rem);
-  line-height: 1.4;
-  letter-spacing: 0.15em;
-  white-space: nowrap;
+/* Image pas encore prête : on laisse voir la scène. */
+.mh-sysmenu.is-waiting {
+  opacity: 0;
 }
 
-/* Colonne d'entrées : premier centre à y = 115 @720, soit 15,97 % moins une demi-rangée. */
-.mh-sysmenu-list {
-  position: absolute;
-  left: 85.3125%; /* x = 1092 @720 */
-  top: calc(15.972% - var(--mh-sysmenu-row) / 2);
+.mh-sysmenu p,
+.mh-sysmenu ul {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.mh-sysmenu-item { height: var(--mh-sysmenu-row); }
 
-/* Entrée : texte seul, sans fond ni cadre ni marqueur ; le survol éclaircit et ajoute une lueur. */
+.mh-sysmenu-head {
+  position: absolute;
+  left: 48px;
+  top: 30px;
+  margin: 0;
+  font-size: 2.2rem;
+  font-weight: 400;
+}
+
+/* ── Scène et rappel ── */
+.mh-sysmenu-shot {
+  position: absolute;
+  left: 48px;
+  top: 112px;
+  z-index: 2;
+  width: 620px;
+  height: 348px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #000;
+  transform-origin: 0 0;
+}
+
+.mh-sysmenu-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.mh-sysmenu-summary {
+  position: absolute;
+  left: 48px;
+  top: 478px;
+  width: 620px;
+}
+
+.mh-sysmenu-chapter {
+  font-size: 1.4rem;
+}
+
+.mh-sysmenu .mh-sysmenu-quote {
+  margin-top: 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--mh-pause-ink-soft);
+  font-size: 1.05rem;
+}
+
+/* ── Jauge : un filet de lumière, profond par ses plans de halo. ── */
+.mh-sysmenu-progress {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  height: 34px;
+  margin-top: 14px;
+}
+
+.mh-sysmenu-count {
+  white-space: nowrap;
+  color: var(--mh-pause-ink-soft);
+  font-size: 0.95rem;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.mh-sysmenu-read {
+  margin: 0 0.15em;
+  color: #fff;
+  font-size: 1.65rem;
+  font-weight: 400;
+  text-shadow: 0 0 0.28em #83e4ff, 0 0 0.8em #239acb;
+}
+
+.mh-sysmenu-bar {
+  position: relative;
+  flex: 1;
+  height: 34px;
+}
+
+.mh-sysmenu-bar i {
+  position: absolute;
+  top: 50%;
+  left: 0;
+}
+
+.mh-sysmenu-track {
+  width: 100%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgb(169 194 220 / 0.42) 14%, rgb(169 194 220 / 0.42) 86%, transparent);
+}
+
+.mh-sysmenu-track::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  right: 0;
+  left: 0;
+  height: 3px;
+  background: radial-gradient(closest-side, rgb(1 6 16 / 0.85), transparent);
+}
+
+.mh-sysmenu-aura,
+.mh-sysmenu-halo,
+.mh-sysmenu-core {
+  width: calc(var(--p) * 100%);
+  transform: translateY(-50%);
+}
+
+.mh-sysmenu-aura {
+  height: 34px;
+  background: radial-gradient(closest-side, rgb(35 154 203 / 0.34), rgb(35 154 203 / 0.12) 55%, transparent);
+}
+
+.mh-sysmenu-halo {
+  height: 7px;
+  filter: blur(3px);
+  background: linear-gradient(90deg, transparent, rgb(35 154 203 / 0.75) 35%, #83e4ff);
+}
+
+.mh-sysmenu-core {
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, #3d8fc4 18%, var(--mh-pause-accent) 62%, #e8faff 92%, #fff);
+  box-shadow: 0 0 3px rgb(131 228 255 / 0.55);
+}
+
+.mh-sysmenu-bar .mh-sysmenu-spark {
+  width: 5px;
+  height: 5px;
+  margin: -2.5px 0 0 -2.5px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 4px 1px #dff8ff, 0 0 10px 3px rgb(131 228 255 / 0.85), 0 0 22px 7px rgb(35 154 203 / 0.45);
+  left: calc(var(--p) * 100%);
+}
+
+.mh-sysmenu-spark::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 64px;
+  height: 1px;
+  transform: translate(-50%, -50%);
+  background: linear-gradient(90deg, transparent, rgb(232 250 255 / 0.9), transparent);
+}
+
+.mh-sysmenu-bar.is-empty i:not(.mh-sysmenu-track),
+.mh-sysmenu-bar.is-full i:last-child {
+  display: none;
+}
+
+.mh-sysmenu-bar.is-full .mh-sysmenu-core {
+  background: linear-gradient(90deg, transparent, var(--mh-pause-accent) 18%, #f2fcff 50%, var(--mh-pause-accent) 82%, transparent);
+}
+
+/* Scintillement discret : la tête palpite, la nappe et le halo respirent à un autre rythme. */
+.mh-sysmenu-bar .mh-sysmenu-spark {
+  animation: mh-pause-twinkle 2.6s ease-in-out infinite;
+}
+
+.mh-sysmenu-aura,
+.mh-sysmenu-halo {
+  animation: mh-pause-breathe 4.3s ease-in-out infinite;
+}
+
+@keyframes mh-pause-twinkle {
+  0%, 100% { opacity: 1; filter: brightness(1); transform: scale(1); }
+  35% { opacity: 0.75; filter: brightness(0.85); transform: scale(0.85); }
+  55% { opacity: 1; filter: brightness(1.3); transform: scale(1.25); }
+  75% { opacity: 0.9; filter: brightness(1); transform: scale(0.95); }
+}
+
+@keyframes mh-pause-breathe {
+  50% { opacity: 0.6; }
+}
+
+/* Les règles d'entrée et de sortie du menu visent ses enfants directs : la jauge n'est pas concernée. */
+@media (prefers-reduced-motion: reduce) {
+  .mh-sysmenu-bar i { animation: none !important; }
+}
+
+:root[data-reduce-motion="true"] .mh-sysmenu-bar i {
+  animation: none !important;
+}
+
+/* ── Actions ── */
+.mh-sysmenu-main {
+  position: absolute;
+  left: 760px;
+  top: 124px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 20px;
+}
+
+.mh-sysmenu-more {
+  position: absolute;
+  left: 760px;
+  top: 430px;
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-items: start;
+  column-gap: 56px;
+}
+
 .mh-sysmenu-entry,
 .mh-sysmenu-back {
   appearance: none;
-  display: block;
+  min-height: 44px;
   margin: 0;
   padding: 0;
   border: 0;
   background: none;
-  color: var(--mh-text-menu, #a9c8cc);
-  font: inherit;
-  text-align: left;
+  color: var(--mh-pause-ink);
+  font-family: inherit;
+  font-size: 1.25rem;
   white-space: nowrap;
   cursor: pointer;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
   transition:
     color var(--mh-dur-fast, 150ms) var(--mh-ease, linear),
     text-shadow var(--mh-dur-fast, 150ms) var(--mh-ease, linear);
 }
-.mh-sysmenu-entry {
-  height: var(--mh-sysmenu-row);
-  line-height: var(--mh-sysmenu-row);
-  font-size: var(--mh-sysmenu-size, 1.55rem);
+
+.mh-sysmenu-main .mh-sysmenu-entry {
+  font-size: 2.25rem;
+  line-height: 1.25;
 }
-.mh-sysmenu-entry:hover:not(:disabled),
-.mh-sysmenu-back:hover {
-  color: var(--mh-sysmenu-hover-bright);
-  text-shadow: 0 0 12px var(--mh-sysmenu-glow);
+
+.mh-sysmenu-entry:is(:hover, :focus-visible, .is-active):not(:disabled),
+.mh-sysmenu-back:is(:hover, :focus-visible) {
+  color: #fff;
+  text-shadow: 0 0 0.28em #83e4ff, 0 0 0.8em #239acb;
 }
-/* Bascule en cours (auto, skip) : éclaircie et lueur, sans soulignement. */
-.mh-sysmenu-entry.is-active {
-  color: var(--mh-text-menu-hover, #b1d6da);
-  text-shadow: 0 0 10px var(--mh-sysmenu-glow);
-}
+
 .mh-sysmenu-entry:disabled {
   opacity: 0.4;
   cursor: default;
 }
 
-/* Focus clavier visible : contour 2 px cyan, décalage 2 px (DESIGN §10). */
 .mh-sysmenu-entry:focus-visible,
 .mh-sysmenu-back:focus-visible {
   outline: var(--mh-focus-width, 2px) solid var(--mh-focus, #5fcfc5);
   outline-offset: var(--mh-focus-offset, 2px);
 }
 
-/* « Back » en bas à droite : encre de x = 1095 et de y = 666 à 687 @720. Les marges de glyphe du serif
-   de repli (3 px à gauche, descente sous la ligne de base) décalent la boîte : mesuré au navigateur
-   à 1280x720 (pixels du rendu), l'encre tombe à x = 1095, y = 667 à 687 avec ces valeurs. */
-.mh-sysmenu-back {
+.mh-sysmenu > .mh-sysmenu-entry {
   position: absolute;
-  left: 85.34%;
-  bottom: 3.82%;
-  font-size: var(--mh-back-size);
-  line-height: 1;
-  color: var(--mh-sysmenu-head);
+  left: 48px;
+  bottom: 22px;
 }
 
-/* Ajustement japonais : « フローチャート » garde une marge confortable au bord droit. */
-.mh-sysmenu:lang(ja) .mh-sysmenu-head { left: 82.5%; }
-.mh-sysmenu:lang(ja) .mh-sysmenu-list { left: 82.9%; }
-.mh-sysmenu:lang(ja) .mh-sysmenu-back { left: 82.9%; }
-.mh-sysmenu:lang(ja) .mh-sysmenu-entry { font-size: 1.45rem; }
+.mh-sysmenu-back {
+  position: absolute;
+  right: 48px;
+  bottom: 22px;
+  font-size: 1.5rem;
+}
 
-/* ── Portrait (#210, WEB-02) : menu en colonne centrée (référence Tsukiweb), cibles ≥ 48 px ── */
+.mh-sysmenu-icon {
+  width: 1.1em;
+  height: 1.1em;
+  margin-right: 0.6em;
+  vertical-align: -0.18em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ── Dézoom : la scène part du plein cadre (1280×720) et rejoint sa place ; le reste suit. ── */
+.mh-sysmenu.is-zooming .mh-sysmenu-shot {
+  animation: mh-pause-zoom var(--mh-pause-zoom) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mh-sysmenu.is-zooming > :not(.mh-sysmenu-shot) {
+  animation: mh-pause-fade 450ms ease-out calc(var(--mh-pause-zoom) * 0.45) both;
+}
+
+/* Retour au jeu : le même chemin à l'envers (courbe en miroir), puis un court raccord avec la scène. */
+#ui-pause.mh-ui-pause:has(> .mh-sysmenu.is-leaving) {
+  pointer-events: none;
+}
+
+.mh-sysmenu.is-leaving {
+  animation: mh-pause-out 150ms linear var(--mh-pause-zoom) both;
+}
+
+.mh-sysmenu.is-leaving .mh-sysmenu-shot {
+  animation: mh-pause-unzoom var(--mh-pause-zoom) cubic-bezier(0.64, 0, 0.78, 0) both;
+}
+
+.mh-sysmenu.is-leaving > :not(.mh-sysmenu-shot) {
+  animation: mh-pause-out 385ms ease-in both;
+}
+
+@keyframes mh-pause-unzoom {
+  from {
+    transform: none;
+    border-radius: 14px;
+  }
+  to {
+    transform: translate(-48px, -112px) scale(2.0645, 2.069);
+    border-radius: 0;
+  }
+}
+
+@keyframes mh-pause-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes mh-pause-zoom {
+  from {
+    transform: translate(-48px, -112px) scale(2.0645, 2.069);
+    border-radius: 0;
+  }
+  to {
+    transform: none;
+    border-radius: 14px;
+  }
+}
+
+@keyframes mh-pause-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mh-sysmenu.is-zooming .mh-sysmenu-shot,
+  .mh-sysmenu.is-zooming > :not(.mh-sysmenu-shot) { animation: none; }
+}
+
+:root[data-reduce-motion="true"] .mh-sysmenu.is-zooming .mh-sysmenu-shot,
+:root[data-reduce-motion="true"] .mh-sysmenu.is-zooming > :not(.mh-sysmenu-shot) {
+  animation: none;
+}
+
+/* ── Portrait (#210, WEB-02) : colonne centrée, sans la scène, cibles ≥ 48 px ── */
 @media (orientation: portrait) {
   .mh-sysmenu {
     display: flex;
@@ -155,34 +404,19 @@
     align-items: center;
     justify-content: center;
     gap: 0.75rem;
-    padding: calc(0.5rem + env(safe-area-inset-top, 0px)) 0 calc(0.5rem + env(safe-area-inset-bottom, 0px));
-    background: rgba(4, 8, 10, 0.94);
   }
+  .mh-sysmenu-shot,
+  .mh-sysmenu-summary { display: none; }
   .mh-sysmenu-head,
-  .mh-sysmenu-list {
-    position: static;
-    width: 66vw;
-    max-width: 34rem;
-  }
-  .mh-sysmenu-head {
-    flex-direction: row;
-    align-items: baseline;
-    gap: 0.75rem;
-  }
-  .mh-sysmenu-title { font-size: 1.15rem; }
-  .mh-sysmenu-deco { font-size: 0.8rem; }
-  .mh-sysmenu-item { height: 3rem; }
-  .mh-sysmenu-entry,
-  .mh-sysmenu:lang(ja) .mh-sysmenu-entry {
-    height: 3rem;
-    line-height: 3rem;
-    font-size: 1.1rem;
-  }
+  .mh-sysmenu-main,
+  .mh-sysmenu-more,
+  .mh-sysmenu > .mh-sysmenu-entry,
   .mh-sysmenu-back {
     position: static;
-    margin-top: 0.5rem;
-    min-height: 44px;
-    width: 66vw;
-    max-width: 34rem;
   }
+  .mh-sysmenu-main { align-items: center; gap: 0; }
+  .mh-sysmenu-more { grid-template-columns: auto auto; column-gap: 2rem; }
+  .mh-sysmenu-entry,
+  .mh-sysmenu-back { min-height: 44px; }
+  .mh-sysmenu-main .mh-sysmenu-entry { font-size: 1.5rem; }
 }

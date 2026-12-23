@@ -79,7 +79,7 @@ describe("dictionnaire : complétude", () => {
       DICTIONARIES.fr["title.entry.load"],
       DICTIONARIES.fr["title.entry.config"],
       DICTIONARIES.fr["title.entry.extra"],
-    ]).toEqual(["Start", "Charger", "Config", "Extra"]);
+    ]).toEqual(["Nouvelle partie", "Charger", "Réglages", "Bonus"]);
   });
 
   it("les entrées du sous-menu Extra restent aussi en anglais en français (Archive, Cgmode, Soundmode, Back)", () => {

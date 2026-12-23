@@ -193,7 +193,7 @@ describe("Sound mode — écran (HUD-16)", () => {
     expect(screen.classList.contains("mh-ui-night")).toBe(true);
     expect(screen.getAttribute("role")).toBe("dialog");
     expect(screen.getAttribute("aria-modal")).toBe("true");
-    expect(q(".mh-sound-title")!.textContent).toBe("Sound mode");
+    expect(q(".mh-sound-title")!.textContent).toBe("Musiques");
     expect(tiles()).toHaveLength(3);
   });
 

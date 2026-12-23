@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StoryGraph } from "@/core/story-graph.js";
 import { describeNode, reachableFrom, requestReplay } from "@/ui/flowchart-detail.js";
 import { layoutOf, renderFlowchartScreen, type FlowchartData } from "@/ui/flowchart-view.js";
-import { setRememberedScale, ZOOM_STEP } from "@/ui/flowchart-viewport.js";
 import { setUiLanguage } from "@/ui/i18n.js";
 import type { StoryProgress } from "@/ui/types.js";
 
@@ -66,11 +65,9 @@ const flush = () => new Promise<void>((r) => setTimeout(r, 0));
 
 beforeEach(() => {
   setUiLanguage("fr");
-  setRememberedScale(1);
 });
 afterEach(() => {
   document.body.replaceChildren();
-  setRememberedScale(1);
 });
 
 describe("describeNode", () => {
@@ -192,11 +189,6 @@ describe("clic sur un nœud et volet de détails", () => {
     await flush();
     expect(replay).toHaveBeenCalledWith({ id: "right", file: "right.ks" });
 
-    // Cliquer un chapitre dans la barre latérale ouvre aussi le volet de sa première scène.
-    const chapterTwo = r.querySelector<HTMLButtonElement>('.mh-flow-chapter-btn[data-g="1"]')!;
-    expect(chapterTwo.disabled).toBe(false);
-    chapterTwo.click();
-    expect(panel(r)?.dataset.node).toBe("mid");
   });
 });
 
@@ -247,130 +239,28 @@ describe("« Relire depuis ici »", () => {
   });
 });
 
-describe("pan, zoom et centrage dans l'écran", () => {
-  const stageOf = (r: HTMLElement) => r.querySelector<HTMLElement>(".mh-flow-stage")!;
-  const scrollerOf = (r: HTMLElement) => r.querySelector<HTMLElement>(".mh-flow-scroll")!;
-  const readout = (r: HTMLElement) => r.querySelector(".mh-flow-zoom-value")!.textContent;
-
-  it("la scène est dans un conteneur dimensionné au zoom ; la carte reste une région focalisable nommée", () => {
-    const r = render();
-    const layout = layoutOf(graph);
-    const sizer = r.querySelector<HTMLElement>(".mh-flow-sizer")!;
-    expect(sizer.parentElement).toBe(scrollerOf(r));
-    expect(stageOf(r).parentElement).toBe(sizer);
-    expect(sizer.style.width).toBe(`${layout.width}px`);
-    expect(stageOf(r).style.transform).toBe("scale(1)");
-    const s = scrollerOf(r);
-    expect(s.getAttribute("role")).toBe("region");
-    expect(s.getAttribute("aria-label")).toBe("Carte du scénario");
-    expect(s.tabIndex).toBe(0);
-    expect(readout(r)).toBe("100 %");
-  });
-
-  it("boutons + et − : zoom, pourcentage, bornes (boutons désactivés)", () => {
-    const r = render();
-    const plus = r.querySelector<HTMLButtonElement>(".mh-flow-zoom-in")!;
-    const minus = r.querySelector<HTMLButtonElement>(".mh-flow-zoom-out")!;
-    expect([plus.getAttribute("aria-label"), minus.getAttribute("aria-label")]).toEqual(["Zoom avant", "Zoom arrière"]);
-    plus.click();
-    expect(stageOf(r).style.transform).toBe(`scale(${ZOOM_STEP})`);
-    expect(readout(r)).toBe("125 %");
-    minus.click();
-    minus.click();
-    expect(readout(r)).toBe("80 %");
-    for (let i = 0; i < 20; i++) minus.click();
-    expect(minus.disabled).toBe(true);
-    expect(plus.disabled).toBe(false);
-    for (let i = 0; i < 40; i++) plus.click();
-    expect(plus.disabled).toBe(true);
-    expect(readout(r)).toBe("300 %");
-  });
-
-  it("le zoom est conservé à la réouverture de l'écran", () => {
-    const first = render();
-    first.querySelector<HTMLButtonElement>(".mh-flow-zoom-in")!.click();
-    first.querySelector<HTMLButtonElement>(".mh-flow-zoom-in")!.click();
-    const second = render();
-    expect(stageOf(second).style.transform).toBe(`scale(${ZOOM_STEP * ZOOM_STEP})`);
-    expect(readout(second)).toBe("156 %");
-  });
-
-  it("« Centrer » amène la vue sur le nœud courant (zoom conservé) ; la position initiale aussi", async () => {
-    const box = layoutOf(graph).nodes.find((n) => n.id === "mid")!;
+describe("centrage dans l'écran", () => {
+  it("« Ma position » amène la scène en cours au milieu ; inactif sans position", () => {
+    const scroll = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scroll;
     const r = render({ story: story({ visited: ["start", "mid"] }), currentScript: "mid" });
-    const s = scrollerOf(r);
-    await Promise.resolve();
-    // Position initiale : le nœud courant est centré (zone visible simulée 600 x 400).
-    const expectedTop = Math.max(0, box.y + box.height / 2 - 200);
-    expect(s.scrollTop).toBeCloseTo(expectedTop);
-
-    s.scrollTop = 0;
-    s.scrollLeft = 0;
+    scroll.mockClear();
     r.querySelector<HTMLButtonElement>(".mh-flow-center")!.click();
-    expect(s.scrollTop).toBeCloseTo(expectedTop);
-
-    // Avec un autre zoom, le centre du nœud, à l'échelle, est au centre de la zone visible.
-    r.querySelector<HTMLButtonElement>(".mh-flow-zoom-in")!.click();
-    s.scrollTop = 0;
-    r.querySelector<HTMLButtonElement>(".mh-flow-center")!.click();
-    expect(s.scrollTop).toBeCloseTo(Math.max(0, (box.y + box.height / 2) * ZOOM_STEP - 200));
-    expect(r.querySelector<HTMLButtonElement>(".mh-flow-center")!.getAttribute("aria-label")).toBe("Centrer sur ma position");
-  });
-
-  it("sans position courante (écran titre), « Centrer » est inactif", () => {
-    const r = render({ currentScript: null });
-    expect(r.querySelector<HTMLButtonElement>(".mh-flow-center")!.disabled).toBe(true);
-    const unknown = render({ currentScript: "absent-du-graphe" });
-    expect(unknown.querySelector<HTMLButtonElement>(".mh-flow-center")!.disabled).toBe(true);
-  });
-
-  it("Ctrl + molette et glissement agissent sur la carte rendue ; un glissement n'ouvre pas de volet", () => {
-    const r = render();
-    const s = scrollerOf(r);
-    s.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, ctrlKey: true, bubbles: true, cancelable: true, clientX: 100, clientY: 100 }));
-    expect(readout(r)).toBe("125 %");
-
-    const before = s.scrollTop;
-    s.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 1, pointerType: "mouse", clientX: 300, clientY: 300, bubbles: true }));
-    s.dispatchEvent(new PointerEvent("pointermove", { pointerId: 1, pointerType: "mouse", clientX: 300, clientY: 200, bubbles: true }));
-    s.dispatchEvent(new PointerEvent("pointerup", { pointerId: 1, pointerType: "mouse", clientX: 300, clientY: 200, bubbles: true }));
-    expect(s.scrollTop).toBe(before + 100);
-    node(r, "start").dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    expect(panel(r)).toBeNull(); // le clic qui suit un glissement est ignoré
-    node(r, "start").dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    expect(panel(r)).not.toBeNull();
-  });
-
-  it("libellés traduits (anglais, japonais)", () => {
-    setUiLanguage("en");
-    expect(render().querySelector(".mh-flow-zoom-in")!.getAttribute("aria-label")).toBe("Zoom in");
-    setUiLanguage("ja");
-    expect(render().querySelector(".mh-flow-center")!.getAttribute("aria-label")).toBe("現在地に移動");
+    expect(scroll).toHaveBeenCalledWith({ block: "center" });
+    expect(render({ currentScript: null }).querySelector<HTMLButtonElement>(".mh-flow-center")!.disabled).toBe(true);
+    delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
   });
 });
 
 describe("feuille de style des interactions", () => {
   const css = readFileSync(resolve(__dirname, "../../../src/ui/flowchart-view.css"), "utf8");
-  const rule = (selector: string): string => {
-    const m = css.match(new RegExp(`(?:^|\\n)${selector.replace(/[.[\]]/g, "\\$&")}\\s*\\{([^}]*)\\}`));
-    return m?.[1] ?? "";
-  };
 
-  it("la carte gère elle-même le glissement et le pincement (touch-action: none), la molette reste native", () => {
-    expect(rule(".mh-flow-scroll")).toMatch(/touch-action:\s*none/);
-    expect(rule(".mh-flow-scroll")).toMatch(/overflow:\s*auto/);
+  it("mouvement réduit et cibles tactiles", () => {
+    expect(css).toMatch(/prefers-reduced-motion: reduce/);
+    expect(css).toMatch(/pointer: coarse\)[\s\S]*min-height:\s*44px/);
   });
 
-  it("la scène est mise à l'échelle depuis son coin haut-gauche", () => {
-    expect(rule(".mh-flow-stage")).toMatch(/transform-origin:\s*0 0/);
-  });
-
-  it("mouvement réduit : pas d'animation d'ouverture ; boutons tactiles de 44 px", () => {
-    expect(css).toMatch(/prefers-reduced-motion: reduce\)\s*\{\s*\.mh-ui-flowchart > \.mh-flow-screen\s*\{\s*animation:\s*none/);
-    expect(css).toMatch(/pointer: coarse\)[\s\S]*\.mh-flow-tool\s*\{[^}]*width:\s*44px/);
-  });
-
-  it("les nœuds inertes (silhouettes, révélés non visités) n'ont pas le curseur d'un élément cliquable", () => {
+  it("les nœuds inertes n'ont pas le curseur d'un élément cliquable", () => {
     expect(css).toMatch(/\.mh-flow-node\[data-interactive="true"\]\s*\{\s*cursor:\s*pointer/);
     expect(css).not.toMatch(/\.mh-flow-node\s*\{[^}]*cursor:\s*pointer/);
   });

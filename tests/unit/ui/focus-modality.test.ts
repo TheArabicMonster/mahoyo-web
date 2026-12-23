@@ -130,3 +130,30 @@ describe("installFocusRingFallback (#257)", () => {
     expect(ring(button)).toBeNull();
   });
 });
+
+describe("sélection au survol", () => {
+  const hover = (el: Element, x: number): void => {
+    el.dispatchEvent(new MouseEvent("pointermove", { clientX: x, clientY: 1, bubbles: true }));
+  };
+
+  it("ne donne le focus ni à une fiche de sauvegarde ni depuis un bouton de son aperçu", () => {
+    dispose = installFirefox();
+    document.body.innerHTML =
+      '<article class="mh-sl-card" tabindex="0"></article><article class="mh-sl-card" tabindex="-1"><button></button></article>';
+    const [selected, other] = [...document.querySelectorAll<HTMLElement>("article")];
+    selected!.focus();
+    hover(other!, 2);
+    expect(document.activeElement).toBe(selected);
+    hover(other!.querySelector("button")!, 3);
+    expect(document.activeElement).toBe(selected);
+  });
+
+  it("ne retire pas le focus à un raccourci en cours de capture", () => {
+    dispose = installFirefox();
+    document.body.innerHTML = '<div class="mh-cfg"><button class="capturing"></button><button id="o"></button></div>';
+    const capturing = document.querySelector<HTMLElement>(".capturing")!;
+    capturing.focus();
+    hover(document.querySelector("#o")!, 4);
+    expect(document.activeElement).toBe(capturing);
+  });
+});

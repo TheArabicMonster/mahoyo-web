@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultShortcuts } from "@/core/shortcuts.js";
 import type { StoryGraph } from "@/core/story-graph.js";
 import { setUiLanguage } from "@/ui/i18n.js";
-import { setRememberedScale } from "@/ui/flowchart-viewport.js";
 import { DomUIManager } from "@/ui/ui-manager.js";
 import type { PlayerCommands, StoryProgress } from "@/ui/types.js";
 
@@ -37,7 +36,6 @@ describe("DomUIManager : flowchart interactif", () => {
 
   beforeEach(() => {
     setUiLanguage("fr");
-    setRememberedScale(1);
     document.body.innerHTML = '<div id="viewport"></div>';
     root = document.getElementById("viewport")!;
     startScript = vi.fn();

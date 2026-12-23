@@ -7,6 +7,7 @@ import { setUiLanguage } from "@/ui/i18n.js";
 import {
   computeNodeStates,
   labelLines,
+  layoutOf,
   renderFlowchartScreen,
   takenEdgeIndexes,
   visibleChoiceLabels,
@@ -95,16 +96,11 @@ describe("états des nœuds", () => {
     expect(revealed.get("left")).toBe("current");
   });
 
-  it("différencie chaque état sans dépendre de la couleur (forme, glyphe, texte accessible)", () => {
+  it("différencie chaque état sans dépendre de la couleur (forme, repère, texte accessible)", () => {
     const root = render({ story: played, currentScript: "left", revealAll: true });
     const state = (id: string) => nodeEl(root, id)!.dataset.state;
     expect([state("start"), state("teatime"), state("left"), state("right")]).toEqual(["finished", "visited", "current", "unvisited"]);
 
-    const glyph = (id: string) => nodeEl(root, id)!.querySelector(".mh-flow-glyph")?.textContent;
-    expect(glyph("start")).toBe("✓");
-    expect(glyph("teatime")).toBe("●");
-    expect(glyph("right")).toBe("○");
-    expect(glyph("left")).toBeUndefined(); // le courant a un repère à la place
     expect(nodeEl(root, "left")!.querySelector(".mh-flow-marker")).not.toBeNull();
 
     const labels = ["start", "teatime", "left", "right"].map((id) => nodeEl(root, id)!.getAttribute("aria-label"));
@@ -119,23 +115,22 @@ describe("états des nœuds", () => {
     expect(nodeEl(root, "menu")!.dataset.kind).toBe("choice");
     expect(nodeEl(root, "menu")!.getAttribute("aria-label")).toContain("choix de 2 options");
     expect(nodeEl(root, "teatime")!.dataset.kind).toBe("interlude");
-    expect(nodeEl(root, "teatime")!.getAttribute("aria-label")).toContain("interlude");
+    expect(nodeEl(root, "teatime")!.getAttribute("aria-label")).toContain("Interlude");
     const finale = nodeEl(root, "finale")!;
     expect(finale.dataset.kind).toBe("end");
     expect(finale.dataset.ending).toBe("reached");
     expect(finale.getAttribute("aria-label")).toContain("fin atteinte");
-    expect(finale.querySelector(".mh-flow-flag")?.textContent).toBe("⚑");
     // Une fin non atteinte garde sa forme mais ne se dit pas atteinte.
     expect(nodeEl(root, "iso")!.dataset.ending).toBe("pending");
   });
 
-  it("le nœud courant porte aria-current et le repère « Ici » ; les autres non", () => {
+  it("le nœud courant porte aria-current et le repère « Vous êtes ici » ; les autres non", () => {
     const root = render({ story: played, currentScript: "left" });
     const current = root.querySelectorAll('[aria-current]');
     expect(current).toHaveLength(1);
     expect(current[0]).toBe(nodeEl(root, "left"));
     expect(current[0]!.getAttribute("aria-current")).toBe("location");
-    expect(current[0]!.querySelector<HTMLElement>(".mh-flow-marker-text")?.dataset.text).toBe("Ici");
+    expect(current[0]!.querySelector<HTMLElement>(".mh-flow-marker")?.dataset.text).toBe("Vous êtes ici");
   });
 });
 
@@ -172,15 +167,8 @@ describe("anti-spoiler (mode par défaut)", () => {
 
   it("les libellés de choix ne s'affichent que sur l'arête empruntée", () => {
     const r = root();
-    const texts = [...r.querySelectorAll(".mh-flow-choice tspan")].map((t) => t.textContent);
+    const texts = [...r.querySelectorAll<HTMLElement>(".mh-flow-choice")].map((t) => t.dataset.text);
     expect(texts).toEqual(["LABEL-LEFT"]);
-  });
-
-  it("un chapitre sans nœud visité cache son titre", () => {
-    const r = root();
-    const groups = [...r.querySelectorAll<HTMLElement>(".mh-flow-group")];
-    expect(groups.map((g) => g.querySelector(".mh-flow-group-title")!.textContent)).toEqual(["TITLE-ONE", "???", "???"]);
-    expect(groups.filter((g) => g.dataset.locked === "true")).toHaveLength(2);
   });
 
   it("sans aucune progression, tout est silhouette (aucun texte du graphe)", () => {
@@ -198,31 +186,20 @@ describe("mode « révéler tout »", () => {
     for (const text of ["right", "finale", "iso", "TITLE-TWO", "TITLE-BONUS", "LABEL-LEFT", "LABEL-RIGHT", "thumb-right", "thumb-finale"]) {
       expect(html, text).toContain(text);
     }
-    expect(r.querySelectorAll(".mh-flow-group[data-locked]")).toHaveLength(0);
   });
 });
 
 describe("arêtes", () => {
-  it("marque parcourues les arêtes empruntées et estompe l'interlude partagé", () => {
+  it("marque parcourues les arêtes empruntées et relie l'interlude partagé", () => {
     const states = computeNodeStates(graph, played, "left", false);
     const taken = takenEdgeIndexes(graph, played, states);
     expect([...taken].sort()).toEqual([0, 1, 6]); // start>menu, menu>left, start>teatime
     const r = render({ story: played, currentScript: "left" });
     const edges = [...r.querySelectorAll<SVGElement>(".mh-flow-stage .mh-flow-edge")];
-    expect(edges).toHaveLength(graph.edges.length);
-    expect(edges.filter((e) => e.getAttribute("data-taken") === "true")).toHaveLength(3);
-    expect(edges.filter((e) => e.getAttribute("data-hub") === "true")).toHaveLength(2);
-    expect(edges.filter((e) => e.getAttribute("data-kind") === "conditional")).toHaveLength(1);
+    expect(edges.filter((e) => e.getAttribute("data-taken") === "true")).toHaveLength(2); // liens internes aux chapitres
+    expect(r.querySelector(".mh-flow-link .mh-flow-node[data-id='teatime']")).not.toBeNull();
   });
 
-  it("le survol d'un nœud éclaire ses arêtes", () => {
-    const r = render({ story: played, currentScript: "left" });
-    const hub = nodeEl(r, "teatime")!;
-    hub.dispatchEvent(new Event("pointerover", { bubbles: true }));
-    expect(r.querySelectorAll(".mh-flow-stage .mh-flow-edge.is-lit")).toHaveLength(2);
-    r.querySelector(".mh-flow-stage")!.dispatchEvent(new Event("pointerleave"));
-    expect(r.querySelectorAll(".mh-flow-stage .mh-flow-edge.is-lit")).toHaveLength(0);
-  });
 
   it("plusieurs options vers le même script : aucun libellé tant qu'on ne sait pas laquelle fut choisie", () => {
     const twin: StoryGraph = {
@@ -251,7 +228,7 @@ describe("vignettes", () => {
     const img = nodeEl(r, "left")!.querySelector("img")!;
     img.dispatchEvent(new Event("error"));
     expect(nodeEl(r, "left")!.querySelector("img")).toBeNull();
-    expect(nodeEl(r, "left")!.querySelector(".mh-flow-id")!.textContent).toBe("left");
+    expect(nodeEl(r, "left")!.querySelector<HTMLElement>(".mh-flow-name")!.dataset.text).toMatch(/^Scène \d+$/);
   });
 
   it("sans résolveur de vignette, aucune image", () => {
@@ -260,33 +237,42 @@ describe("vignettes", () => {
   });
 });
 
-describe("compteurs, légende et structure", () => {
+describe("compteurs et structure", () => {
   it("compte les scènes lues et les fins atteignables (jamais « x/4 »)", () => {
     const r = render({ story: played });
-    expect(r.querySelector('[data-counter="scenes"]')!.textContent).toBe("Scènes lues : 4/8");
+    expect(r.querySelector('[data-counter="scenes"]')!.textContent).toBe("Scènes lues : 4 sur 8");
     // Une seule fin atteignable depuis le début : `finale` ; `iso` est en section Bonus.
     expect(r.querySelector('[data-counter="endings"]')!.textContent).toBe("Fins atteintes : 0/1");
     const done = render({ story: story({ visited: ["finale"], endings: ["finale", "iso"] }) });
     expect(done.querySelector('[data-counter="endings"]')!.textContent).toBe("Fins atteintes : 1/1");
   });
 
-  it("légende : tous les états et types", () => {
+
+  it("section hors récit principal séparée avec son titre", () => {
     const r = render();
-    const ids = [...r.querySelectorAll<HTMLElement>(".mh-flow-legend-item")].map((li) => li.dataset.legend);
-    expect(ids).toEqual(["hidden", "unvisited", "visited", "finished", "current", "choice", "interlude", "end", "taken", "conditional"]);
+    expect(r.querySelector(".mh-flow-side")!.textContent).toBe("En marge du récit");
+    expect(layoutOf(graph).bands.filter((b) => b.side)).toHaveLength(1);
   });
 
-  it("section Bonus séparée avec son titre", () => {
+  it("un chapitre se replie, l'index le rouvre, « Replier les chapitres » agit sur tous", () => {
     const r = render();
-    expect(r.querySelector(".mh-flow-section-title")!.textContent).toBe("Bonus");
-    expect(r.querySelectorAll(".mh-flow-group[data-section='bonus']")).toHaveLength(1);
+    const sections = [...r.querySelectorAll<HTMLElement>(".mh-flow-chapter")];
+    const head = sections[0]!.querySelector<HTMLButtonElement>(".mh-flow-chapter-head")!;
+    head.click();
+    expect(head.getAttribute("aria-expanded")).toBe("false");
+    r.querySelector<HTMLButtonElement>(".mh-flow-rail-item")!.click();
+    expect(head.getAttribute("aria-expanded")).toBe("true");
+    const fold = r.querySelector<HTMLButtonElement>(".mh-flow-fold")!;
+    fold.click();
+    expect(sections.every((s) => s.classList.contains("is-closed"))).toBe(true);
+    expect(fold.textContent).toBe("Déplier les chapitres");
   });
 
-  it("titre, sous-titre japonais décoratif, région défilante et « Retour »", () => {
+  it("titre sans doublon japonais, région défilante et « Retour »", () => {
     const onBack = vi.fn();
     const r = render({}, onBack);
     expect(r.querySelector("#mh-flow-title")!.textContent).toBe("Flowchart");
-    expect(r.querySelector(".mh-flow-title-deco")!.getAttribute("aria-hidden")).toBe("true");
+    expect(r.querySelector(".mh-flow-title-deco")).toBeNull();
     expect(r.querySelector(".mh-flow-scroll")!.getAttribute("role")).toBe("region");
     expect(r.classList.contains("mh-ui-night")).toBe(true);
     r.querySelector<HTMLButtonElement>(".mh-flow-back")!.click();
@@ -296,8 +282,24 @@ describe("compteurs, légende et structure", () => {
   it("libellés traduits (anglais)", () => {
     setUiLanguage("en");
     const r = render({ story: played, currentScript: "left" });
-    expect(r.querySelector('[data-counter="scenes"]')!.textContent).toBe("Scenes read: 4/8");
-    expect(nodeEl(r, "left")!.getAttribute("aria-label")).toBe("Scene left, current position");
+    expect(r.querySelector('[data-counter="scenes"]')!.textContent).toBe("Scenes read: 4 of 8");
+    expect(nodeEl(r, "left")!.getAttribute("aria-label")).toMatch(/^Scene \d+, current position$/);
+  });
+});
+
+describe("arbre vertical", () => {
+  const box = (id: string) => layoutOf(graph).nodes.find((n) => n.id === id)!;
+
+  it("se lit de haut en bas, le tronc sur l'axe et les branches de part et d'autre", () => {
+    expect(box("menu").y).toBeGreaterThan(box("start").y);
+    expect(box("right").y).toBe(box("left").y);
+    expect(box("right").x).toBeGreaterThan(box("left").x);
+    expect(box("start").x).toBe(0);
+  });
+
+  it("« Retour » avec rappel Échap dans l'en-tête", () => {
+    const r = render();
+    expect(r.querySelector(".mh-flow-back-group kbd")!.textContent).toBe("Échap");
   });
 });
 
@@ -324,7 +326,8 @@ describe("libellés de choix", () => {
 describe("feuille de style", () => {
   const css = readFileSync(resolve(__dirname, "../../../src/ui/flowchart-view.css"), "utf8");
   const tokens = readFileSync(resolve(__dirname, "../../../src/ui/tokens.css"), "utf8");
-  const defined = new Set([...tokens.matchAll(/(--mh-[\w-]+)\s*:/g)].map((m) => m[1]!));
+  const dawn = readFileSync(resolve(__dirname, "../../../src/ui/theme.css"), "utf8");
+  const defined = new Set([...`${tokens}\n${dawn}`.matchAll(/(--mh-[\w-]+)\s*:/g)].map((m) => m[1]!));
   // Variables locales déclarées par la feuille elle-même.
   const local = new Set([...css.matchAll(/(--mh-[\w-]+)\s*:/g)].map((m) => m[1]!));
 
@@ -332,11 +335,6 @@ describe("feuille de style", () => {
     const used = [...css.matchAll(/var\((--mh-[\w-]+)(,)?/g)].map((m) => ({ name: m[1]!, fallback: m[2] === "," }));
     const unknown = used.filter((u) => !u.fallback && !defined.has(u.name) && !local.has(u.name));
     expect(unknown).toEqual([]);
-  });
-
-  it("le halo du courant utilise --mh-cyan-glint et les choix --mh-select", () => {
-    expect(css).toMatch(/\[data-state="current"\][^{]*\{[^}]*drop-shadow\([^)]*--mh-cyan-glint/);
-    expect(css).toMatch(/\[data-kind="choice"\] \.mh-flow-shape \{[^}]*--mh-select/);
   });
 
   it("ne référence aucune image du jeu", () => {

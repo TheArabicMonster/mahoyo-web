@@ -30,9 +30,9 @@ const status = (p: Partial<PlayerStatus> = {}): PlayerStatus => ({
 });
 
 describe("entrées du menu système (données)", () => {
-  it("l'ordre et les clés suivent ANALYSE_HUD_ORIGINAL §2.5, sans exitgame, avec flowchart et fullscreen", () => {
+  it("les grandes actions puis les secondaires, sans exitgame, avec flowchart et fullscreen", () => {
     expect(SYSTEM_MENU_ENTRIES.map((e) => e.id)).toEqual([
-      "save", "load", "config", "auto", "skip", "backlog", "flowchart", "graphic", "fullscreen", "title",
+      "save", "load", "backlog", "flowchart", "config", "auto", "skip", "graphic", "fullscreen", "title",
     ]);
     expect(SYSTEM_MENU_ENTRIES.map((e) => e.id as string)).not.toContain("exitgame");
   });
@@ -42,7 +42,7 @@ describe("entrées du menu système (données)", () => {
       setUiLanguage(lang);
       const root = renderSystemMenu({ commands: makeCommands(), getStatus: () => status(), confirmReturnToTitle: vi.fn() });
       const labels = [...root.querySelectorAll(".mh-sysmenu-entry")].map((b) => b.textContent);
-      expect(labels).toHaveLength(SYSTEM_MENU_ENTRIES.length);
+      expect(labels).toHaveLength(SYSTEM_MENU_ENTRIES.length + 1); // « Reprendre » en tête
       expect(labels.every((l) => l && !l.startsWith("systemMenu."))).toBe(true);
     }
     setUiLanguage("fr");
@@ -73,25 +73,25 @@ describe("renderSystemMenu", () => {
     document.body.appendChild(menu);
   });
 
-  it("énumère les boutons dans l'ordre : 10 entrées puis « Back » en dernier", () => {
+  it("énumère les boutons dans l'ordre : « Reprendre », 10 entrées puis le retour en dernier", () => {
     const buttons = [...menu.querySelectorAll<HTMLButtonElement>("button")];
     expect(buttons.map((b) => b.dataset.entry)).toEqual([
-      "save", "load", "config", "auto", "skip", "backlog", "flowchart", "graphic", "fullscreen", "title", "back",
+      "resume", "save", "load", "backlog", "flowchart", "config", "auto", "skip", "graphic", "fullscreen", "title", "back",
     ]);
     expect(buttons.map((b) => b.textContent)).toEqual([
-      "Sauvegarder", "Charger", "Config", "Auto", "Skip", "Historique", "Flowchart", "Masquer", "Plein écran", "Titre", "Retour",
+      "Reprendre", "Sauvegarder", "Charger", "Historique", "Flowchart", "Réglages", "Lecture auto", "Avance rapide",
+      "Masquer le texte", "Plein écran", "Écran titre", "Reprendre",
     ]);
     expect(buttons.every((b) => b.type === "button")).toBe(true);
   });
 
-  it("en-tête « Système » avec sous-titre décoratif aria-hidden, dialogue nommé par l'en-tête", () => {
-    expect(menu.querySelector(".mh-sysmenu-title")!.textContent).toBe("Système");
-    const deco = menu.querySelector(".mh-sysmenu-deco")!;
-    expect(deco.getAttribute("aria-hidden")).toBe("true");
+  it("en-tête « Pause » sans doublon japonais, dialogue nommé par l'en-tête", () => {
+    expect(menu.querySelector(".mh-sysmenu-title")!.textContent).toBe("Pause");
+    expect(menu.querySelector(".mh-sysmenu-deco")).toBeNull();
     expect(menu.getAttribute("role")).toBe("dialog");
     expect(menu.getAttribute("aria-modal")).toBe("true");
     const labelledBy = menu.getAttribute("aria-labelledby")!;
-    expect(menu.querySelector(`#${labelledBy}`)!.textContent).toContain("Système");
+    expect(menu.querySelector(`#${labelledBy}`)!.textContent).toContain("Pause");
   });
 
   it("save et load sont désactivés quand quickMenuLocked est vrai, le reste non", () => {
@@ -206,21 +206,21 @@ describe("renderSystemMenu", () => {
       return ev;
     };
 
-    it("le focus initial va à la première entrée utilisable, ou à Back si save/load sont verrouillés", () => {
+    it("le focus initial va à « Reprendre », même quand save/load sont verrouillés", () => {
       focusSystemMenu(menu);
-      expect(document.activeElement).toBe(entry("save"));
+      expect(document.activeElement).toBe(entry("resume"));
       current = status({ quickMenuLocked: true });
       syncSystemMenu(menu, current);
       focusSystemMenu(menu);
-      expect(document.activeElement).toBe(entry("config"));
+      expect(document.activeElement).toBe(entry("resume"));
     });
 
     it("Tab boucle : de Back vers la première entrée, et Maj+Tab dans l'autre sens", () => {
       entry("back").focus();
       const fwd = press(entry("back"), "Tab");
       expect(fwd.defaultPrevented).toBe(true);
-      expect(document.activeElement).toBe(entry("save"));
-      const back = press(entry("save"), "Tab", { shiftKey: true });
+      expect(document.activeElement).toBe(entry("resume"));
+      const back = press(entry("resume"), "Tab", { shiftKey: true });
       expect(back.defaultPrevented).toBe(true);
       expect(document.activeElement).toBe(entry("back"));
     });
@@ -233,14 +233,14 @@ describe("renderSystemMenu", () => {
     it("les flèches haut et bas déplacent le focus en boucle, en sautant les entrées désactivées", () => {
       current = status({ quickMenuLocked: true });
       syncSystemMenu(menu, current);
-      entry("config").focus();
-      press(entry("config"), "ArrowDown");
-      expect(document.activeElement).toBe(entry("auto"));
-      press(entry("auto"), "ArrowUp");
-      press(entry("config"), "ArrowUp");
+      entry("resume").focus();
+      press(entry("resume"), "ArrowDown");
+      expect(document.activeElement).toBe(entry("backlog"));
+      press(entry("backlog"), "ArrowUp");
+      press(entry("resume"), "ArrowUp");
       expect(document.activeElement).toBe(entry("back"));
       press(entry("back"), "ArrowDown");
-      expect(document.activeElement).toBe(entry("config"));
+      expect(document.activeElement).toBe(entry("resume"));
     });
   });
 });
@@ -311,7 +311,7 @@ describe("menu système dans DomUIManager", () => {
 
   it("le focus est donné à la première entrée à l'ouverture", () => {
     ui.show({ screen: "pause" });
-    expect(document.activeElement).toBe(q('[data-entry="save"]'));
+    expect(document.activeElement).toBe(q('[data-entry="resume"]'));
   });
 
   it("les bascules et le verrou suivent setStatus sans rouvrir l'écran", () => {
@@ -353,7 +353,58 @@ describe("menu système dans DomUIManager", () => {
     ui.show({ screen: "pause" });
     setUiLanguage("en");
     expect(q('[data-entry="save"]')!.textContent).toBe("Save");
-    expect(q(".mh-sysmenu-title")!.textContent).toBe("System");
+    expect(q(".mh-sysmenu-title")!.textContent).toBe("Pause");
     setUiLanguage("fr");
+  });
+});
+
+describe("flèches gauche et droite", () => {
+  it("passent d'une colonne à l'autre sans sortir du menu", () => {
+    const root = renderSystemMenu({
+      commands: {} as never,
+      getStatus: () => ({ mode: "normal", quickMenuLocked: false, saveLoadEnabled: true }) as never,
+      confirmReturnToTitle: () => {},
+    });
+    document.body.replaceChildren(root);
+    const btn = (id: string) => root.querySelector<HTMLButtonElement>(`[data-entry="${id}"]`)!;
+    const press = (key: string) => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    btn("resume").focus();
+    for (const [key, id] of [
+      ["ArrowRight", "flowchart"],
+      ["ArrowRight", "config"],
+      ["ArrowRight", "config"],
+      ["ArrowLeft", "flowchart"],
+      ["ArrowLeft", "resume"],
+      ["ArrowRight", "flowchart"],
+      ["ArrowDown", "auto"],
+      ["ArrowUp", "flowchart"],
+      ["ArrowRight", "config"],
+      ["ArrowDown", "skip"],
+      ["ArrowDown", "fullscreen"],
+      ["ArrowDown", "title"],
+    ] as const) {
+      press(key);
+      expect(document.activeElement, `${key} -> ${id}`).toBe(btn(id));
+    }
+  });
+});
+
+describe("retour au jeu", () => {
+  it("rejoue le dézoom à l'envers puis retire le menu ; sans image, rien à animer", async () => {
+    const { leaveSystemMenu } = await import("@/ui/system-menu.js");
+    const slot = document.createElement("div");
+    slot.innerHTML = '<section class="mh-sysmenu is-zooming"><img class="mh-sysmenu-image" src="data:,x"></section>';
+    document.body.replaceChildren(slot);
+    vi.useFakeTimers();
+    const done = vi.fn();
+    expect(leaveSystemMenu(slot, done)).toBe(true);
+    expect(slot.firstElementChild!.className).toBe("mh-sysmenu is-leaving");
+    expect(slot.firstElementChild!.hasAttribute("inert")).toBe(true);
+    vi.advanceTimersByTime(850);
+    expect(slot.childElementCount).toBe(0);
+    expect(done).toHaveBeenCalled();
+    vi.useRealTimers();
+    slot.innerHTML = '<section class="mh-sysmenu"></section>';
+    expect(leaveSystemMenu(slot, done)).toBe(false);
   });
 });

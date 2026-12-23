@@ -3,7 +3,7 @@ import { test, expect, type Page } from "@playwright/test";
 /**
  * FLOW-06 (#202) : pan, zoom, centrage, clic sur un nœud et « Relire depuis ici », à 1280×720.
  * Le graphe est un graphe factice original (aucun texte du jeu), servi à la place de `story-graph.json` ;
- * le script courant `1-0` (seul script des placeholders) est placé au niveau 30, donc bas dans la carte.
+ * le script courant `1-0` (seul script des placeholders) est placé au niveau 30, donc loin à droite dans la carte.
  */
 
 const ids = ["pre0", ...Array.from({ length: 29 }, (_, i) => `pre${i + 1}`), "1-0", "post1", "post2", "post3", "post4", "post5"];
@@ -40,7 +40,7 @@ const view = (page: Page) =>
   });
 
 test.describe("Flowchart : interactions (FLOW-06)", () => {
-  test("zoom (boutons, Ctrl + molette, clavier), pan (glisser, molette, flèches, Début)", async ({ page }) => {
+  test("zoom (boutons, Ctrl + molette, clavier), pan (glisser, molette horizontale, flèches, Début)", async ({ page }) => {
     await setup(page);
     await expect(scroller(page)).toBeFocused();
     expect((await view(page)).zoom).toBe("100");
@@ -58,23 +58,23 @@ test.describe("Flowchart : interactions (FLOW-06)", () => {
 
     await scroller(page).focus();
     await page.keyboard.press("Home");
-    await expect.poll(async () => (await view(page)).top).toBe(0);
+    await expect.poll(async () => (await view(page)).left).toBe(0);
     const before = await view(page);
     await page.mouse.move(box.x + 300, box.y + 300);
-    await page.mouse.wheel(0, 200);
-    await expect.poll(async () => (await view(page)).top).toBeGreaterThan(before.top + 100);
+    await page.mouse.wheel(200, 0);
+    await expect.poll(async () => (await view(page)).left).toBeGreaterThan(before.left + 100);
 
     const afterWheel = await view(page);
     await page.mouse.move(box.x + 400, box.y + 400);
     await page.mouse.down();
-    await page.mouse.move(box.x + 400, box.y + 300, { steps: 5 });
+    await page.mouse.move(box.x + 300, box.y + 400, { steps: 5 });
     await page.mouse.up();
-    expect((await view(page)).top).toBeCloseTo(afterWheel.top + 100, 0);
+    expect((await view(page)).left).toBeCloseTo(afterWheel.left + 100, 0);
 
     await scroller(page).focus();
-    const beforeKey = (await view(page)).top;
-    await page.keyboard.press("ArrowDown");
-    expect((await view(page)).top).toBe(beforeKey + 96);
+    const beforeKey = (await view(page)).left;
+    await page.keyboard.press("ArrowRight");
+    expect((await view(page)).left).toBe(beforeKey + 96);
     await page.keyboard.press("0");
     expect((await view(page)).zoom).toBe("100");
     await page.keyboard.press("-");
@@ -102,23 +102,21 @@ test.describe("Flowchart : interactions (FLOW-06)", () => {
         const n = document.querySelector('.mh-flow-stage .mh-flow-node[data-state="current"]')!.getBoundingClientRect();
         return { dx: n.x + n.width / 2 - (s.x + s.width / 2), dy: n.y + n.height / 2 - (s.y + s.height / 2) };
       });
-    // À l'ouverture, la position courante est déjà centrée.
+    // À l'ouverture, la position courante est déjà centrée (horizontalement : la carte tient en hauteur).
     const open = await centerOffset();
-    expect(Math.abs(open.dy)).toBeLessThan(5);
     expect(Math.abs(open.dx)).toBeLessThan(5);
 
     await scroller(page).focus();
     await page.keyboard.press("Home");
-    await expect.poll(async () => (await view(page)).top).toBe(0);
+    await expect.poll(async () => (await view(page)).left).toBe(0);
     await page.locator(".mh-flow-center").click();
-    await expect.poll(async () => Math.abs((await centerOffset()).dy)).toBeLessThan(5);
-    expect(Math.abs((await centerOffset()).dx)).toBeLessThan(5);
+    await expect.poll(async () => Math.abs((await centerOffset()).dx)).toBeLessThan(5);
 
     // Mouvement réduit : le défilement est immédiat.
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.keyboard.press("Home");
     await page.locator(".mh-flow-center").click();
-    expect(Math.abs((await centerOffset()).dy)).toBeLessThan(5);
+    expect(Math.abs((await centerOffset()).dx)).toBeLessThan(5);
   });
 
   test("clic : volet pour un nœud visité, rien pour une silhouette ; Échap ferme le volet puis l'écran", async ({ page }) => {

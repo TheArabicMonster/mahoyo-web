@@ -1,6 +1,6 @@
-import { decoKeyOf, t, type MessageKey } from "@/ui/i18n.js";
+import { t, type MessageKey } from "@/ui/i18n.js";
 import { NIGHT_CLASS, NIGHT_VEIL_CLASS } from "@/ui/night.js";
-import type { PlayerCommands, PlayerStatus } from "@/ui/types.js";
+import type { PauseInfo, PlayerCommands, PlayerStatus } from "@/ui/types.js";
 import "./system-menu.css";
 
 /**
@@ -62,6 +62,8 @@ function thenResume(ctx: SystemMenuContext, action: () => void): void {
 export const SYSTEM_MENU_ENTRIES: readonly SystemMenuEntry[] = [
   { id: "save", labelKey: "systemMenu.entry.save", lockedByQuickMenu: true, run: (c) => c.commands.openScreen("save") },
   { id: "load", labelKey: "systemMenu.entry.load", lockedByQuickMenu: true, run: (c) => c.commands.openScreen("load") },
+  { id: "backlog", labelKey: "systemMenu.entry.backlog", run: (c) => c.commands.openScreen("backlog") },
+  { id: "flowchart", labelKey: "systemMenu.entry.flowchart", run: (c) => c.commands.openScreen("flowchart") },
   { id: "config", labelKey: "systemMenu.entry.config", run: (c) => c.commands.openScreen("settings") },
   {
     id: "auto",
@@ -75,8 +77,6 @@ export const SYSTEM_MENU_ENTRIES: readonly SystemMenuEntry[] = [
     pressed: (s) => s.mode === "skip",
     run: (c) => thenResume(c, () => c.commands.setMode(c.getStatus().mode === "skip" ? "normal" : "skip")),
   },
-  { id: "backlog", labelKey: "systemMenu.entry.backlog", run: (c) => c.commands.openScreen("backlog") },
-  { id: "flowchart", labelKey: "systemMenu.entry.flowchart", run: (c) => c.commands.openScreen("flowchart") },
   { id: "graphic", labelKey: "systemMenu.entry.graphic", run: (c) => thenResume(c, () => c.commands.toggleUserHide()) },
   {
     id: "fullscreen",
@@ -96,11 +96,101 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: s
   return node;
 }
 
+/** Pictogrammes des actions secondaires (traits, `currentColor`). */
+const ICONS: Partial<Record<SystemMenuEntryId, string>> = {
+  flowchart: "M4 4h6v5H4zM14 15h6v5h-6zM7 9v8.5h7",
+  config: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8v4.4M9 14.8v4.4",
+  auto: "M8 5l11 7-11 7z",
+  skip: "M4 6l8 6-8 6zM13 6l8 6-8 6z",
+  graphic: "M3 12c4-7 14-7 18 0-4 7-14 7-18 0zM4 4l16 16",
+  fullscreen: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
+  title: "M4 11l8-7 8 7M6 10v10h12V10",
+};
+const BACK_ICON = "M15 5l-7 7 7 7";
+
+function icon(path: string): SVGSVGElement {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("class", "mh-sysmenu-icon");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const line = document.createElementNS(ns, "path");
+  line.setAttribute("d", path);
+  svg.appendChild(line);
+  return svg;
+}
+
+/** Entrées affichées en grand ; les autres vont dans la grille secondaire, « title » en pied d'écran. */
+const PRIMARY: ReadonlySet<SystemMenuEntryId> = new Set(["save", "load", "backlog"]);
+
+/** Image d'interface du fond (clé du manifeste). */
+export const PAUSE_ASSET_KEYS: readonly string[] = ["c_background"];
+
+export type PauseSummary = PauseInfo & { readonly label: string };
+
+/** Durée du fondu du texte avant le dézoom (même valeur dans la feuille de style). */
+const TEXT_FADE_MS = 150;
+
+/** Fiche de gauche : la scène (qui dézoome depuis le plein cadre), le chapitre, la dernière page. */
+function renderSummary(root: HTMLElement, info: PauseSummary): void {
+  const shot = el("div", "mh-sysmenu-shot");
+  shot.setAttribute("aria-hidden", "true");
+  const image = el("img", "mh-sysmenu-image");
+  image.alt = "";
+  shot.appendChild(image);
+
+  const caption = el("div", "mh-sysmenu-summary");
+  caption.appendChild(el("p", "mh-sysmenu-chapter", info.label));
+  if (info.quote) caption.appendChild(el("p", "mh-sysmenu-quote", info.quote));
+  if (info.total > 1) {
+    const row = el("div", "mh-sysmenu-progress");
+    const text = t("systemMenu.progress", { read: info.read, total: info.total });
+    const state = info.read <= 0 ? " is-empty" : info.read >= info.total ? " is-full" : "";
+    // Filet de lumière : nappe, trait pâle, halo, fil incandescent et tête, du plus lointain au plus proche.
+    const bar = el("div", `mh-sysmenu-bar${state}`);
+    bar.setAttribute("role", "progressbar");
+    bar.setAttribute("aria-label", text);
+    bar.setAttribute("aria-valuemin", "0");
+    bar.setAttribute("aria-valuemax", String(info.total));
+    bar.setAttribute("aria-valuenow", String(info.read));
+    bar.style.setProperty("--p", String(info.read / info.total));
+    for (const layer of ["aura", "track", "halo", "core", "spark"]) bar.appendChild(el("i", `mh-sysmenu-${layer}`));
+    // Le nombre lu est mis en valeur sans changer la phrase traduite.
+    const count = el("span", "mh-sysmenu-count");
+    const [before = "", after = ""] = t("systemMenu.progress", { read: "\u0000", total: info.total }).split("\u0000");
+    count.append(before, el("b", "mh-sysmenu-read", String(info.read)), after);
+    row.append(bar, count);
+    caption.appendChild(row);
+  }
+  root.append(shot, caption);
+
+  // Le dézoom part quand l'image est prête ; sans image, le menu s'affiche directement.
+  root.classList.add("is-waiting");
+  const ready = (zoom: boolean) => {
+    root.classList.remove("is-waiting");
+    if (zoom) root.classList.add("is-zooming");
+  };
+  // Le texte de la scène s'efface d'abord (voir la feuille de style) ; la photo, qui n'en a pas, le relaie.
+  const textGone = new Promise<void>((resolve) => setTimeout(resolve, TEXT_FADE_MS));
+  void info.image.then((url) => {
+    if (!url) return ready(false);
+    image.src = url;
+    const decoded = typeof image.decode === "function" ? image.decode() : Promise.resolve();
+    return Promise.all([decoded, textGone])
+      .then(() => ready(true))
+      .catch(() => ready(false));
+  });
+}
+
 /**
  * Construit le menu. `isEnabled` permet à l'appelant de suspendre les clics (chargement en cours).
  * Les états dépendant de `PlayerStatus` (verrou, auto, skip) sont posés par `syncSystemMenu`.
  */
-export function renderSystemMenu(ctx: SystemMenuContext, isEnabled: () => boolean = () => true): HTMLElement {
+export function renderSystemMenu(
+  ctx: SystemMenuContext,
+  isEnabled: () => boolean = () => true,
+  info?: PauseSummary,
+): HTMLElement {
   const root = el("section", "mh-sysmenu");
   root.setAttribute("role", "dialog");
   root.setAttribute("aria-modal", "true");
@@ -108,34 +198,43 @@ export function renderSystemMenu(ctx: SystemMenuContext, isEnabled: () => boolea
   const header = el("h2", "mh-sysmenu-head");
   header.id = "mh-sysmenu-title";
   header.appendChild(el("span", "mh-sysmenu-title", t("systemMenu.title")));
-  const deco = el("span", "mh-sysmenu-deco", t(decoKeyOf("systemMenu.title")));
-  deco.setAttribute("aria-hidden", "true");
-  header.appendChild(deco);
   root.setAttribute("aria-labelledby", header.id);
   root.appendChild(header);
+  if (info) renderSummary(root, info);
 
-  // Liste de boutons (pas de role="menu" : DESIGN §10), Tab parcourt les entrées puis « Back ».
-  const list = el("ul", "mh-sysmenu-list");
-  for (const entry of SYSTEM_MENU_ENTRIES) {
-    const li = el("li", "mh-sysmenu-item");
-    const btn = el("button", "mh-sysmenu-entry", t(entry.labelKey));
+  const button = (cls: string, id: string, label: string, run: () => void): HTMLButtonElement => {
+    const btn = el("button", cls, label);
     btn.type = "button";
-    btn.dataset.entry = entry.id;
-    if (entry.lockedByQuickMenu) btn.dataset.quickMenu = entry.id;
+    btn.dataset.entry = id;
     btn.addEventListener("click", () => {
-      if (isEnabled()) entry.run(ctx);
+      if (isEnabled()) run();
     });
+    return btn;
+  };
+  const resume = () => ctx.commands.closeScreen();
+
+  // Listes de boutons (pas de role="menu" : DESIGN §10), Tab les parcourt jusqu'au pied d'écran.
+  const main = el("ul", "mh-sysmenu-list mh-sysmenu-main");
+  const more = el("ul", "mh-sysmenu-list mh-sysmenu-more");
+  const item = (list: HTMLElement, btn: HTMLElement) => {
+    const li = el("li", "mh-sysmenu-item");
     li.appendChild(btn);
     list.appendChild(li);
+  };
+  item(main, button("mh-sysmenu-entry", "resume", t("systemMenu.resume"), resume));
+  let leave: HTMLButtonElement | null = null;
+  for (const entry of SYSTEM_MENU_ENTRIES) {
+    const btn = button("mh-sysmenu-entry", entry.id, t(entry.labelKey), () => entry.run(ctx));
+    if (entry.lockedByQuickMenu) btn.dataset.quickMenu = entry.id;
+    const path = ICONS[entry.id];
+    if (path) btn.prepend(icon(path));
+    if (entry.id === "title") leave = btn;
+    else item(PRIMARY.has(entry.id) ? main : more, btn);
   }
-  root.appendChild(list);
-
-  const back = el("button", "mh-sysmenu-back", t("common.back"));
-  back.type = "button";
-  back.dataset.entry = "back";
-  back.addEventListener("click", () => {
-    if (isEnabled()) ctx.commands.closeScreen();
-  });
+  root.append(main, more);
+  if (leave) root.appendChild(leave);
+  const back = button("mh-sysmenu-back", "back", t("systemMenu.resume"), resume);
+  back.prepend(icon(BACK_ICON));
   root.appendChild(back);
 
   root.addEventListener("keydown", (e) => onMenuKeyDown(root, e));
@@ -168,6 +267,33 @@ export function syncSystemMenu(root: ParentNode, status: Readonly<PlayerStatus>)
   }
 }
 
+/** Durée du retour au jeu : le dézoom inversé puis le raccord avec la scène (voir la feuille de style). */
+const LEAVE_MS = 850;
+
+/**
+ * Retour au jeu : la scène reprend le plein cadre avant que le menu disparaisse. Renvoie `false` quand
+ * il n'y a rien à animer (pas d'image, mouvement réduit) : l'appelant retire alors le menu lui-même.
+ */
+export function leaveSystemMenu(slot: HTMLElement, done: () => void): boolean {
+  const root = slot.querySelector<HTMLElement>(".mh-sysmenu");
+  if (!root?.querySelector(".mh-sysmenu-image[src]") || root.classList.contains("is-waiting")) return false;
+  const reduced =
+    document.documentElement.dataset.reduceMotion === "true" ||
+    (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce), (orientation: portrait)").matches);
+  if (reduced) return false;
+  if (document.activeElement instanceof HTMLElement && root.contains(document.activeElement)) document.activeElement.blur();
+  // Le menu qui s'efface ne doit plus rien recevoir (ni clic, ni touche, ni lecteur d'écran).
+  root.setAttribute("inert", "");
+  root.setAttribute("aria-hidden", "true");
+  root.classList.remove("is-zooming");
+  root.classList.add("is-leaving");
+  setTimeout(() => {
+    root.remove();
+    done();
+  }, LEAVE_MS);
+  return true;
+}
+
 /** Pose (ou retire) le voile bleu nuit sur le slot : seulement quand il contient le menu. */
 export function syncSystemMenuVeil(slot: HTMLElement): void {
   const filled = slot.childElementCount > 0;
@@ -181,7 +307,35 @@ export function focusSystemMenu(root: ParentNode): void {
   first?.focus();
 }
 
-/** Piège de focus (Tab boucle) et navigation par flèches haut/bas, Début/Fin. */
+/**
+ * Voisin latéral : la colonne principale est à gauche de la grille à deux colonnes. Les rangs se
+ * correspondent ; au bord, le focus ne bouge pas.
+ */
+function sideNeighbour(root: HTMLElement, from: Element | null, right: boolean): HTMLButtonElement | null {
+  const main = [...root.querySelectorAll<HTMLButtonElement>(`.mh-sysmenu-main ${SELECTOR_BUTTONS}`)];
+  const more = [...root.querySelectorAll<HTMLButtonElement>(`.mh-sysmenu-more ${SELECTOR_BUTTONS}`)];
+  const inMain = main.indexOf(from as HTMLButtonElement);
+  if (inMain !== -1) return right ? (more[Math.min(inMain * 2, more.length - 2)] ?? null) : null;
+  const i = more.indexOf(from as HTMLButtonElement);
+  if (i === -1) return null;
+  if (right) return i % 2 === 0 ? (more[i + 1] ?? null) : null;
+  return i % 2 === 1 ? more[i - 1]! : (main[Math.min(i / 2, main.length - 1)] ?? null);
+}
+
+/**
+ * Haut et bas dans la grille : on reste dans sa colonne. Au-delà du premier ou du dernier rang, on sort
+ * de la grille (liste principale au-dessus, « Écran titre » en dessous). `null` hors de la grille.
+ */
+function verticalNeighbour(buttons: readonly HTMLButtonElement[], from: Element | null, down: boolean): HTMLButtonElement | null {
+  const more = buttons.filter((b) => b.closest(".mh-sysmenu-more"));
+  const i = more.indexOf(from as HTMLButtonElement);
+  if (i === -1) return null;
+  const same = more[i + (down ? 2 : -2)];
+  if (same) return same;
+  return buttons[down ? buttons.indexOf(more[more.length - 1]!) + 1 : buttons.indexOf(more[0]!) - 1] ?? null;
+}
+
+/** Piège de focus (Tab boucle) et navigation par flèches, Début/Fin. */
 function onMenuKeyDown(root: HTMLElement, e: KeyboardEvent): void {
   if (e.altKey || e.ctrlKey || e.metaKey) return;
   const buttons = [...root.querySelectorAll<HTMLButtonElement>(SELECTOR_BUTTONS)];
@@ -195,12 +349,23 @@ function onMenuKeyDown(root: HTMLElement, e: KeyboardEvent): void {
       else if (e.shiftKey && index === 0) next = last;
       else if (!e.shiftKey && index === last) next = 0;
       break;
+    case "ArrowLeft":
+    case "ArrowRight": {
+      // Même au bord, la flèche reste dans le menu (elle ne recule pas la lecture derrière lui).
+      e.preventDefault();
+      e.stopPropagation();
+      sideNeighbour(root, document.activeElement, e.key === "ArrowRight")?.focus();
+      return;
+    }
     case "ArrowDown":
-      next = index === -1 || index === last ? 0 : index + 1;
+    case "ArrowUp": {
+      const down = e.key === "ArrowDown";
+      const target = verticalNeighbour(buttons, document.activeElement, down);
+      if (target) next = buttons.indexOf(target);
+      else if (down) next = index === -1 || index === last ? 0 : index + 1;
+      else next = index <= 0 ? last : index - 1;
       break;
-    case "ArrowUp":
-      next = index <= 0 ? last : index - 1;
-      break;
+    }
     case "Home":
       next = 0;
       break;

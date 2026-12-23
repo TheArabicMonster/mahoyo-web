@@ -99,6 +99,8 @@ export interface PlayerCommands {
   updateSettings(patch: Partial<GameSettings>): void;
   resetSettings(): void;
   toggleFullscreen(): void;
+  /** Rejoue à la suite les voix d'une page de l'historique. */
+  replayVoices?(voices: readonly string[]): void;
   /** Joue un bip de test au volume SE courant. */
   testSe(): void;
   /** Préchargement opportuniste sur intention UI (survol / focus Titre, Flowchart, Charger). */
@@ -153,10 +155,23 @@ export type SaveSlot = {
   } | null;
 };
 
+/** Ce que le menu « Pause » rappelle de la partie en cours. */
+export type PauseInfo = {
+  /** Image de la scène sans texte (URL `data:`), ou `null` si la capture a échoué. */
+  image: Promise<string | null>;
+  scriptFile: string;
+  sceneTitle?: string;
+  /** Dernière page de texte lue. */
+  quote: string;
+  /** Scènes lues / total du chapitre courant. */
+  read: number;
+  total: number;
+};
+
 export type BacklogEntry = {
   text: string;
-  /** Voix rejouable, si présente. */
-  voice?: string;
+  /** Voix installées de la page, dans l'ordre de lecture (absent = rien à réécouter). */
+  voices?: readonly string[];
 };
 
 // ── Écrans ──
@@ -169,14 +184,18 @@ export type UIView =
       screen: "title";
       scripts: readonly ScriptSummary[];
       hasContinue: boolean;
+      /** Reprise automatique, rappelée sous « Continuer ». */
+      resume?: { scriptFile: string; sceneTitle?: string; timestamp: number };
       /**
        * `ScriptSummary.id` des chapitres déverrouillés pour Extra > Archive (règle : `unlockedChapterIds`).
        * Absent : tous les chapitres sont proposés.
        */
       unlockedChapters?: readonly string[];
+      /** Réglages rapides en haut à droite (son coupé, langue). Absent : pas de commandes. */
+      quick?: { audio: GameSettings["audio"]; language: GameLanguage; languages: readonly GameLanguage[] };
     }
   | { screen: "game" }
-  | { screen: "pause" }
+  | { screen: "pause"; info?: PauseInfo }
   | { screen: "save" | "load"; slots: readonly SaveSlot[] }
   | { screen: "settings"; settings: Readonly<GameSettings>; availableLanguages: readonly GameLanguage[] }
   | { screen: "backlog"; entries: readonly BacklogEntry[] }
@@ -199,6 +218,9 @@ export type UIView =
       thumbnail?: (key: string) => string | null;
     };
 
+/** Action confirmée : la boîte en tire les libellés et l'icône de ses deux boutons. */
+export type ConfirmAction = "returnToTitle" | "overwriteSave" | "deleteSave" | "load" | "skipRead" | "reset" | "replay";
+
 /** Options de `UIManager.confirm` (HUD-05, #190). */
 export interface ConfirmOptions {
   /**
@@ -206,6 +228,8 @@ export interface ConfirmOptions {
    * écrasement), `"yes"` pour une action sans perte (charger).
    */
   defaultButton?: "yes" | "no";
+  /** Absente : boutons génériques Oui / Non. */
+  action?: ConfirmAction;
 }
 
 export interface ToastAction {

@@ -31,6 +31,12 @@ describe("toast.css", () => {
     expect(toast).toMatch(/min-height:\s*3\.75rem/);
   });
 
+  it("monte en haut au centre sur les écrans Charger / Sauvegarder", () => {
+    const host = block('.mh-ui-overlay:is([data-screen="save"], [data-screen="load"]) > .mh-toast-host');
+    expect(host).toMatch(/justify-content:\s*flex-start/);
+    expect(host).toMatch(/align-items:\s*center/);
+  });
+
   it("utilise le token --mh-toast-fill, qui existe", () => {
     expect(block(".mh-toast")).toContain("var(--mh-toast-fill");
     expect(tokens).toMatch(/--mh-toast-fill:\s*#587888/);

@@ -1,0 +1,20 @@
+/*
+ * Socle de la refonte des menus (docs/PLAN_REFONTE_UI.md, étape 1), dans la palette du jeu d'origine
+ * (tokens.css) sur le fond « nuit bleue » de night.css. Coins « galet » de 10 et 6 px ; la surbrillance
+ * (menu-light.css) comme repère de survol et de focus.
+ */
+:root {
+  --mh-theme-ink: #eef4f5;
+  --mh-theme-ink-soft: #a9c8cc;
+  --mh-theme-panel: rgb(21 31 43 / 0.8);
+  --mh-theme-panel-2: rgb(86 208 223 / 0.1);
+  --mh-theme-line: rgb(89 143 149 / 0.24);
+  --mh-theme-accent: #5fcfc5;
+  --mh-theme-accent-fill: #33a9a9;
+  --mh-theme-accent-ink: #04080e;
+  --mh-theme-solid: #132337;
+  --mh-theme-danger: #ff9f9c;
+  --mh-radius: 10px;
+  --mh-radius-control: 6px;
+  --mh-glow: 0 0 0.28em #83e4ff, 0 0 0.8em #239acb;
+}

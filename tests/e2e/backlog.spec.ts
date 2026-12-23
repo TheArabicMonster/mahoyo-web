@@ -3,9 +3,7 @@ import { test, expect, type Page } from "@playwright/test";
 /**
  * HUD-12 (#201) : écran d'historique plein cadre à 1280×720 (docs/ANALYSE_HUD_ORIGINAL.md §2.6, écart E13).
  * Les placeholders n'ont pas les images d'interface : c'est le repli CSS qui est mesuré.
- * Les barres de défilement natives sont réactivées (Playwright les masque en mode headless).
  */
-test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
 
 async function startGame(page: Page): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -40,18 +38,14 @@ test.describe("Historique (HUD-12)", () => {
     }
   });
 
-  test("mise en page, clavier, fermeture", async ({ page, browserName }) => {
-    // La géométrie de cet écran inclut un ascenseur natif de 39 px imposé par
-    // `::-webkit-scrollbar` (Chromium). Firefox applique sa propre largeur (0 px en overlay) :
-    // la mesure n'a de sens que dans Chromium, comme documenté dans le README.
-    test.skip(browserName !== "chromium", "ascenseur natif 39 px (::-webkit-scrollbar) : Chromium uniquement");
+  test("mise en page, clavier, fermeture", async ({ page }) => {
     await startGame(page);
     await readPages(page, 20);
     await openFromMenu(page);
     const bl = page.locator(".mh-bl");
     await expect(bl).toBeVisible();
     await expect(page.locator("#ui-menu")).toHaveClass(/mh-ui-night/);
-    await expect(page.locator(".mh-bl-title")).toHaveText("Back Log");
+    await expect(page.locator(".mh-bl-title")).toHaveText("Historique");
     await expect(page.locator("ol.mh-bl-list")).toHaveAttribute("aria-label", "Historique");
 
     // Mesures dans le repère logique du #viewport (1280×720), tolérance 1 %.
@@ -63,39 +57,28 @@ test.describe("Historique (HUD-12)", () => {
       };
       const scroll = document.querySelector<HTMLElement>(".mh-bl-scroll")!;
       const entry = document.querySelector<HTMLElement>(".mh-bl-entry")!;
-      const text = [...document.querySelectorAll(".mh-bl-entry")].map((e) => {
-        const range = document.createRange();
-        range.selectNodeContents(e);
-        return range.getBoundingClientRect().right - vp.left;
-      });
       return {
         scroll: r(scroll),
-        scrollbar: scroll.offsetWidth - scroll.clientWidth,
-        textRight: Math.max(...text),
         fontSize: parseFloat(getComputedStyle(entry).fontSize),
         lineHeight: parseFloat(getComputedStyle(entry).lineHeight),
         userSelect: getComputedStyle(entry).userSelect,
-        btns: [...document.querySelectorAll(".mh-bl-btn")].map(r),
+        btns: [...document.querySelectorAll(".mh-bl-action")].map(r),
         focusOnList: document.activeElement === scroll,
         overflows: scroll.scrollHeight > scroll.clientHeight,
       };
     });
     const px = (v: number, target: number) => expect(Math.abs(v - target)).toBeLessThanOrEqual(1280 * 0.01);
-    px(m.scroll.x, 177); // texte : x 177 @720
-    px(m.scroll.r, 1172); // ascenseur : bord droit x 1172
-    px(m.scroll.y, 85); // ascenseur : y 85 à 651
-    px(m.scroll.b, 651);
-    expect(Math.abs(m.scrollbar - 39)).toBeLessThanOrEqual(1); // ascenseur de 39 px
-    expect(m.textRight).toBeLessThanOrEqual(1064); // le texte ne passe pas sous l'ascenseur
-    expect(m.fontSize).toBeCloseTo(33.6, 1); // même corps que le texte de jeu
-    expect(m.lineHeight).toBeCloseTo(50.4, 1);
+    px(m.scroll.x, 210); // colonne centrée
+    px(m.scroll.r, 1070);
+    px(m.scroll.y, 104);
+    px(m.scroll.b, 634);
+    expect(m.fontSize).toBeCloseTo(24.2, 1);
+    expect(m.lineHeight).toBeCloseTo(36.3, 1);
     expect(m.userSelect).toBe("text");
     expect(m.btns).toHaveLength(3);
-    for (const b of m.btns) {
-      px(b.y, 667); // boutons ronds : y 667 à 699
-      expect(Math.abs(b.w - 33)).toBeLessThanOrEqual(1);
-      expect(Math.abs(b.h - 33)).toBeLessThanOrEqual(1);
-    }
+    for (const b of m.btns) expect(b.h).toBeGreaterThanOrEqual(43);
+    expect(m.btns[2]!.y).toBeGreaterThan(640); // « Retour » en bas
+    expect(m.btns[2]!.r).toBeGreaterThan(1100); // et à droite
     expect(m.focusOnList).toBe(true);
     expect(m.overflows).toBe(true);
 
@@ -115,7 +98,7 @@ test.describe("Historique (HUD-12)", () => {
     await expect.poll(top).toBeGreaterThan(0);
     await page.keyboard.press("Tab");
     const outline = await page.evaluate(() => getComputedStyle(document.activeElement!).outlineStyle);
-    expect(outline).toBe("solid");
+    expect(outline).toBe("none"); // repère : feuille, sans cadre
 
     // Fermer (bouton) puis Échap : retour au menu, puis au jeu.
     await page.locator(".mh-bl-close").click();

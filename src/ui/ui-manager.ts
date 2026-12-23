@@ -7,13 +7,13 @@ import {
 import type { Ms } from "@/kag/events.js";
 import type {
   BacklogEntry,
+  PauseInfo,
   ConfirmOptions,
   GameLanguage,
   GameSettings,
   PlayerCommands,
   PlayerStatus,
   SaveSlot,
-  ScriptSummary,
   ToastAction,
   UIManager,
   UIView,
@@ -25,11 +25,11 @@ import type { SoundEngine } from "@/renderer/audio-manager.js";
 import { createConfigScreen, type ConfigScreen, type SettingsTab } from "@/ui/config-screen.js";
 import { openConfirmDialog, type ConfirmDialog } from "@/ui/confirm-dialog.js";
 import { getUiLanguage, onUiLanguageChange, t } from "@/ui/i18n.js";
-import { createSaveLoadScreen, type SaveLoadScreen, type SaveTransferActions } from "@/ui/save-load-screen.js";
+import { createSaveLoadScreen, sceneLabel, type SaveLoadScreen, type SaveTransferActions } from "@/ui/save-load-screen.js";
 import { ToastStack } from "@/ui/toast.js";
-import { renderFlowchartScreen } from "@/ui/flowchart-view.js";
+import { FLOW_ASSET_KEYS, renderFlowchartScreen } from "@/ui/flowchart-view.js";
 import { syncNightDemo } from "@/ui/night.js";
-import { focusSystemMenu, renderSystemMenu, syncSystemMenu, syncSystemMenuVeil } from "@/ui/system-menu.js";
+import { focusSystemMenu, leaveSystemMenu, renderSystemMenu, syncSystemMenu, syncSystemMenuVeil, PAUSE_ASSET_KEYS } from "@/ui/system-menu.js";
 import { createTitleScreen, TITLE_ASSET_KEYS } from "@/ui/title-screen.js";
 import { createTouchControls, type TouchControls } from "@/ui/touch-controls.js";
 import { createUiAssets, UI_ASSET_KEYS, type UiAssets, type UiImageSource } from "@/ui/ui-assets.js";
@@ -149,12 +149,15 @@ export class DomUIManager implements UIManager {
   private cleanups: (() => void)[] = [];
   private previousDocumentLang: string | null = null;
   private readonly uiAssets: UiAssets;
+  /** Des voix sont installées : leur volume apparaît dans la configuration. */
+  private readonly hasVoices: boolean;
   private readonly saveTransfer: SaveTransferActions | undefined;
   private readonly cgGallery: CgGallerySource | undefined;
   private readonly soundGallery: SoundGallerySource | undefined;
 
   constructor(options: DomUIManagerOptions = {}) {
     this.uiAssets = createUiAssets(options.resolver);
+    this.hasVoices = options.resolver?.hasVoices?.() ?? false;
     this.saveTransfer = options.saveTransfer;
     this.cgGallery = options.cgGallery;
     this.soundGallery = options.soundGallery;
@@ -172,7 +175,7 @@ export class DomUIManager implements UIManager {
     this.overlay = existing ?? h("div");
     this.overlay.id = "ui-overlay";
     this.overlay.classList.add("mh-ui-overlay");
-    this.uiAssets.apply(this.overlay, [...UI_ASSET_KEYS, ...TITLE_ASSET_KEYS]);
+    this.uiAssets.apply(this.overlay, [...UI_ASSET_KEYS, ...TITLE_ASSET_KEYS, ...PAUSE_ASSET_KEYS, ...FLOW_ASSET_KEYS]);
     this.applyLang();
     this.overlay.replaceChildren();
     this.menu = this.slot("ui-menu", "mh-ui-menu");
@@ -270,7 +273,8 @@ export class DomUIManager implements UIManager {
     this.saveLoad = null;
     this.menu.replaceChildren();
     this.flowchart.replaceChildren();
-    this.pause.replaceChildren();
+    const leaving = view.screen === "game" && leaveSystemMenu(this.pause, () => syncSystemMenuVeil(this.pause));
+    if (!leaving) this.pause.replaceChildren();
     syncNightDemo(this.menu, view.screen);
     this.overlay.dataset.screen = view.screen;
 
@@ -278,10 +282,10 @@ export class DomUIManager implements UIManager {
       case "game":
         break;
       case "title":
-        this.renderTitle(view.scripts, view.hasContinue, view.unlockedChapters);
+        this.renderTitle(view);
         break;
       case "pause":
-        if (this.commands) this.pause.appendChild(this.renderSystemMenu(this.commands));
+        if (this.commands) this.pause.appendChild(this.renderSystemMenu(this.commands, view.info));
         break;
       case "save":
       case "load":
@@ -360,8 +364,7 @@ export class DomUIManager implements UIManager {
     this.resolveConfirm(false);
     const dialog = openConfirmDialog(this.overlay, {
       message,
-      yesLabel: t("common.yes"),
-      noLabel: t("common.no"),
+      action: options?.action,
       defaultButton: options?.defaultButton,
     });
     this.confirmDialog = dialog;
@@ -469,9 +472,6 @@ export class DomUIManager implements UIManager {
     // Menu système : verrou du menu rapide, bascules auto et skip.
     syncSystemMenu(this.pause, this.status);
     this.touch?.sync(this.view.screen, this.status);
-    if (inGame && this.status.canRollback) {
-      this.statusEl.appendChild(h("span", "mh-ui-badge mh-ui-badge-rollback", "↶"));
-    }
   }
 
   // ── Galerie CG (HUD-15, #208) ──
@@ -550,7 +550,8 @@ export class DomUIManager implements UIManager {
 
   // ── Écrans ──
 
-  private renderTitle(scripts: readonly ScriptSummary[], hasContinue: boolean, unlockedChapters?: readonly string[]): void {
+  private renderTitle(title: Extract<UIView, { screen: "title" }>): void {
+    const { scripts, hasContinue, resume, unlockedChapters, quick } = title;
     // Les actions passent par la garde `inputEnabled` (entrées bloquées pendant un chargement).
     const run = (fn: (c: PlayerCommands) => void): void => {
       if (this.inputEnabled && this.commands) fn(this.commands);
@@ -558,8 +559,29 @@ export class DomUIManager implements UIManager {
     const screen = createTitleScreen({
       scripts,
       hasContinue,
+      ...(resume ? { resumeLabel: `${sceneLabel(resume)} · ${new Intl.DateTimeFormat(quick?.language ?? "fr", { dateStyle: "long", timeStyle: "short" }).format(resume.timestamp)}` } : {}),
       unlockedChapters,
       uiAssets: this.uiAssets,
+      // La vue est mise à jour avant la commande : un changement de langue la redessine aussitôt.
+      ...(quick
+        ? {
+            quick: {
+              muted: quick.audio.muted,
+              language: quick.language,
+              languages: quick.languages,
+              setMuted: (muted: boolean) =>
+                run((c) => {
+                  quick.audio = { ...quick.audio, muted };
+                  c.updateSettings({ audio: quick.audio });
+                }),
+              setLanguage: (language: GameLanguage) =>
+                run((c) => {
+                  quick.language = language;
+                  c.updateSettings({ language });
+                }),
+            },
+          }
+        : {}),
       actions: {
         start: (file) => run((c) => c.startScript(file)),
         startChapter: (file) => run((c) => c.startScript(file)),
@@ -579,17 +601,18 @@ export class DomUIManager implements UIManager {
     screen.focusMenu();
   }
 
-  private renderSystemMenu(commands: PlayerCommands): El {
+  private renderSystemMenu(commands: PlayerCommands, info?: PauseInfo): El {
     return renderSystemMenu(
       {
         commands,
         getStatus: () => this.status,
         confirmReturnToTitle: () =>
-          void this.confirm(t("confirm.returnToTitle")).then((ok) => {
+          void this.confirm(t("confirm.returnToTitle"), { action: "returnToTitle" }).then((ok) => {
             if (ok) commands.returnToTitle();
           }),
       },
       () => this.inputEnabled,
+      info ? { ...info, label: sceneLabel(info) } : undefined,
     );
   }
 
@@ -608,7 +631,7 @@ export class DomUIManager implements UIManager {
     const screen = createSaveLoadScreen({
       mode,
       commands: this.commands!,
-      confirm: (message, options) => this.confirm(message, options),
+      confirm: (message, options) => this.confirm(message, { ...options, action: "load" }),
       toast: (message) => this.toast(message),
       transfer: this.saveTransfer,
       isInputEnabled: () => this.inputEnabled,
@@ -623,11 +646,12 @@ export class DomUIManager implements UIManager {
     const screen = createConfigScreen(settings, availableLanguages, {
       commands: this.commands!,
       isInputEnabled: () => this.inputEnabled,
-      confirm: (message, options) => this.confirm(message, options),
+      confirm: (message, options) => this.confirm(message, { ...options, action: "reset" }),
       setView: (view) => {
         this.view = view;
       },
       initialTab: this.settingsTab,
+      hasVoices: this.hasVoices,
       onTabChange: (tab) => {
         this.settingsTab = tab;
       },
@@ -657,7 +681,7 @@ export class DomUIManager implements UIManager {
         revealAll: view.revealAll ?? false,
         thumbnail: view.thumbnail,
         // « Relire depuis ici » (#202) : confirmation puis `startScript` (même garde que le titre).
-        confirm: (message, options) => this.confirm(message, options),
+        confirm: (message, options) => this.confirm(message, { ...options, action: "replay" }),
         replay: (node) => {
           if (this.inputEnabled) this.commands?.startScript(node.file);
         },
@@ -934,7 +958,7 @@ export class DomUIManager implements UIManager {
         this.commands.openScreen("backlog");
         break;
       case "returnTitle":
-        void this.confirm(t("confirm.returnToTitle")).then((ok) => {
+        void this.confirm(t("confirm.returnToTitle"), { action: "returnToTitle" }).then((ok) => {
           if (ok) this.commands?.returnToTitle();
         });
         break;

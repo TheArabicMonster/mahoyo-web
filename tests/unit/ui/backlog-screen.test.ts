@@ -8,10 +8,10 @@ import type { BacklogEntry, PlayerCommands } from "@/ui/types.js";
 
 /** HUD-12 (#201) : écran d'historique plein cadre. jsdom ne calcule pas la mise en page : on pilote `scrollTop`. */
 
-const ENTRIES: BacklogEntry[] = [{ text: "Première page." }, { text: "Deuxième page.", voice: "v2" }, { text: "Troisième page." }];
+const ENTRIES: BacklogEntry[] = [{ text: "Première page." }, { text: "Deuxième page.", voices: ["v2"] }, { text: "Troisième page." }];
 
 function setup(entries: readonly BacklogEntry[] = ENTRIES) {
-  const commands = { closeScreen: vi.fn() };
+  const commands = { closeScreen: vi.fn(), replayVoices: vi.fn() };
   const screen: BacklogScreen = createBacklogScreen({ entries, commands });
   document.body.appendChild(screen.element);
   screen.mount();
@@ -33,32 +33,37 @@ beforeEach(() => {
 afterEach(() => setUiLanguage("fr"));
 
 describe("BacklogScreen", () => {
-  it("rend une boîte de dialogue nommée « Back Log » avec un sous-titre japonais décoratif", () => {
+  it("rend une boîte de dialogue nommée « Historique » sans doublon japonais", () => {
     const { screen, q } = setup();
     expect(screen.element.getAttribute("role")).toBe("dialog");
     expect(screen.element.getAttribute("aria-modal")).toBe("true");
-    expect(q(".mh-bl-title").textContent).toBe("Back Log");
+    expect(q(".mh-bl-title").textContent).toBe("Historique");
     expect(screen.element.getAttribute("aria-labelledby")).toBe(q(".mh-bl-title").id);
-    expect(q(".mh-bl-deco").textContent).toBe("履歴");
-    expect(q(".mh-bl-deco").getAttribute("aria-hidden")).toBe("true");
+    expect(screen.element.querySelector(".mh-bl-deco")).toBeNull();
   });
 
-  it("la liste est un <ol> nommé qui contient une <li> par page, voix conservée", () => {
+  it("la liste est un <ol> nommé qui contient une <li> par page, réécoute sur les seules pages avec voix", () => {
     const { q } = setup();
     const ol = q("ol.mh-bl-list");
     expect(ol.getAttribute("aria-label")).toBe("Historique");
     const items = [...ol.querySelectorAll("li")];
-    expect(items.map((li) => li.textContent)).toEqual(ENTRIES.map((e) => e.text));
-    expect(items[1]!.dataset.voice).toBe("v2");
-    expect(items[0]!.dataset.voice).toBeUndefined();
+    expect(items.map((li) => li.lastChild!.textContent)).toEqual(ENTRIES.map((e) => e.text));
+    expect(items.map((li) => li.querySelectorAll("button").length)).toEqual([0, 1, 0]);
+  });
+
+  it("« Réécouter » demande la lecture des voix de la page, sans fermer l'écran", () => {
+    const { q, commands } = setup();
+    q('[data-action="voice"]').click();
+    expect(commands.replayVoices).toHaveBeenCalledWith(["v2"]);
+    expect(commands.closeScreen).not.toHaveBeenCalled();
   });
 
   it("les libellés suivent la langue", () => {
     setUiLanguage("en");
     const { q } = setup();
     expect(q(".mh-bl-list").getAttribute("aria-label")).toBe("History");
-    expect(q('[data-action="down"]').getAttribute("aria-label")).toBe("Scroll down");
-    expect(q('[data-action="close"]').getAttribute("aria-label")).toBe("Close the history");
+    expect(q('[data-action="down"]').textContent).toBe("Scroll down");
+    expect(q('[data-action="close"]').textContent).toBe("Back");
   });
 
   it("monte sur la dernière page, focus sur la zone défilante", () => {
@@ -69,15 +74,18 @@ describe("BacklogScreen", () => {
     expect(scroll.getAttribute("aria-labelledby")).toBe(screen.element.querySelector(".mh-bl-title")!.id);
   });
 
-  it("trois boutons ronds nommés, dans l'ordre : bas, haut, fermer", () => {
-    const { q } = setup();
-    const buttons = [...q(".mh-bl-controls").querySelectorAll<HTMLButtonElement>("button")];
-    expect(buttons.map((b) => b.dataset.action)).toEqual(["down", "up", "close"]);
+  it("boutons à icône et libellé, dans l'ordre : haut, bas, retour avec rappel Échap", () => {
+    const { screen, q } = setup();
+    const buttons = [...screen.element.querySelectorAll<HTMLButtonElement>("button")];
+    expect(buttons.map((b) => b.dataset.action)).toEqual(["up", "down", "voice", "close"]);
+    expect(buttons.map((b) => b.textContent)).toEqual(["Défiler vers le haut", "Défiler vers le bas", "Réécouter", "Retour"]);
     for (const b of buttons) {
       expect(b.type).toBe("button");
-      expect(b.getAttribute("aria-label")).toBeTruthy();
-      expect(b.textContent).toBe(""); // pictogramme en CSS, jamais un libellé en dur
+      expect(b.querySelector("svg")!.getAttribute("aria-hidden")).toBe("true");
     }
+    expect(q('[data-action="close"]').getAttribute("aria-keyshortcuts")).toBe("Escape");
+    expect(q(".mh-bl-kbd").textContent).toBe("Échap");
+    expect(q(".mh-bl-kbd").getAttribute("aria-hidden")).toBe("true");
   });
 
   describe("défilement", () => {
@@ -137,16 +145,16 @@ describe("BacklogScreen", () => {
       expect(commands.closeScreen).toHaveBeenCalledTimes(1);
     });
 
-    it("Tab boucle entre la liste et les trois boutons, Maj+Tab en sens inverse", () => {
+    it("Tab boucle entre les boutons et la liste, Maj+Tab en sens inverse", () => {
       const { q, scroll, key } = setup();
-      const order = [scroll, q('[data-action="down"]'), q('[data-action="up"]'), q('[data-action="close"]')];
-      for (let i = 0; i < order.length; i++) {
-        expect(document.activeElement).toBe(order[i]);
-        key("Tab", {}, order[i]);
-      }
+      const order = [q('[data-action="up"]'), q('[data-action="down"]'), scroll, q('[data-action="voice"]'), q('[data-action="close"]')];
       expect(document.activeElement).toBe(scroll);
+      for (const [from, to] of [[2, 3], [3, 4], [4, 0], [0, 1], [1, 2]] as const) {
+        key("Tab", {}, order[from]);
+        expect(document.activeElement).toBe(order[to]);
+      }
       key("Tab", { shiftKey: true }, scroll);
-      expect(document.activeElement).toBe(order[3]);
+      expect(document.activeElement).toBe(order[1]);
     });
   });
 });
@@ -198,33 +206,30 @@ describe("backlog-screen.css", () => {
   it("le texte est sélectionnable et la police est celle du texte de jeu", () => {
     expect(code).toMatch(/user-select: text/);
     expect(code).toMatch(/--mh-font-text/);
-    expect(code).toMatch(/font-size: var\(--mh-text-size/);
+    expect(code).toMatch(/font-size: calc\(var\(--mh-text-size/);
     expect(code).toMatch(/line-height: var\(--mh-text-leading/);
   });
 
-  it("barre de défilement native stylée : -webkit-scrollbar, scrollbar-color réservé à Firefox", () => {
-    expect(code).toMatch(/::-webkit-scrollbar\s*\{[^}]*width:/);
-    expect(code).toMatch(/::-webkit-scrollbar-thumb\s*\{[^}]*min-height:/);
-    // `scrollbar-color` désactiverait les pseudo-éléments dans Chrome 121+ : il doit rester sous @supports not.
-    const outside = code.replace(/@supports not selector\(::-webkit-scrollbar\)\s*\{[\s\S]*?\n\}/, "");
-    expect(outside).not.toMatch(/scrollbar-color/);
-    expect(code).toMatch(/@supports not selector\(::-webkit-scrollbar\)[\s\S]*scrollbar-color/);
+  it("barre de défilement native fine, sans pseudo-éléments", () => {
+    expect(code).toMatch(/scrollbar-width: thin/);
+    expect(code).toMatch(/scrollbar-color: var\(--mh-theme-line\) transparent/);
+    expect(code).not.toMatch(/::-webkit-scrollbar/);
   });
 
-  it("le focus clavier est visible (contour 2 px --mh-focus, décalage 2 px) sur la liste et les boutons", () => {
-    expect(code).toMatch(/\.mh-bl-scroll:focus-visible\s*\{[^}]*outline: var\(--mh-focus-width, 2px\) solid var\(--mh-focus/);
-    expect(code).toMatch(/\.mh-bl-btn:focus-visible\s*\{[^}]*outline: var\(--mh-focus-width, 2px\) solid var\(--mh-focus/);
-    expect(code).toMatch(/outline-offset: var\(--mh-focus-offset, 2px\)/);
+  it("pas de surbrillance rectangulaire : une lueur sur le texte marque le focus, contour en couleurs forcées seulement", () => {
+    expect(code).toMatch(/focus-visible[^{]*\{[^}]*text-shadow: var\(--mh-glow\)/);
+    expect(code).toMatch(/\.mh-bl-scroll\[tabindex\]:focus-visible\s*\{[^}]*box-shadow: none/);
+    expect(code).toMatch(/@media \(forced-colors: active\)[\s\S]*solid Highlight/);
   });
 
-  it("la zone et les boutons sont placés en pourcentages du repère 1280x720", () => {
-    expect(code).toMatch(/left: 13\.8%/); // texte à x = 177 @720
-    expect(code).toMatch(/top: 11\.77%/); // ascenseur y = 85 @720
-    expect(code).toMatch(/top: 92\.6%/); // boutons y = 667 @720
+  it("colonne centrée dans le repère 1280x720, pages anciennes estompées", () => {
+    expect(code).toMatch(/left: 210px;\s*right: 210px/);
+    expect(code).toMatch(/\.mh-bl-entry:last-child/);
+    expect(code).toMatch(/opacity: 0\.72/);
   });
 
-  it("les cibles tactiles passent à 44 px et le défilement animé respecte prefers-reduced-motion", () => {
-    expect(code).toMatch(/@media \(pointer: coarse\)[\s\S]*2\.75rem/);
+  it("les cibles font 44 px et le défilement animé respecte prefers-reduced-motion", () => {
+    expect(code).toMatch(/\.mh-bl-action\s*\{[^}]*min-height: 44px/);
     expect(code).toMatch(/@media \(prefers-reduced-motion: no-preference\)\s*\{[^}]*scroll-behavior: smooth/);
   });
 });

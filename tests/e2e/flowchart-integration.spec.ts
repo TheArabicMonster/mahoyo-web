@@ -198,6 +198,7 @@ test.describe("Flowchart : intégration (FLOW-08)", () => {
     // Bascule dans la config (HUD-09) : réglage persisté puis relu à l'ouverture suivante.
     await page.locator('[data-entry="config"]').click();
     await expect(overlay(page)).toHaveAttribute("data-screen", "settings");
+    await page.locator('[data-tab="comfort"]').click();
     const toggle = page.locator('input[name="flowchartRevealAll"]');
     await expect(toggle).not.toBeChecked();
     await toggle.check();
@@ -215,6 +216,7 @@ test.describe("Flowchart : intégration (FLOW-08)", () => {
     // Le réglage est partagé avec la config (lecture du même `flowchartRevealAll`).
     await page.keyboard.press("Escape");
     await page.locator('[data-entry="config"]').click();
+    await page.locator('[data-tab="comfort"]').click();
     await expect(page.locator('input[name="flowchartRevealAll"]')).toBeChecked();
     await page.keyboard.press("Escape");
     await expect(overlay(page)).toHaveAttribute("data-screen", "pause");

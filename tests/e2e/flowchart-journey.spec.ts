@@ -154,6 +154,7 @@ test.describe("Flowchart : parcours complet (FLOW-09)", () => {
     await expect(overlay(page)).toHaveAttribute("data-screen", "pause");
     await page.locator('[data-entry="config"]').click();
     await expect(overlay(page)).toHaveAttribute("data-screen", "settings");
+    await page.locator('[data-tab="comfort"]').click();
     const toggle = page.locator('input[name="flowchartRevealAll"]');
     await expect(toggle).not.toBeChecked();
     await toggle.check();

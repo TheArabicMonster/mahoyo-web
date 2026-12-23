@@ -25,12 +25,15 @@
  */
 import { createArchiveView, type ArchiveView } from "./archive-view.js";
 import { t } from "./i18n.js";
-import type { ScriptSummary } from "./types.js";
+import type { GameLanguage, ScriptSummary } from "./types.js";
 import type { UiAssets } from "./ui-assets.js";
 import "./title-screen.css";
 
 /** Clés du manifeste propres à l'écran titre (illustration plein cadre, logo), à passer à `UiAssets.apply`. */
-export const TITLE_ASSET_KEYS: readonly string[] = ["title_background", "title_titlelogo"];
+export const TITLE_ASSET_KEYS: readonly string[] = ["title_titlelogo_b"];
+
+/** Décor : le manoir de nuit (clé du manifeste, en échappements : aucun nom japonais dans les sources). */
+export const TITLE_BACKDROP_KEY = "bg01l\u4e45\u9060\u5bfa\u90b801\u5916\u89b3-(\u591c)";
 
 export type TitleActions = {
   /** Nouvelle partie : lance le premier script. */
@@ -55,12 +58,22 @@ export type TitleActions = {
 export type TitleScreenOptions = {
   scripts: readonly ScriptSummary[];
   hasContinue: boolean;
+  /** Où reprend « Continuer » : scène et date. */
+  resumeLabel?: string;
   /**
    * Identifiants (`ScriptSummary.id`) des chapitres déverrouillés (règle : `unlockedChapterIds`).
    * Absent = tous (aucune information de progression).
    */
   unlockedChapters?: readonly string[];
   actions: TitleActions;
+  /** Commandes en haut à droite : couper le son, choisir la langue. */
+  quick?: {
+    muted: boolean;
+    language: GameLanguage;
+    languages: readonly GameLanguage[];
+    setMuted(muted: boolean): void;
+    setLanguage(language: GameLanguage): void;
+  };
   /** Résolveur d'images d'interface ; absent = repli CSS seul. */
   uiAssets?: Pick<UiAssets, "uiAsset">;
 };
@@ -124,6 +137,97 @@ function bindMenuKeys(menu: HTMLElement, list: readonly HTMLButtonElement[]): vo
   });
 }
 
+const SPEAKER = "M3 9v6h4l5 4V5L7 9H3z";
+const WAVES = "M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12";
+const CROSS = "M16 9.5l5 5M21 9.5l-5 5";
+const LANGUAGE_NAMES: Record<GameLanguage, string> = { ja: "\u65e5\u672c\u8a9e", en: "English", fr: "Fran\u00e7ais" };
+
+function languageMenu(quick: NonNullable<TitleScreenOptions["quick"]>): HTMLElement {
+  const menu = h("details", "mh-ui-title-lang");
+  const summary = h("summary", "mh-ui-title-lang-current", LANGUAGE_NAMES[quick.language]);
+  summary.setAttribute("aria-label", `${t("config.language.label")} : ${LANGUAGE_NAMES[quick.language]}`);
+  const list = h("div", "mh-ui-title-lang-list");
+  for (const language of quick.languages) {
+    const btn = h("button", "mh-ui-title-language", LANGUAGE_NAMES[language]);
+    btn.type = "button";
+    btn.lang = language;
+    btn.dataset.value = language;
+    btn.setAttribute("aria-pressed", String(language === quick.language));
+    btn.addEventListener("click", () => {
+      menu.open = false;
+      if (language !== quick.language) quick.setLanguage(language);
+      else summary.focus();
+    });
+    list.appendChild(btn);
+  }
+  menu.append(summary, list);
+  menu.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !menu.open) return;
+    e.preventDefault();
+    e.stopPropagation();
+    menu.open = false;
+    summary.focus();
+  });
+  menu.addEventListener("focusout", (e) => {
+    if (e.relatedTarget && !menu.contains(e.relatedTarget as Node)) menu.open = false;
+  });
+  return menu;
+}
+
+function quickControls(quick: NonNullable<TitleScreenOptions["quick"]>): HTMLElement {
+  const box = h("div", "mh-ui-title-quick");
+  const mute = h("button", "mh-ui-title-mute");
+  mute.type = "button";
+  mute.setAttribute("aria-label", t("config.sound.mute"));
+  mute.title = t("config.sound.mute");
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const body = document.createElementNS(NS, "path");
+  body.setAttribute("d", SPEAKER);
+  body.setAttribute("class", "mh-ui-title-speaker");
+  const mark = document.createElementNS(NS, "path");
+  svg.append(body, mark);
+  mute.appendChild(svg);
+  let muted = quick.muted;
+  const show = (): void => {
+    mute.setAttribute("aria-pressed", String(muted));
+    mark.setAttribute("d", muted ? CROSS : WAVES);
+  };
+  mute.addEventListener("click", () => {
+    muted = !muted;
+    show();
+    quick.setMuted(muted);
+  });
+  show();
+  box.appendChild(mute);
+
+  if (quick.languages.length > 1) box.appendChild(languageMenu(quick));
+  return box;
+}
+
+/** Fenêtres éclairées du manoir, en pourcentages de l'image : haut, droite, bas, gauche. */
+const WINDOWS = ["60.5% 60.4% 25.3% 35.2%", "59.5% 55.2% 25.3% 40%", "58.5% 49.8% 25.3% 45.2%", "57.8% 43.5% 25.5% 50.8%", "63.5% 33.2% 26.5% 64%"];
+
+/** Décor 16:9 recouvrant l'écran : l'image, des copies éclaircies découpées sur les fenêtres, un voile. */
+function backdrop(url: string | null): HTMLElement {
+  const box = h("div", "mh-ui-title-backdrop");
+  box.setAttribute("aria-hidden", "true");
+  const art = h("div", "mh-ui-title-art");
+  if (url) {
+    art.style.backgroundImage = `url("${url.replace(/"/g, "%22")}")`;
+    for (const inset of WINDOWS) {
+      const light = h("span", "mh-ui-title-light");
+      light.style.clipPath = `inset(${inset})`;
+      art.appendChild(light);
+    }
+    art.appendChild(h("span", "mh-ui-title-glow"));
+  }
+  box.append(art, h("div", "mh-ui-title-shade"));
+  return box;
+}
+
 export function createTitleScreen(options: TitleScreenOptions): TitleScreen {
   const { scripts, hasContinue, actions, uiAssets, unlockedChapters } = options;
 
@@ -133,7 +237,7 @@ export function createTitleScreen(options: TitleScreenOptions): TitleScreen {
   // Logo : l'image du manifeste si elle existe, sinon le titre textuel (repli CSS).
   const logo = h("h1", "mh-ui-title-logo");
   logo.appendChild(h("span", "mh-ui-title-logo-text", t("common.gameTitle")));
-  if (uiAssets?.uiAsset("title_titlelogo")) logo.classList.add("mh-ui-title-logo-image");
+  if (uiAssets?.uiAsset("title_titlelogo_b")) logo.classList.add("mh-ui-title-logo-image");
 
   // Menu : 4 entrées d'origine (Start, Load, Config, Extra) + 2 ajouts du port après Load.
   const nav = h("nav", "mh-ui-title-menu");
@@ -172,7 +276,7 @@ export function createTitleScreen(options: TitleScreenOptions): TitleScreen {
   if (hasContinue) {
     const continueBtn = entry(t("title.continue"), "continue", () => actions.continueGame(), "mh-ui-continue");
     bindHoverPrefetch(continueBtn, actions.prefetchContinue);
-    buttons.push(continueBtn);
+    buttons.unshift(continueBtn);
   }
   buttons.push(entry(t("title.flowchart"), "flowchart", () => actions.flowchart()));
   buttons.push(entry(t("title.entry.config"), "config", () => actions.config()));
@@ -180,7 +284,15 @@ export function createTitleScreen(options: TitleScreenOptions): TitleScreen {
   extraButton.setAttribute("aria-haspopup", "true");
   extraButton.setAttribute("aria-expanded", "false");
   buttons.push(extraButton);
-  nav.append(...buttons);
+  // La première entrée (Continuer, sinon nouvelle partie) domine, sur sa propre ligne.
+  const resume = h("div", "mh-ui-title-resume");
+  const [primary, ...others] = buttons;
+  if (primary) {
+    primary.classList.add("is-primary");
+    resume.appendChild(primary);
+    if (hasContinue && options.resumeLabel) resume.appendChild(h("p", "mh-ui-title-resume-label", options.resumeLabel));
+  }
+  nav.append(resume, ...others);
   bindMenuKeys(nav, buttons);
 
   // Préchargement automatique en temps mort dès l'ouverture du Titre : Continuer si présent, sinon Start.
@@ -243,7 +355,8 @@ export function createTitleScreen(options: TitleScreenOptions): TitleScreen {
 
   const legal = h("p", "mh-ui-title-legal", t("title.legal"));
   main.append(logo, nav, submenu, legal);
-  el.appendChild(main);
+  el.append(backdrop(uiAssets?.uiAsset(TITLE_BACKDROP_KEY) ?? null), main);
+  if (options.quick) main.appendChild(quickControls(options.quick));
 
   let current: TitleView = "main";
   let archive: ArchiveView | null = null;

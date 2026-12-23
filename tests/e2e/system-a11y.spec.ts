@@ -67,46 +67,53 @@ async function audit(page: Page, selector: string): Promise<void> {
   expect(results.violations, `Violations axe-core :\n${detail}`).toEqual([]);
 }
 
-type FocusStop = { tag: string; cls: string; inside: boolean; outlineStyle: string; outlineWidth: number; outlineOffset: number };
+type FocusStop = { tag: string; cls: string; inside: boolean; outlineStyle: string; lit: boolean };
 
 /** Parcourt le focus au clavier (`Tab`) dans `scope` et renvoie chaque arrêt, sans dépasser `scope`. */
 async function tabStops(page: Page, scope: string, max = 40): Promise<FocusStop[]> {
   const stops: FocusStop[] = [];
   for (let i = 0; i < max; i++) {
     await page.keyboard.press("Tab");
+    await page.waitForTimeout(200); // laisse finir le fondu du repère
     const stop = await page.evaluate((scopeSel) => {
       const el = document.activeElement as HTMLElement | null;
       if (!el || el === document.body) return null;
       const s = getComputedStyle(el);
+      // Repère « feuille » du socle : sur l'élément ou sur sa ligne de réglage.
+      const leaf = (n: Element | null) => {
+        if (!n) return false;
+        const b = getComputedStyle(n, "::before");
+        return b.maskImage.includes("svg") && b.opacity !== "0";
+      };
       return {
         tag: el.tagName,
         cls: (el.className || "").toString().slice(0, 50),
         inside: !!el.closest(scopeSel),
         outlineStyle: s.outlineStyle,
-        outlineWidth: Number.parseFloat(s.outlineWidth) || 0,
-        outlineOffset: Number.parseFloat(s.outlineOffset) || 0,
+        lit:
+          s.textShadow !== "none" || s.boxShadow !== "none" || leaf(el) || leaf(el.closest(".mh-cfg-row, .mh-cfg-keyrow")) ||
+          // Colonne de l'historique : la feuille se pose devant son aide de défilement, en pied d'écran.
+          (el.matches(".mh-bl-scroll") && getComputedStyle(document.querySelector(".mh-bl-hint")!).textShadow !== "none"),
       };
     }, scope);
     if (!stop) break;
     stops.push(stop);
     // Boucle de focus : on s'arrête quand un écran revient sur son premier arrêt.
     if (stops.length > 2 && stop.tag === stops[0]!.tag && stop.cls === stops[0]!.cls && stop.inside) {
-      const first = stops[0]!;
-      if (stop.outlineWidth === first.outlineWidth && stop.outlineOffset === first.outlineOffset) break;
+      break;
     }
     if (!stop.inside) break;
   }
   return stops;
 }
 
-/** Chaque arrêt de tabulation doit porter un focus visible (DESIGN §10 : contour ≥ 2 px, décalage ≥ 1 px). */
+/** Chaque arrêt de tabulation doit être éclairé, sans cadre (DESIGN §10). */
 function expectVisibleFocus(stops: readonly FocusStop[], label: string): void {
   expect(stops.length, `${label} : aucun arrêt de tabulation`).toBeGreaterThan(0);
   for (const stop of stops) {
     expect(stop.inside, `${label} : ${stop.tag}.${stop.cls} hors de l'écran`).toBe(true);
-    expect(stop.outlineStyle, `${label} : ${stop.tag}.${stop.cls} sans focus visible`).toBe("solid");
-    expect(stop.outlineWidth, `${label} : ${stop.tag}.${stop.cls} contour trop fin`).toBeGreaterThanOrEqual(2);
-    expect(stop.outlineOffset, `${label} : ${stop.tag}.${stop.cls} sans décalage`).toBeGreaterThanOrEqual(1);
+    expect(stop.lit, `${label} : ${stop.tag}.${stop.cls} sans focus visible`).toBe(true);
+    expect(stop.outlineStyle, `${label} : ${stop.tag}.${stop.cls} avec un cadre`).toBe("none");
   }
 }
 
@@ -171,10 +178,11 @@ test.describe("Écrans système : audit axe-core (WEB-06)", () => {
 test.describe("Écrans système : clavier, focus visible et Échap (WEB-06)", () => {
   test("titre et Extra : chaque entrée a un focus visible ; Échap referme Extra", async ({ page }) => {
     await boot(page);
-    expectVisibleFocus(await tabStops(page, ".mh-ui-title-menu"), "titre");
+    expectVisibleFocus(await tabStops(page, ".mh-ui-title-screen"), "titre");
     await page.locator('[data-entry="extra"]').click();
     await expect(page.locator(".mh-ui-title-extra-menu")).toBeVisible();
-    expectVisibleFocus(await tabStops(page, ".mh-ui-title-extra-menu"), "Extra");
+    expectVisibleFocus(await tabStops(page, ".mh-ui-title-screen"), "Extra");
+    await page.locator('[data-entry="archive"]').focus();
     await page.keyboard.press("Escape");
     await expect(page.locator(".mh-ui-title-menu")).toBeVisible();
     await expect(page.locator(".mh-ui-title-extra-menu")).not.toBeVisible();
@@ -323,8 +331,11 @@ test.describe("Focus programmatique clavier (Firefox, #257)", () => {
         tag: el.tagName,
         cls: String(el.className).split(" ")[0],
         outlineStyle: style.outlineStyle,
-        outlineWidth: Number.parseFloat(style.outlineWidth) || 0,
-        outlineOffset: Number.parseFloat(style.outlineOffset) || 0,
+        lit:
+          style.textShadow !== "none" ||
+          style.boxShadow !== "none" ||
+          // Socle « Aube sombre » : le repère est la feuille (pseudo-élément masqué).
+          getComputedStyle(el, "::before").maskImage.startsWith("url("),
         ringAttribute: el.hasAttribute("data-focus-ring"),
         inScreen: el.closest(".mh-sysmenu, .mh-sl, .mh-cfg, .mh-ui-confirm, .mh-bl, .mh-ui-title-screen") !== null,
       };
@@ -336,12 +347,10 @@ test.describe("Focus programmatique clavier (Firefox, #257)", () => {
     await startGame(page);
     await page.keyboard.press("Escape");
     await expect(page.locator(".mh-sysmenu")).toBeVisible();
-    await expect(page.locator('.mh-sysmenu [data-entry="save"]')).toBeFocused();
+    await expect(page.locator('.mh-sysmenu [data-entry="resume"]')).toBeFocused();
     const ring = await focusRing(page);
     expect(ring).not.toBeNull();
-    expect(ring!.outlineStyle, "anneau de focus absent après Échap").toBe("solid");
-    expect(ring!.outlineWidth).toBeGreaterThanOrEqual(2);
-    expect(ring!.outlineOffset).toBeGreaterThanOrEqual(1);
+    expect(ring!.lit, "halo de focus absent après Échap").toBe(true);
   });
 
   test("ouverture au clavier de la configuration : l'onglet focalisé par programme a un anneau", async ({ page }) => {
@@ -349,9 +358,8 @@ test.describe("Focus programmatique clavier (Firefox, #257)", () => {
     await startGame(page);
     await page.keyboard.press("Escape");
     await expect(page.locator(".mh-sysmenu")).toBeVisible();
-    // Entrées : save, load, config… — deux flèches bas depuis « Sauvegarder ».
-    await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("ArrowDown");
+    // Entrées : reprendre, sauvegarder, charger, historique, flowchart, réglages.
+    for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
     await expect(overlay(page)).toHaveAttribute("data-screen", "settings");
     await expect(page.locator(".mh-cfg")).toBeVisible();
@@ -359,8 +367,7 @@ test.describe("Focus programmatique clavier (Firefox, #257)", () => {
     const ring = await focusRing(page);
     expect(ring).not.toBeNull();
     expect(ring!.inScreen).toBe(true);
-    expect(ring!.outlineStyle, "anneau absent sur l'onglet focalisé par programme").toBe("solid");
-    expect(ring!.outlineWidth).toBeGreaterThanOrEqual(2);
+    expect(ring!.lit, "halo absent sur l'onglet focalisé par programme").toBe(true);
   });
 
   test("confirmation ouverte au clavier : le bouton présélectionné a un anneau visible", async ({ page }) => {
@@ -374,8 +381,7 @@ test.describe("Focus programmatique clavier (Firefox, #257)", () => {
     await expect(page.locator(".mh-ui-confirm")).toBeVisible();
     await expect(page.locator(".mh-ui-confirm-no")).toBeFocused();
     const ring = await focusRing(page);
-    expect(ring!.outlineStyle, "anneau absent sur le bouton présélectionné").toBe("solid");
-    expect(ring!.outlineWidth).toBeGreaterThanOrEqual(2);
+    expect(ring!.lit, "halo absent sur le bouton présélectionné").toBe(true);
   });
 
   test("ouverture au pointeur : aucun anneau sur le focus programmatique", async ({ page }) => {

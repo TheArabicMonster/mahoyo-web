@@ -41,9 +41,9 @@ export type TransitionTimings = {
  * de `transitions.css`. Utilisé seulement quand `getComputedStyle` ne résout pas les variables.
  */
 export const FALLBACK_TIMINGS: Readonly<Record<TransitionKind, TransitionTimings>> = {
-  "title-to-game": { out: 300, hold: 0, in: 200 },
-  "game-to-title": { out: 150, hold: 0, in: 250 },
-  "loading-to-scene": { out: 150, hold: 0, in: 200 },
+  "title-to-game": { out: 1200, hold: 200, in: 850 },
+  "game-to-title": { out: 400, hold: 100, in: 800 },
+  "loading-to-scene": { out: 400, hold: 0, in: 850 },
 };
 
 /** Classe du rideau (doit rester alignée avec `transitions.css`). */

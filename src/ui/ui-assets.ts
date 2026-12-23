@@ -84,7 +84,7 @@ export function uiAssetVarName(key: string): string | null {
 }
 
 /** Source minimale d'URL d'images d'interface (satisfaite par `AssetResolver`). */
-export type UiImageSource = Pick<AssetResolver, "uiImage">;
+export type UiImageSource = Pick<AssetResolver, "uiImage" | "hasVoices">;
 
 export type UiAssets = {
   /** URL de l'image d'interface (clé du manifeste), ou `null` si absente. */

@@ -82,32 +82,29 @@ test.describe("Thème & animations — défauts", () => {
     expect(screen.menuDuration).toBe("0.27s");
   });
 
-  test("focus visible : 2 px --mh-focus sur les entrées du menu système", async ({ page }) => {
+  test("focus visible : lueur sans cadre sur les entrées du menu système", async ({ page }) => {
     await boot(page);
     await startGame(page);
     await openSystemMenu(page);
     await page.keyboard.press("Tab");
-    const focus = await page.evaluate(() => {
-      const el = document.activeElement as HTMLElement | null;
-      if (!el) return null;
-      const s = getComputedStyle(el);
-      return { cls: el.className, width: s.outlineWidth, color: s.outlineColor, style: s.outlineStyle };
-    });
-    expect(focus).not.toBeNull();
-    expect(String(focus!.cls)).toContain("mh-sysmenu-entry");
-    expect(focus!.style).toBe("solid");
-    expect(focus!.width).toBe("2px");
-    expect(focus!.color).toBe("rgb(95, 207, 197)");
+    const focused = page.locator(".mh-sysmenu-entry:focus");
+    await expect(focused).toHaveCount(1);
+    await expect(focused).toHaveCSS("outline-style", "none");
+    await expect(focused).not.toHaveCSS("text-shadow", "none");
+
+    // Contraste élevé du système : les lueurs disparaissent, un contour les remplace.
+    await page.emulateMedia({ forcedColors: "active" });
+    await expect(focused).toHaveCSS("outline-style", "solid");
   });
 
   test("option « Réduire les animations » : attribut, tokens à 0 et persistance", async ({ page }) => {
     await boot(page);
     await page.locator(".mh-ui-title-entry", { hasText: "Config" }).click();
     await expect(page.locator(".mh-cfg")).toBeVisible({ timeout: 10000 });
-    await page.locator('.mh-cfg-tab[data-tab="sound"]').click();
+    await page.locator('.mh-cfg-tab[data-tab="comfort"]').click();
     const label = page.getByText("Réduire les animations de l'interface", { exact: true });
     await expect(label).toBeVisible();
-    await page.locator('input[name="reduceMotion"][value="yes"]').check();
+    await page.locator('input[name="reduceMotion"]').check();
     await expect(page.locator("html")).toHaveAttribute("data-reduce-motion", "true");
     expect(await token(page, "--mh-dur-ui-in")).toBe("0ms");
     const anim = await page.locator(".mh-cfg").evaluate((el) => getComputedStyle(el).animationDuration);

@@ -9,12 +9,13 @@
  * Clavier : flèches (grille de `ARCHIVE_COLUMNS` colonnes), Début/Fin, Échap = Retour (stoppe la
  * propagation, pour que le titre ne referme pas aussi le sous-menu).
  */
+import { chapterLabel } from "./chapter-label.js";
 import { t } from "./i18n.js";
 import { NIGHT_CLASS } from "./night.js";
 import type { ScriptSummary } from "./types.js";
 import "./archive-view.css";
 
-/** Colonnes de la grille (doit rester celle de `archive-view.css`). */
+/** Colonnes de la grille en paysage (`archive-view.css` en a deux en portrait). */
 export const ARCHIVE_COLUMNS = 4;
 
 export type ArchiveViewOptions = {
@@ -43,6 +44,23 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: st
   return el;
 }
 
+function icon(path: string): SVGSVGElement {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("class", "mh-archive-icon");
+  const shape = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  shape.setAttribute("d", path);
+  svg.appendChild(shape);
+  return svg;
+}
+
+/** Colonnes effectives de la grille (`ARCHIVE_COLUMNS` hors mise en page). */
+function gridColumns(grid: HTMLElement): number {
+  const count = getComputedStyle(grid).gridTemplateColumns.split(/\s+/).filter((v) => v.endsWith("px")).length;
+  return count || ARCHIVE_COLUMNS;
+}
+
 export function createArchiveView(options: ArchiveViewOptions): ArchiveView {
   const { scripts, onStart, onClose } = options;
   const open = options.unlocked ? new Set(options.unlocked) : null;
@@ -56,7 +74,7 @@ export function createArchiveView(options: ArchiveViewOptions): ArchiveView {
   scripts.forEach((s, i) => {
     const li = document.createElement("li");
     const unlocked = open === null || open.has(s.id);
-    const btn = h("button", "mh-ui-button mh-ui-script", unlocked ? s.label : t("archive.locked"));
+    const btn = h("button", "mh-ui-button mh-ui-script", unlocked ? chapterLabel(s.label) : t("archive.locked"));
     btn.type = "button";
     if (unlocked) {
       btn.dataset.file = s.file;
@@ -74,8 +92,11 @@ export function createArchiveView(options: ArchiveViewOptions): ArchiveView {
 
   const back = h("button", "mh-ui-button mh-ui-title-back", t("common.back"));
   back.type = "button";
+  back.prepend(icon("M14 6l-6 6 6 6"));
   back.addEventListener("click", onClose);
-  view.append(list, back);
+  const foot = h("div", "mh-archive-foot");
+  foot.append(back, h("kbd", "mh-archive-esc", t("slot.escKey")));
+  view.append(list, foot);
 
   view.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
@@ -88,6 +109,7 @@ export function createArchiveView(options: ArchiveViewOptions): ArchiveView {
     const all = [...cells, back];
     const current = all.indexOf(document.activeElement as HTMLButtonElement);
     const count = cells.length;
+    const columns = gridColumns(list);
     let next = current;
     switch (e.key) {
       case "ArrowRight":
@@ -99,12 +121,12 @@ export function createArchiveView(options: ArchiveViewOptions): ArchiveView {
       case "ArrowDown":
         if (current < 0) next = 0;
         else if (current >= count) next = current; // déjà sur « Retour »
-        else next = current + ARCHIVE_COLUMNS < count ? current + ARCHIVE_COLUMNS : count;
+        else next = current + columns < count ? current + columns : count;
         break;
       case "ArrowUp":
         if (current < 0) next = 0;
         else if (current === count) next = count - 1;
-        else next = Math.max(current - ARCHIVE_COLUMNS, 0);
+        else next = Math.max(current - columns, 0);
         break;
       case "Home":
         next = 0;

@@ -75,7 +75,7 @@ export type ReviewSnapshot = {
   script: ReviewScriptPosition;
   text: string;
   scene: ReviewSceneState;
-  timelineLayers: { id: string; storage: string; x: number; y: number; opacity: number; z: number }[];
+  timelineLayers: { id: string; storage: string; x: number; y: number; opacity: number; z: number; page?: number; corner?: boolean }[];
   transition: { method: string; timeMs: number; elapsedMs: number } | null;
   audio: { loops: { channel: string; storage: string; volume: number }[] };
   settings: { language: GameLanguage; audio: { master: number; bgm: number; se: number; voice: number; muted: boolean } };

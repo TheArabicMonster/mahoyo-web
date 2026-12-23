@@ -59,8 +59,8 @@ describe("focus visible global (DESIGN §10)", () => {
     expect(code).toMatch(/\[data-focus-ring="true"\]:focus/);
     expect(code).toMatch(/outline:\s*var\(--mh-focus-width(?:, 2px)?\) solid var\(--mh-focus/);
     const title = stripComments(read("src/ui/title-screen.css"));
-    // Écran titre sur fond clair : la couleur sombre documentée est conservée sur le repli.
-    expect(title).toMatch(/\[data-focus-ring="true"\]:focus[^{]*\{[^}]*outline-color:\s*var\(--mh-ink-hover/);
+    // Écran titre : contour à l'encre claire sur le fond nuit.
+    expect(title).toMatch(/\[data-focus-ring="true"\]:focus[^{]*\{[^}]*outline-color:\s*var\(--mh-title-ink/);
   });
 
   it("le module de modalité d'entrée est branché au démarrage et documenté", () => {
@@ -78,9 +78,9 @@ describe("focus visible global (DESIGN §10)", () => {
     expect(css).toMatch(/outline:\s*var\(--mh-focus-width(?:, 2px)?\) solid var\(--mh-focus/);
   });
 
-  it("l'écran titre garde son contour sombre sur fond clair (exception documentée DESIGN §9.3)", () => {
+  it("l'écran titre a un contour clair sur fond nuit (DESIGN §9.3)", () => {
     const css = stripComments(read("src/ui/title-screen.css"));
-    expect(css).toMatch(/\.mh-ui-title-entry:focus[^{]*\{[^}]*outline:\s*var\(--mh-focus-width, 2px\) solid var\(--mh-ink-hover/);
+    expect(css).toMatch(/\.mh-ui-title-entry:focus[^{]*\{[^}]*outline:\s*var\(--mh-focus-width, 2px\) solid var\(--mh-title-ink/);
   });
 
   it("les zones défilantes focalisables sous Firefox ont un focus visible (config, Archive)", () => {
