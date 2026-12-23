@@ -3,7 +3,7 @@
  *
  * ## Modèle moteur : `config.tjs` (non commité, assets locaux)
  *
- * Fichier lu : `/Users/nomade/github/mahoyo-web-poc/tools/output/decrypted/data/override/config.tjs`,
+ * Fichier lu : `data/override/config.tjs` du jeu extrait (hors dépôt),
  * **sha256 `82ea1af8b44663097027965ba4e868e3e402b487b853298a5c2df4b2e6006893`**. Dans
  * `MessageLayer_config` (ordre L, R, T, B — **aucune inversion de lecture**) :
  * `marginL = marginR = 142`, `marginT = marginB = 69`, `mw = 1024`, `mh = 576`,
@@ -40,7 +40,7 @@
 export const ENGINE_CONFIG_SHA256 = "82ea1af8b44663097027965ba4e868e3e402b487b853298a5c2df4b2e6006893";
 /** Chemin du `config.tjs` de référence (hors dépôt). */
 export const ENGINE_CONFIG_PATH =
-  "/Users/nomade/github/mahoyo-web-poc/tools/output/decrypted/data/override/config.tjs";
+  "data/override/config.tjs";
 
 /** Disposition logique du texte (px du repère 1024×576), calibrée sur la capture (oracle). */
 export const FRAME_TEXT_LAYOUT = {

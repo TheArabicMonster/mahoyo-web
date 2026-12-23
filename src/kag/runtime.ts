@@ -46,6 +46,7 @@ import type {
   RenderEvent,
   SceneState,
   ScreenShakeSpec,
+  FocusLineState,
   SeChannelState,
   SpriteState,
   StaffrollState,
@@ -68,6 +69,8 @@ export type RuntimeSaveData = {
 };
 
 export type PageState = {
+  /** Lignes de concentration de la page (calque du plugin `focusline`). */
+  focusline?: FocusLineState;
   background: string;
   bgLeft?: number;
   bgTop?: number;
@@ -560,7 +563,7 @@ export class Runtime {
         if (tlScene) {
           for (const bg of tlScene.bg) pushAsset("bg", bg.storage);
           if (tlScene.layers) {
-            for (const layer of tlScene.layers) pushAsset("image", layer.storage);
+            for (const layer of tlScene.layers) if (!["@page", "black", "white"].includes(layer.storage)) pushAsset("image", layer.storage);
           }
           for (const entry of tlScene.audio) {
             if (entry.action === "play") pushAudio(entry.channel, entry.storage);
@@ -1183,6 +1186,7 @@ export class Runtime {
       sprites: target.layers.map((l) => this.layerToSprite(l)),
       effect: this.buildEffectState(),
     };
+    if (target.focusline) scene.focusline = target.focusline;
     if (target.bgZoomX !== undefined) scene.bgZoomX = target.bgZoomX;
     if (target.bgZoomY !== undefined) scene.bgZoomY = target.bgZoomY;
     if (target.bgRotate !== undefined) scene.bgRotate = target.bgRotate;
@@ -2048,6 +2052,12 @@ export class Runtime {
     });
     const keyframes: AnimKeyframe[] = [kf(0, 0, startCenter, startVcenter)];
     if (delay > 0) keyframes.push(kf(delay, delay, startCenter, startVcenter));
+    // `MoveAction` (action.tjs) : seul le signe de `accel` compte (t² ou t(2-t), modes 2 et 3 des
+    // keyframes) ; porté par la keyframe qui ouvre le segment en mouvement.
+    const accel =
+      instruction.accel ??
+      (instruction.module === "LayerAccelMoveModule" ? 1 : instruction.module === "LayerDecelMoveModule" ? -1 : 0);
+    if (accel !== 0) keyframes[keyframes.length - 1]!.accel = accel > 0 ? 2 : 3;
     keyframes.push(kf(delay + time, time, endCenter, endVcenter));
     const def: AnimationDef = { storage: layer.storage, page, id: layer.id, keyframes };
     const events: RenderEvent[] = [];
@@ -2057,12 +2067,25 @@ export class Runtime {
     return { events };
   }
 
-  /** `@removeaction` (tagex.tjs) : annule les actions en conservant l'état courant. */
+  /**
+   * `@removeaction` (tagex.tjs) : annule les actions (secousses comprises) en conservant l'état
+   * courant. `storage` est une liste, traitée sur les deux pages sans `page` ; sans cible, le
+   * moteur refuse de tout annuler.
+   */
   private applyRemoveaction(instruction: Extract<Instruction, { kind: "removeaction" }>): RenderEvent[] {
-    const key = instruction.id ?? instruction.storage;
-    if (key === undefined) return [{ kind: "stopAnimation" }];
-    const found = this.findActionLayer(instruction.page, instruction.id, instruction.storage, "both");
-    return found ? [{ kind: "stopAnimation", target: found.layer.id }] : [];
+    const pages: PageLayer[] = instruction.page ? [instruction.page] : ["back", "fore"];
+    const keys = instruction.storage?.split(",") ?? (instruction.id !== undefined ? [undefined] : []);
+    const targets = new Set<string>();
+    for (const page of pages) {
+      for (const storage of keys) {
+        const found = this.findActionLayer(page, storage === undefined ? instruction.id : undefined, storage, "both");
+        if (found) targets.add(found.layer.id);
+      }
+    }
+    return [...targets].flatMap((target): RenderEvent[] => [
+      { kind: "stopAnimation", target },
+      { kind: "screenShake", shake: null, target },
+    ]);
   }
 
   /** `@pauseaction` / `@resumeaction` (tagex.tjs) : suspend ou relance les animations. */
@@ -2130,18 +2153,19 @@ export class Runtime {
 
     // 2. Trouver le calque existant (dans la page cible, puis dans fore en fallback).
     const storage = def.storage || firstFrame?.storage || lastFrame?.storage || "";
+    // Un partbgact sans id ne cible que les extraits (`partbg_object`), jamais le calque `@fg`
+    // qui porte le même nom d'image (1-3, page 5).
     const searchId = def.id || storage;
-    let existing = target.layers.find((l) => l.id === searchId);
+    const byStorage = def.isPartbg && !def.id;
+    const key = storageKey(storage);
+    const matches = (l: Layer): boolean =>
+      byStorage ? l.crop !== undefined && l.storage === key : l.id === searchId;
+    let existing = target.layers.find(matches);
     if (!existing && page === "back") {
-      existing = this.state.fore.layers.find((l) => l.id === searchId);
+      existing = this.state.fore.layers.find(matches);
     }
-    // Pour un partbgact sans id, chercher par storage + crop.
-    if (!existing && def.isPartbg && !def.id) {
-      existing = target.layers.find((l) => l.storage === storage && l.crop);
-      if (!existing && page === "back") {
-        existing = this.state.fore.layers.find((l) => l.storage === storage && l.crop);
-      }
-    }
+    // Aucun extrait de ce nom : ne pas écraser le calque homonyme.
+    if (!existing && byStorage && target.layers.some((l) => l.id === searchId)) return events;
 
     // 3. Déterminer l'id réel du calque cible.
     const realId = existing?.id || def.id || storage;
@@ -2309,7 +2333,7 @@ export class Runtime {
     }
     if (!storage || storage === "bg") {
       const { layers: backLayers } = this.state.back;
-      this.state.back = { ...bgFieldsOf(this.state.fore), layers: backLayers };
+      this.setPageBg("back", this.state.fore, backLayers);
     }
     return [];
   }
@@ -2322,7 +2346,12 @@ export class Runtime {
   private exchangePages(blocking: boolean, noback: boolean): void {
     const oldFore = this.state.fore;
     const prepared = this.state.back;
-    this.state.fore = { ...bgFieldsOf(prepared), layers: prepared.layers.slice() };
+    // `onExchangeForeBack` (focuslineplugin) : les lignes suivent leur page.
+    this.state.fore = {
+      ...bgFieldsOf(prepared),
+      layers: prepared.layers.slice(),
+      ...(prepared.focusline ? { focusline: prepared.focusline } : {}),
+    };
     this.state.back = oldFore;
     if (blocking) {
       if (!noback) this.backlayFromFore();
@@ -2334,8 +2363,13 @@ export class Runtime {
 
   /** Copie fore → back (backlay) : le moteur l'exécute en fin de transition bloquante ou à `@wt`. */
   private backlayFromFore(): void {
-    const backLayers = this.state.fore.layers.slice();
-    this.state.back = { ...bgFieldsOf(this.state.fore), layers: backLayers };
+    this.setPageBg("back", this.state.fore, this.state.fore.layers.slice());
+  }
+
+  /** Recopie fond et calques sur une page ; ses lignes de concentration restent (`onCopyLayer` vide). */
+  private setPageBg(page: PageLayer, source: PageState, layers: PageState["layers"]): void {
+    const focusline = this.getPageState(page).focusline;
+    this.state[page] = { ...bgFieldsOf(source), layers, ...(focusline ? { focusline } : {}) };
   }
 
   /**
@@ -2364,6 +2398,8 @@ export class Runtime {
           zoomx: last.zoomx,
           zoomy: last.zoomy,
           rotate: last.rotate,
+          afx: last.afx,
+          afy: last.afy,
         });
       }
       events.push({ kind: "track", track });
@@ -2380,7 +2416,7 @@ export class Runtime {
       this.exchangePages(blocking, instruction.noback === true);
     } else {
       // exchange=false : historique du port — fore = clone(back), back conservé.
-      this.state.fore = { ...bgFieldsOf(this.state.back), layers: this.state.back.layers.slice() };
+      this.setPageBg("fore", this.state.back, this.state.back.layers.slice());
       this.state.transitionBacklayPending = blocking ? false : true;
     }
     const events: RenderEvent[] = [this.emitScene(this.makeTransition(instruction.time, instruction.rule, instruction.vague))];
@@ -2503,6 +2539,8 @@ export class Runtime {
     const unsupportedEffects = new Set<string>();
     for (const k of layers) {
       const layer: TimelineLayerState = { id: k.id, storage: k.storage, x: k.x, y: k.y, opacity: k.opacity, z: k.z };
+      if (k.page !== undefined) layer.page = k.page;
+      if (k.corner) layer.corner = true;
       if (k.rain) layer.rain = true;
       if (k.zoomx !== undefined) layer.zoomx = k.zoomx;
       if (k.zoomy !== undefined) layer.zoomy = k.zoomy;
@@ -2540,11 +2578,11 @@ export class Runtime {
           event = { kind: "play", channel, storage: a.storage, loop: a.loop, volume: a.volume };
         }
       } else if (a.channel === "bgm") {
-        event = { kind: "fade", channel: "bgm", volume: a.volume, time: 0 };
+        event = { kind: "fade", channel: "bgm", volume: a.volume, time: a.ramp ?? 0 };
       } else {
         const channel = this.lastTimelineSeChannel;
         if (!channel) continue;
-        event = { kind: "fade", channel, volume: a.volume, time: 0 };
+        event = { kind: "fade", channel, volume: a.volume, time: a.ramp ?? 0 };
       }
       entries.push({ at: a.at, order: order++, events: [{ kind: "audio", event }] });
     }
@@ -2766,7 +2804,7 @@ export class Runtime {
         const volume = targetVolume ?? initialVolume;
         const startVolume =
           targetVolume !== undefined && fadeIn !== undefined && fadeIn > 0 ? initialVolume : undefined;
-        // #358 : une voix Steam passe par `voice` (volume voix, pas de coupure d'ambiance).
+        // #358 : une voix passe par `voice` (volume voix, pas de coupure d'ambiance).
         const channel: AudioChannel = isVoiceStorage(storage) ? "voice" : this.allocateSeChannel(storage, loop);
         this.recordSeChannel(channel, storage, loop, volume);
         events.push({
@@ -2825,30 +2863,42 @@ export class Runtime {
   }
 
   /**
-   * @shake / @swing : secousse d'écran (override `tagex.tjs`). Le port applique l'oscillation à la
-   * scène entière (approximation : `storage`/`page`/`actmode` visent un calque dans le moteur).
+   * @shake / @swing / @stopswing (override `tagex.tjs`). Avec `storage`/`id`, la secousse porte sur
+   * le calque (cible introuvable : sans effet) ; sans cible, le port secoue la scène entière.
+   * `null` = rien à émettre.
    */
-  private applyScreenShake(instruction: Extract<Instruction, { kind: "shake" | "swing" }>): RenderEvent {
-    if (instruction.kind === "shake") {
-      const shake: ScreenShakeSpec = {
-        mode: "shake",
-        vmax: instruction.vmax,
-        hmax: instruction.hmax,
-        cycle: instruction.cycle,
-        time: instruction.time ?? null,
-      };
-      return { kind: "screenShake", shake };
+  private applyScreenShake(
+    instruction: Extract<Instruction, { kind: "shake" | "swing" | "stopswing" }>,
+  ): RenderEvent | null {
+    let target: string | undefined;
+    if (instruction.storage !== undefined || instruction.id !== undefined) {
+      const page = instruction.page ?? "fore";
+      const found = this.findActionLayer(page, instruction.id, instruction.storage, "fore")?.layer;
+      if (!found) return null;
+      target = found.id;
     }
-    const shake: ScreenShakeSpec = {
-      mode: "swing",
-      minCycle: instruction.minCycle,
-      maxCycle: Math.max(instruction.minCycle, instruction.maxCycle),
-      minVibration: instruction.minVibration,
-      maxVibration: Math.max(instruction.minVibration, instruction.maxVibration),
-      rate: instruction.rate,
-      time: instruction.time ?? null,
-    };
-    return { kind: "screenShake", shake };
+    const aim = target === undefined ? {} : { target };
+    if (instruction.kind === "stopswing") return { kind: "screenShake", shake: null, mode: "swing", ...aim };
+    const shake: ScreenShakeSpec =
+      instruction.kind === "shake"
+        ? {
+            mode: "shake",
+            vmax: instruction.vmax,
+            hmax: instruction.hmax,
+            cycle: instruction.cycle,
+            time: instruction.time ?? null,
+            ...(instruction.intime === undefined ? {} : { intime: instruction.intime }),
+          }
+        : {
+            mode: "swing",
+            minCycle: instruction.minCycle,
+            maxCycle: Math.max(instruction.minCycle, instruction.maxCycle),
+            minVibration: instruction.minVibration,
+            maxVibration: Math.max(instruction.minVibration, instruction.maxVibration),
+            rate: instruction.rate,
+            time: instruction.time ?? null,
+          };
+    return { kind: "screenShake", shake, ...aim };
   }
 
   /**
@@ -2870,7 +2920,7 @@ export class Runtime {
       return undefined;
     };
     const targetOpacity = lastDefined((frame) => frame.opacity) ?? current?.opacity ?? 128;
-    const monocro = lastDefined((frame) => frame.monocro) ?? current?.monocro ?? false;
+    const monocro = lastDefined((frame) => frame.monocro) ?? current?.monocro ?? true;
     const visible = lastDefined((frame) => frame.visible) ?? true;
     const status = lastDefined((frame) => frame.status) ?? "play";
 
@@ -2887,22 +2937,18 @@ export class Runtime {
     const time = animated
       ? Math.max(0, opacityFrames[opacityFrames.length - 1]!.time - opacityFrames[0]!.time)
       : 0;
-    this.state.effect = { kind: "noise", opacity: targetOpacity, monocro };
+    this.state.effect = { ...current, kind: "noise", opacity: targetOpacity, monocro };
     return { kind: "noiseAct", opacity: targetOpacity, monocro, from, time };
   }
 
   /**
-   * @focusline (focuslineplugin.tjs) : lignes de concentration. Approximation documentée dans
-   * `docs/KAG_MAHOYO_SEMANTICS.md` : lignes radiales en canvas autour de (`cx`, `cy`), nombre dans
-   * `[minLines, maxLines]`, longueur dans `[minLength, maxLength]`, apparition sur `appear` ms.
+   * @focusline (focuslineplugin.tjs) : lignes de concentration, calque propre à chaque page (`page`,
+   * défaut fore ; `both`). `page=back` n'apparaît qu'à l'échange des pages. Rendu approximé, voir
+   * `docs/KAG_MAHOYO_SEMANTICS.md`.
    */
-  private applyFocusLine(instruction: Extract<Instruction, { kind: "focusline" }>): RenderEvent {
-    if (instruction.status === "stop") {
-      this.state.effect = null;
-      return { kind: "effect", effect: null };
-    }
-    const effect: EffectState = {
-      kind: "focusline",
+  private applyFocusLine(instruction: Extract<Instruction, { kind: "focusline" }>): RenderEvent[] {
+    if (instruction.status === "stop") return this.removeFocusLine(instruction.page);
+    const focusline: FocusLineState = {
       cx: instruction.cx,
       cy: instruction.cy,
       minLength: instruction.minLength,
@@ -2913,8 +2959,16 @@ export class Runtime {
       color: instruction.color,
       opacity: instruction.opacity,
     };
-    this.state.effect = effect;
-    return { kind: "effect", effect };
+    const pages: PageLayer[] = instruction.both ? ["fore", "back"] : [instruction.page ?? "fore"];
+    for (const page of pages) this.getPageState(page).focusline = focusline;
+    return pages.includes("fore") ? [{ kind: "focusline", focusline }] : [];
+  }
+
+  /** `@stopfocusline` / `@clearfocusline` : sans `page`, les deux ; les autres effets restent. */
+  private removeFocusLine(page?: PageLayer): RenderEvent[] {
+    const pages: PageLayer[] = page ? [page] : ["fore", "back"];
+    for (const p of pages) delete this.getPageState(p).focusline;
+    return pages.includes("fore") ? [{ kind: "focusline", focusline: null }] : [];
   }
 
   private applyTextbox(instruction: Instruction): RenderEvent | null {
@@ -2951,7 +3005,12 @@ export class Runtime {
   private applyEffect(instruction: Extract<Instruction, { kind: "noise" | "haze" | "stophaze" }>): RenderEvent {
     const effect: EffectState | null =
       instruction.kind === "noise"
-        ? { kind: "noise", opacity: instruction.opacity, monocro: instruction.monocro }
+        ? {
+            kind: "noise",
+            opacity: instruction.opacity,
+            monocro: instruction.monocro,
+            ...(instruction.type !== undefined ? { type: instruction.type } : {}),
+          }
         : instruction.kind === "haze"
           ? { kind: "haze", power: instruction.power, delta: instruction.delta, omega: instruction.omega }
           : null;
@@ -3310,21 +3369,22 @@ export class Runtime {
         break;
       case "shake":
       case "swing":
-        events.push(this.applyScreenShake(instruction));
+      case "stopswing": {
+        const ev = this.applyScreenShake(instruction);
+        if (ev) events.push(ev);
         break;
-      case "stopswing":
-        events.push({ kind: "screenShake", shake: null });
-        break;
+      }
       case "noiseact":
         events.push(this.applyNoiseAct(instruction));
         break;
       case "focusline":
-        events.push(this.applyFocusLine(instruction));
+        events.push(...this.applyFocusLine(instruction));
         break;
       case "stopfocusline":
+        events.push(...this.removeFocusLine(instruction.page));
+        break;
       case "clearfocusline":
-        this.state.effect = null;
-        events.push({ kind: "effect", effect: null });
+        events.push(...this.removeFocusLine());
         break;
       case "lockquickmenu":
       case "unlockquickmenu": {

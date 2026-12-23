@@ -195,7 +195,7 @@ export type StageRendererFactory = (deps: StageRendererDeps) => StageRenderer;
 /** État lu par le mode revue (#400) : calques de timeline et transition en cours. */
 export type StageReviewState = {
   transition: { method: string; timeMs: number; elapsedMs: number } | null;
-  timelineLayers: { id: string; storage: string; x: number; y: number; opacity: number; z: number }[];
+  timelineLayers: { id: string; storage: string; x: number; y: number; opacity: number; z: number; page?: number; corner?: boolean }[];
 };
 
 export interface StageRenderer {
@@ -296,6 +296,9 @@ export type AudioPlayerDeps = {
 export type AudioPlayerFactory = (deps: AudioPlayerDeps) => AudioPlayer;
 
 export interface AudioPlayer {
+  /** Retard de la musique sur l'horloge depuis son lancement, en ms ; `null` si non mesurable (#425). */
+  bgmLag?(): number | null;
+
   /**
    * Débloque l'AudioContext. DOIT être appelé de façon synchrone depuis
    * un handler de geste utilisateur (politique autoplay des navigateurs).
@@ -317,7 +320,12 @@ export interface AudioPlayer {
    */
   waitForFade(channel: AudioChannel, signal: AbortSignal): Promise<void>;
 
-  restore(snapshot: AudioSnapshot): void;
+  /**
+   * Relance les boucles d'un snapshot. Avec `keepPlaying` (retour d'une ligne), les pistes (musique
+   * ou ambiance) identiques à celles du snapshot continuent sans redémarrer ; les autres suivent le
+   * snapshot.
+   */
+  restore(snapshot: AudioSnapshot, options?: { keepPlaying?: boolean }): void;
 
   /**
    * Abonnement à la fin naturelle d'un canal (ou erreur) : le player libère le canal SE du pool

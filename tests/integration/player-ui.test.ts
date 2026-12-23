@@ -48,8 +48,10 @@ describe.skipIf(!hasAssets)("Player UI — prologue", () => {
     expect(newGame).toBeTruthy();
     newGame!.click();
 
-    // Attendre que le runtime produise du texte (plusieurs steps async).
-    await new Promise((resolve) => setTimeout(resolve, 3000));
+    // Attendre le premier texte : fondu du titre (≈ 2,3 s) puis ouverture du prologue.
+    for (let i = 0; i < 120 && !document.getElementById("text")?.textContent; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
 
     const viewport = document.getElementById("viewport");
     expect(viewport).toBeTruthy();
@@ -57,7 +59,10 @@ describe.skipIf(!hasAssets)("Player UI — prologue", () => {
     // Le texte du prologue doit être présent dans la textbox.
     const textEl = document.getElementById("text");
     expect(textEl).toBeTruthy();
-    // Le texte japonais du prologue commence par cette phrase.
-    expect(textEl!.textContent).toContain("その子の影になったのは８年");
-  });
+    // Comparé au script chargé à l'exécution : aucune réplique du jeu n'est figée dans le dépôt.
+    const firstLine = SCENARIO_1_0.split("\n").find((line) => line.startsWith("\u3000"))!;
+    const opening = firstLine.slice(1).split("[")[0]!.slice(0, 8);
+    expect(opening.length).toBeGreaterThan(0);
+    expect(textEl!.textContent).toContain(opening);
+  }, 20_000);
 });

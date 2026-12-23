@@ -833,8 +833,7 @@ describe("DomStageRenderer", () => {
     it("pose un calque centré sur (x, y), avec son ordre et son opacité, entre le fond et les sprites", async () => {
       await renderer.apply([trackLayer(layer(), 0)], { instant: false, signal: sig() });
       const el = layerEl()!;
-      expect(el.style.left).toBe("224px");
-      expect(el.style.top).toBe("217px");
+      expect(el.style.transform).toContain("translate(224px, 217px) translate(-50%, -50%)");
       expect(el.style.opacity).toBe("0");
       expect(el.style.zIndex).toBe("3400");
       expect(el.querySelector("img")!.getAttribute("src")).toContain("carton");
@@ -846,9 +845,9 @@ describe("DomStageRenderer", () => {
     it("fondu : transition linéaire de l'opacité et de la position ; instantanée en cas de saut", async () => {
       await renderer.apply([trackLayer(layer(), 0)], { instant: false, signal: sig() });
       await renderer.apply([trackLayer(layer({ opacity: 1, x: 300 }), 1500)], { instant: false, signal: sig() });
-      expect(layerEl()!.style.transition).toBe("left 1500ms linear, top 1500ms linear, opacity 1500ms linear, transform 1500ms linear");
+      expect(layerEl()!.style.transition).toBe("opacity 1500ms linear, transform 1500ms linear");
       expect(layerEl()!.style.opacity).toBe("1");
-      expect(layerEl()!.style.left).toBe("300px");
+      expect(layerEl()!.style.transform).toContain("translate(300px, ");
       await renderer.apply([trackLayer(layer({ opacity: 0 }), 1000)], { instant: true, signal: sig() });
       expect(layerEl()!.style.transition).toBe("none");
       expect(layerEl()!.style.opacity).toBe("0");
@@ -859,23 +858,23 @@ describe("DomStageRenderer", () => {
       await renderer.apply([trackLayer(layer({ opacity: 1, y: 600 }), 14500, 3)], { instant: false, signal: sig() });
       const t = layerEl()!.style.transition;
       // Mode TLA 3 = Quad Out : même cubic-bezier sur toutes les propriétés animées.
-      for (const prop of ["left", "top", "opacity", "transform"]) {
+      for (const prop of ["opacity", "transform"]) {
         expect(t).toContain(`${prop} 14500ms cubic-bezier(0.25, 0.46, 0.45, 0.94)`);
       }
       await renderer.apply([trackLayer(layer(), 2000, -3)], { instant: false, signal: sig() });
-      expect(layerEl()!.style.transition).toMatch(/top 2000ms (linear\(0|ease-out)/);
+      expect(layerEl()!.style.transition).toMatch(/transform 2000ms (linear\(0|ease-out)/);
     });
 
     it("zoom, rotation et point d'ancrage : transform CSS autour de l'ancrage, centre par défaut", async () => {
       await renderer.apply([trackLayer(layer(), 0)], { instant: false, signal: sig() });
-      expect(layerEl()!.style.transform).toBe("translate(-50%, -50%) rotate(0deg) scale(1, 1)");
+      expect(layerEl()!.style.transform).toBe("translate(224px, 217px) translate(-50%, -50%) rotate(0deg) scale(1, 1)");
       expect(layerEl()!.style.transformOrigin).toBe("50% 50%");
       await renderer.apply([trackLayer(layer({ zoomx: 60, zoomy: -80, rotate: 315, afx: 121.5, afy: 204 }), 0)], { instant: false, signal: sig() });
-      expect(layerEl()!.style.transform).toBe("translate(-50%, -50%) rotate(315deg) scale(0.6, -0.8)");
+      expect(layerEl()!.style.transform).toBe("translate(224px, 217px) translate(-50%, -50%) rotate(315deg) scale(0.6, -0.8)");
       expect(layerEl()!.style.transformOrigin).toBe("121.5px 204px");
       // Une clé sans ces champs remet les valeurs par défaut.
       await renderer.apply([trackLayer(layer(), 0)], { instant: false, signal: sig() });
-      expect(layerEl()!.style.transform).toBe("translate(-50%, -50%) rotate(0deg) scale(1, 1)");
+      expect(layerEl()!.style.transform).toBe("translate(224px, 217px) translate(-50%, -50%) rotate(0deg) scale(1, 1)");
       expect(layerEl()!.style.transformOrigin).toBe("50% 50%");
     });
 
@@ -884,6 +883,19 @@ describe("DomStageRenderer", () => {
       expect(layerEl()!.classList.contains("mh-stage-tl-rain")).toBe(true);
       await renderer.apply([trackLayer(layer(), 0)], { instant: false, signal: sig() });
       expect(layerEl()!.classList.contains("mh-stage-tl-rain")).toBe(false);
+    });
+
+    it("reviewState rend page et corner, avec l'opacité du groupe de page (#425)", async () => {
+      await renderer.apply(
+        [
+          trackLayer(layer({ storage: "@page", page: 1, opacity: 0.5 }), 0),
+          trackLayer(layer({ page: 1, corner: true, opacity: 0.8 }), 0),
+        ],
+        { instant: false, signal: sig() },
+      );
+      const [review] = renderer.reviewState().timelineLayers;
+      expect(review).toMatchObject({ page: 1, corner: true });
+      expect(review!.opacity).toBeCloseTo(0.4);
     });
 
     it("la fin de la séquence, clear() et restore() retirent les calques", async () => {
@@ -2086,6 +2098,32 @@ describe("Sprites — dimensions réservées et clip partbgid (#315)", () => {
     const promoted = root.querySelector<HTMLImageElement>(".mh-stage-bg-img");
     expect(promoted).not.toBeNull();
     expect(promoted!.style.transformOrigin).toBe("300px 200px");
+  });
+
+  it("pose le pivot final d'un @bgact à deux clés qui déplace afx/afy", async () => {
+    await renderer.apply(
+      [
+        {
+          kind: "scene",
+          scene: { bg: "bgwin", bgLeft: -10, bgTop: -20, bgZoomX: 200, bgZoomY: 200, bgAfx: 900, bgAfy: 800, sprites: [], effect: null },
+          transition: { method: "none" },
+        },
+        {
+          kind: "track",
+          track: {
+            target: "bg",
+            prop: "transform",
+            duration: 600,
+            keyframes: [
+              { time: 0, left: -10, top: -20, zoomx: 200, zoomy: 200, afx: 900, afy: 800 },
+              { time: 600, afx: -500, afy: 600 },
+            ],
+          },
+        },
+      ],
+      { instant: true, signal: new AbortController().signal },
+    );
+    expect(root.querySelector<HTMLImageElement>(".mh-stage-bg-img")!.style.transformOrigin).toBe("-500px 600px");
   });
 
   it("positionne un sprite partbgid et son @fgact dans le repère local du @partbg (1-1.ks:115, 1-2.ks:1710)", async () => {

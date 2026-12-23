@@ -27,6 +27,8 @@ export type TimelineAudio = {
   loop: boolean;
   /** Volume 0..1. */
   volume: number;
+  /** `volume` seul : durée de la rampe linéaire depuis `at` jusqu'à `volume` (absent = saut). */
+  ramp?: number;
   /** `play` lance la piste ; `volume` ajuste la piste en cours. */
   action: "play" | "volume";
 };
@@ -98,7 +100,13 @@ export type TimelineLayerKey = TimelineTransform & {
   afy?: number;
   /** Effet actif du calque (autre que `none`/`void`) : haze, quake, shake ou swing (non rendus). */
   effect?: string;
+  /** Composition par pages (#425) : page du calque ; `x`/`y` = coin haut gauche si `corner` (fond). */
+  page?: number;
+  corner?: boolean;
 };
+
+/** Stockage factice d'une clé qui règle l'opacité d'une page entière. */
+export const PAGE_STORAGE = "@page";
 
 export type TimelineScene = {
   name: string;
@@ -109,6 +117,8 @@ export type TimelineScene = {
   moves?: TimelineMove[];
   /** Calques, triés par instant (absents des données extraites avant #125). */
   layers?: TimelineLayerKey[];
+  /** Variante composée page par page (fonds compris), utilisée par défaut (#425). */
+  pages?: TimelineLayerKey[];
   audio: TimelineAudio[];
 };
 
@@ -166,6 +176,8 @@ function isLayerKey(v: unknown): v is TimelineLayerKey {
     l.time >= 0 &&
     (l.rain === undefined || typeof l.rain === "boolean") &&
     optNum(l.accel) &&
+    optNum(l.page) &&
+    (l.corner === undefined || typeof l.corner === "boolean") &&
     optNum(l.afx) &&
     optNum(l.afy) &&
     (l.effect === undefined || typeof l.effect === "string") &&
@@ -182,6 +194,7 @@ function isAudio(v: unknown): v is TimelineAudio {
     (a.storage === undefined || typeof a.storage === "string") &&
     typeof a.loop === "boolean" &&
     isNum(a.volume) &&
+    (a.ramp === undefined || isNum(a.ramp)) &&
     (a.action === "play" || a.action === "volume")
   );
 }
@@ -196,6 +209,7 @@ function isScene(v: unknown): v is TimelineScene {
     s.bg.every(isBg) &&
     (s.moves === undefined || (Array.isArray(s.moves) && s.moves.every(isMove))) &&
     (s.layers === undefined || (Array.isArray(s.layers) && s.layers.every(isLayerKey))) &&
+    (s.pages === undefined || (Array.isArray(s.pages) && s.pages.every(isLayerKey))) &&
     Array.isArray(s.audio) &&
     s.audio.every(isAudio)
   );
@@ -227,4 +241,25 @@ export function lookupTimeline(data: TimelineData | null | undefined, script: st
     if (name.toLowerCase() === lower) return scenes[String(scene)] ?? null;
   }
   return null;
+}
+
+/**
+ * Remplace fond et calques par la composition page par page (#425). Le fond principal ne garde que
+ * son premier plan et le dernier, posé à la fin avec la position atteinte.
+ */
+export function usePageComposite(data: TimelineData): TimelineData {
+  const scripts: TimelineData["scripts"] = {};
+  for (const [script, scenes] of Object.entries(data.scripts)) {
+    scripts[script] = Object.fromEntries(
+      Object.entries(scenes).map(([id, scene]) => {
+        const first = scene.bg[0];
+        const last = scene.bg[scene.bg.length - 1];
+        if (!scene.pages || !first || !last) return [id, scene];
+        const end = scene.moves?.[scene.moves.length - 1];
+        const final: TimelineBg = { ...last, at: scene.duration, fade: 0, ...(end && end.at >= last.at ? { left: end.left, top: end.top } : {}) };
+        return [id, { ...scene, bg: [first, final], moves: [], layers: scene.pages }];
+      }),
+    );
+  }
+  return { version: 1, scripts };
 }

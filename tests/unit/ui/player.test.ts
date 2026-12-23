@@ -13,6 +13,7 @@ import type { RenderEvent, StageSnapshot, Step } from "@/kag/events.js";
 import type { RuntimeSaveData } from "@/kag/runtime.js";
 import type { ParsedScript } from "@/kag/types.js";
 import type { StoryChain } from "@/core/story-chain.js";
+import type { UIView } from "@/ui/types.js";
 import type { LanguageIndex } from "@/core/language.js";
 import { getUiLanguage, setUiLanguage, translate } from "@/ui/i18n.js";
 import prologue from "../../fixtures/prologue.json";
@@ -452,6 +453,88 @@ describe("Player", () => {
     expect(ctx.player.currentState).toBe("waiting-click");
   });
 
+  describe("voix", () => {
+    const at = (page: number) => ({ scriptName: "t.ks", page, instruction: 0 });
+    const voice = (storage: string): RenderEvent => ({
+      kind: "audio",
+      event: { kind: "play", channel: "voice", storage, loop: false, volume: 1 },
+    });
+    const line = (page: number, events: RenderEvent[], style: "line" | "page" = "page"): Step => ({
+      position: at(page),
+      events,
+      stop: { kind: "click", style },
+    });
+    const clear: RenderEvent = { kind: "clearText" };
+    const text = (value: string): RenderEvent => ({ kind: "text", segments: [{ text: value }] }) as unknown as RenderEvent;
+    const plays = (ctx: ReturnType<typeof setup>) =>
+      ctx.audio.events.flatMap((e) => (e.kind === "play" && e.channel === "voice" ? [e.storage] : []));
+    const cuts = (ctx: ReturnType<typeof setup>) => ctx.audio.events.filter((e) => e.kind === "stop" && e.channel === "voice").length;
+
+    it("un clic dans la page laisse la voix finir ; le changement de page la coupe", async () => {
+      const ctx = setup([line(0, [clear, voice("v1"), text("a")], "line"), line(0, [text("b")]), line(1, [clear, text("c")])]);
+      await start(ctx);
+      ctx.player.advance();
+      await until(() => ctx.stage.indicators.includes("page"), "fin de page");
+      expect(cuts(ctx)).toBe(0);
+      ctx.player.advance();
+      await until(() => cuts(ctx) === 1, "voix coupée");
+      expect(plays(ctx)).toEqual(["v1"]);
+    });
+
+    it("mode auto : attend la fin de la voix avant d'avancer", async () => {
+      const ctx = setup([line(0, [clear, voice("v1"), text("a")]), line(1, [clear, voice("v2"), text("b")])]);
+      let end!: () => void;
+      const waits: string[] = [];
+      ctx.audio.waitFor = (channel) => {
+        waits.push(channel);
+        return new Promise((resolve) => (end = resolve));
+      };
+      await start(ctx);
+      ctx.player.updateSettings({ display: display({ autoPageDelay: 5, autoLineDelay: 5 }) });
+      ctx.player.setMode("auto");
+      await until(() => waits.length === 1, "attente de la voix");
+      await wait(40);
+      expect(plays(ctx)).toEqual(["v1"]);
+      end();
+      await until(() => plays(ctx).length === 2, "voix suivante");
+    });
+
+    it("passer en avance rapide coupe la voix", async () => {
+      const ctx = setup([line(0, [clear, voice("v1"), text("a")])]);
+      await start(ctx);
+      ctx.player.setMode("skip");
+      expect(cuts(ctx)).toBe(1);
+    });
+
+    it("retour arrière et chargement rejouent la voix de la page retrouvée", async () => {
+      const ctx = setup([line(0, [clear, voice("v1"), text("a")]), line(1, [clear, voice("v2"), text("b")])]);
+      await start(ctx);
+      await ctx.player.save(1);
+      expect(ctx.saveStore.records.get("1")?.voices).toEqual(["v1"]);
+      ctx.player.advance();
+      await until(() => plays(ctx).length === 2, "deuxième page");
+      await until(() => ctx.player.currentState === "waiting-click", "attente");
+      await ctx.player.rollback();
+      // La restauration repart d'un journal audio vide (FakeAudioPlayer.restore).
+      expect(plays(ctx)).toEqual(["v1"]);
+      await ctx.player.load(1);
+      expect(plays(ctx)).toEqual(["v1"]);
+    });
+
+    it("l'historique propose les voix de chaque page et les relit à la suite", async () => {
+      const ctx = setup([line(0, [clear, voice("v1"), text("a")], "line"), line(0, [voice("v2"), text("b")]), line(1, [clear, text("c")])]);
+      await start(ctx);
+      ctx.player.advance();
+      await until(() => ctx.stage.indicators.includes("page"), "fin de page");
+      ctx.player.openScreen("backlog");
+      await until(() => ctx.ui.views.at(-1)?.screen === "backlog", "historique");
+      const view = ctx.ui.views.at(-1) as Extract<UIView, { screen: "backlog" }>;
+      expect(view.entries.map((e) => e.voices)).toEqual([["v1", "v2"]]);
+      await ctx.player.replayVoices(["v1", "v2"]);
+      expect(plays(ctx)).toEqual(["v1", "v2", "v1", "v2"]);
+    });
+  });
+
   it("mode auto : avance après autoDelay", async () => {
     const ctx = setup();
     await start(ctx);
@@ -744,6 +827,21 @@ describe("Player — attente non interruptible (@wait canskip=0)", () => {
     // Si l'attente coupait le skip, la page suivante attendrait un clic au lieu de défiler.
     await until(() => ctx.player.currentState === "title", "fin du script en skip");
     expect(ctx.ui.toasts.some((t) => t.message.includes("skip interrompu"))).toBe(false);
+  });
+
+  it("réarmer l'attente (Entrée tapotée, mode) ne relance pas @wait canskip=0 de zéro", async () => {
+    const ctx = setup([lockedWait(300), prologue[0] as Step]);
+    current = ctx.player;
+    await ctx.player.ready;
+    ctx.player.startScript("t.ks");
+    await until(() => ctx.player.currentState === "waiting-wait");
+    // Réarmements plus rapprochés que la durée de l'attente : elle doit quand même aboutir.
+    const spam = setInterval(() => ctx.player.setMode("normal"), 50);
+    try {
+      await until(() => ctx.player.currentState === "waiting-click", "l'attente aboutit malgré les réarmements");
+    } finally {
+      clearInterval(spam);
+    }
   });
 
   it("en mode skip, @wait canskip=0 et @wt canskip=0 sont passés immédiatement sans attendre 5 s", async () => {
@@ -1418,7 +1516,7 @@ describe("Player — vitesses et avance rapide (#177)", () => {
     await until(() => ctx.ui.toasts.some((t) => t.message.includes("non lu")), "skip interrompu");
     expect(ctx.ui.confirms.some((m) => m.includes("scènes déjà lues"))).toBe(true);
     const index = ctx.ui.confirms.findIndex((m) => m.includes("scènes déjà lues"));
-    expect(ctx.ui.confirmOptions[index]).toEqual({ defaultButton: "yes" });
+    expect(ctx.ui.confirmOptions[index]).toEqual({ defaultButton: "yes", action: "skipRead" });
     expect(ctx.stage.events.some((e) => e.kind === "text" && e.segments.some((s) => "text" in s && s.text === "Second"))).toBe(true);
     expect(ctx.player.currentState).toBe("waiting-click");
   });
@@ -1570,6 +1668,45 @@ describe("Player — événements de progression (flowchart)", () => {
     ctx.player.resetSettings();
     await wait(5);
     expect((await store.loadSettings()).flowchartRevealAll).toBe(false);
+  });
+
+  it("un Échap rapide pendant le chargement du graphe ne fait pas réapparaître le flowchart", async () => {
+    let release!: (graph: null) => void;
+    const loadGraph = () => new Promise<null>((resolve) => (release = resolve));
+    const ctx = progressSetup({ loadGraph });
+    current = ctx.player;
+    await ctx.player.ready;
+    ctx.player.openScreen("flowchart");
+    ctx.player.closeScreen();
+    release(null);
+    await wait(5);
+    expect(ctx.ui.views.map((v) => v.screen)).not.toContain("flowchart");
+  });
+
+  it("choices.json n'est téléchargé qu'une fois par langue", async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      const body = url.includes("choices") ? { "Option B": "Choice B" } : null;
+      return { ok: body !== null, json: async () => body } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const graph = { version: 1 as const, first: "a", nodes: [], edges: [{ from: "a", to: "b", kind: "choice" as const, choice: "Option B" }] };
+      const ctx = progressSetup({ loadGraph: async () => graph });
+      current = ctx.player;
+      await ctx.player.ready;
+      // Langue forcée : l'index de traduction n'est pas fourni dans ce test.
+      (ctx.player as unknown as { settings: { language: string } }).settings.language = "en";
+      for (let i = 0; i < 2; i++) {
+        ctx.ui.views.length = 0;
+        ctx.player.openScreen("flowchart");
+        await until(() => ctx.ui.views.at(-1)?.screen === "flowchart", "vue flowchart");
+        expect((ctx.ui.views.at(-1) as { graph?: typeof graph }).graph?.edges[0]?.choice).toBe("Choice B");
+        ctx.player.closeScreen();
+      }
+      expect(fetchMock.mock.calls.filter(([url]) => url.includes("choices"))).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("sans graphe (assets absents), la vue du flowchart reçoit null", async () => {

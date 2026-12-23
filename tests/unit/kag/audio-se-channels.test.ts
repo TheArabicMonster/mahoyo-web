@@ -7,7 +7,7 @@ import { lex } from "@/kag/lexer.js";
 import { parse } from "@/kag/parser.js";
 import { Runtime } from "@/kag/runtime.js";
 import { reduceAudio } from "@/kag/stage-state.js";
-import type { AudioEvent, RenderEvent, Step } from "@/kag/events.js";
+import { isVoiceStorage, type AudioEvent, type RenderEvent, type Step } from "@/kag/events.js";
 
 type Audio = Extract<RenderEvent, { kind: "audio" }>;
 
@@ -109,7 +109,7 @@ describe("Runtime — pool de canaux SE (#358)", () => {
     expect(runtime.evaluateCondition("kag.isplayingse('se01')")).toBe(false);
   });
 
-  it("les voix Steam passent par `voice` sans couper l'ambiance", () => {
+  it("les voix passent par `voice` sans couper l'ambiance", () => {
     const runtime = make("@seloop storage=rain\n@se storage=A10_5A_8_0002\n@pg\n");
     const actual = audioEvents(steps(runtime));
     expect(plays(steps(make("@seloop storage=rain\n@se storage=A10_5A_8_0002\n@pg\n"))).map((e) => e.channel)).toEqual([
@@ -124,6 +124,11 @@ describe("Runtime — pool de canaux SE (#358)", () => {
     const stopEvent = audioEvents(steps(stopped)).find((event) => event.event.kind === "stop");
     expect(stopEvent?.event).toMatchObject({ kind: "stop", channel: "voice" });
     expect(stopped.evaluateCondition("kag.isplayingse('rain')")).toBe(true);
+  });
+
+  it("reconnaît tous les codes de locuteur, sans prendre un SE du jeu pour une voix", () => {
+    for (const voice of ["a10_5a_8_0002", "ba0_4_1_0003", "f70_1_0_0000_a", "x00_1_0001"]) expect(isVoiceStorage(voice)).toBe(true);
+    for (const se of ["se01019", "se05138", "m40", "sys_se01"]) expect(isVoiceStorage(se)).toBe(false);
   });
 
   it("sauvegarde/chargement conserve les boucles multi-canaux", async () => {

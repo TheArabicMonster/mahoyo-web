@@ -17,7 +17,7 @@ import {
   shouldAllowWarmup,
   warmUrlsInServiceWorker,
 } from "@/core/chapter-warmer.js";
-import { parseTimelineData, type TimelineData } from "@/core/timeline.js";
+import { parseTimelineData, usePageComposite, type TimelineData } from "@/core/timeline.js";
 import { setUiLanguage, t } from "@/ui/i18n.js";
 import { unlockedChapterIds } from "@/ui/chapter-list.js";
 import { SAVE_COMMENT_MAX_LENGTH, saveSlotIds } from "@/ui/save-pages.js";
@@ -48,7 +48,7 @@ import type {
   StopReason,
 } from "@/kag/events.js";
 import { getPerfProbe } from "@/core/perf-probe.js";
-import { runTimelineClock, type TimelineClockHandle } from "@/core/timeline-clock.js";
+import { audioAlignedNow, runTimelineClock, type TimelineClockHandle } from "@/core/timeline-clock.js";
 import type { ParsedScript } from "@/kag/types.js";
 import type {
   AudioPlayer,
@@ -58,6 +58,7 @@ import type {
 } from "@/renderer/types.js";
 import type {
   BacklogEntry,
+  PauseInfo,
   GameLanguage,
   GameSettings,
   OverlayScreen,
@@ -146,6 +147,12 @@ const DEFAULT_SCRIPTS: ScriptSummary[] = [
 
 const HISTORY_LIMIT = 100;
 const THUMBNAIL_WIDTH = 320;
+/** Fondu de la voix coupée par un changement de page (ms). */
+const VOICE_CUT_FADE = 150;
+/** Mode auto : respiration après la fin d'une voix (ms). */
+const VOICE_AUTO_PAUSE = 300;
+/** Mode auto : attente maximale d'une voix, au cas où sa lecture resterait bloquée (ms). */
+const VOICE_AUTO_CAP = 60_000;
 
 /** Point de clic/choix : de quoi réafficher l'écran et reprendre le runtime. */
 type HistoryEntry = {
@@ -161,6 +168,8 @@ type HistoryEntry = {
   chainQueue: string[];
   /** Chemin de choix de la partie à ce point (restauré avec lui). */
   choices: readonly TakenChoice[];
+  /** Voix entendues depuis le début de la page (rejouées depuis l'historique et au retour). */
+  voices: readonly string[];
 };
 
 async function defaultLoadScript(resolver: AssetResolver, file: string, language?: string): Promise<ParsedScript | null> {
@@ -338,6 +347,12 @@ export class Player implements PlayerCommands {
   private stageSnap: StageSnapshot = { scene: { bg: null, sprites: [], effect: null }, textbox: { visible: true, frame: true }, text: [], staffroll: null };
   private audioSnap: AudioSnapshot = { loops: [] };
   private textPage = 0;
+  /** Voix lancées depuis le début de la page de texte courante. */
+  private pageVoices: readonly string[] = [];
+  /** Le joueur a avancé depuis le début de la voix : le prochain changement de page la coupe. */
+  private voiceStale = false;
+  /** Relecture de voix en cours depuis l'historique. */
+  private voiceReplay: AbortController | null = null;
   private history: HistoryEntry[] = [];
 
   /** Le renderer est en train d'afficher du texte (un clic doit appeler hurry). */
@@ -366,6 +381,8 @@ export class Player implements PlayerCommands {
   private chain: StoryChain | null = null;
   /** Graphe du flowchart, chargé à la première ouverture de l'écran (null = absent). */
   private graphPromise: Promise<StoryGraph | null> | undefined;
+  /** `choices.json` par langue, chargé une seule fois (null = absent). */
+  private readonly choiceLabelsCache = new Map<string, Promise<Record<string, string> | null>>();
   /** Timelines d'animation (null si le pipeline ne les a pas générées). */
   private timelines: TimelineData | null = null;
   /** Index des langues traduites disponibles. */
@@ -452,6 +469,10 @@ export class Player implements PlayerCommands {
     this.progress.setEndings(this.chain ? reachableEndings(this.chain) : new Set());
     await this.progress.load();
     this.timelines = await this.deps.loadTimelines().catch(() => null);
+    // Timelines composées page par page (#423, #425) ; `?tlpages=0` rend l’ancienne composition.
+    if (this.timelines && typeof location !== "undefined" && new URLSearchParams(location.search).get("tlpages") !== "0") {
+      this.timelines = usePageComposite(this.timelines);
+    }
     this.languageIndexes = await this.deps.loadLanguages().catch(() => new Map());
     if (this.settings.language !== "ja" && !this.languageIndexes.has(this.settings.language)) {
       this.settings = { ...this.settings, language: "ja" };
@@ -480,6 +501,7 @@ export class Player implements PlayerCommands {
       updateSettings: (p) => this.updateSettings(p),
       resetSettings: () => this.resetSettings(),
       toggleFullscreen: () => this.toggleFullscreen(),
+      replayVoices: (v) => void this.replayVoices(v),
       testSe: () => this.audio.testSe(),
     };
   }
@@ -578,6 +600,7 @@ export class Player implements PlayerCommands {
     if (this.state === "title" || this.state === "loading") return;
     this.mode = mode;
     if (mode === "skip") {
+      this.stopVoice();
       this.cancelLookahead();
       this.scheduleSkipLookahead();
     }
@@ -692,6 +715,7 @@ export class Player implements PlayerCommands {
           ...(sprite.visible === undefined ? {} : { visible: sprite.visible }),
         })),
         effect: scene.effect,
+        ...(scene.focusline ? { focusline: scene.focusline } : {}),
         textbox: {
           visible: this.stageSnap.textbox.visible,
           frame: this.stageSnap.textbox.frame,
@@ -747,7 +771,8 @@ export class Player implements PlayerCommands {
     if (this.state !== "waiting-click" && this.state !== "waiting-choice") return;
     this.history.pop();
     const previous = this.history[this.history.length - 1];
-    await this.restoreEntry(previous);
+    // Le retour d'une ligne ne doit ni couper ni rembobiner la musique en cours.
+    await this.restoreEntry(previous, { keepAudio: true });
   }
 
   private canRollback(): boolean {
@@ -852,6 +877,7 @@ export class Player implements PlayerCommands {
   closeScreen(): void {
     if (this.overlays.length === 0) return;
     this.overlays.pop();
+    this.endVoiceReplay();
     this.syncRoute();
     const top = this.overlays[this.overlays.length - 1];
     if (top) {
@@ -908,7 +934,7 @@ export class Player implements PlayerCommands {
       this.ui.toast(t("toast.slotLockedOverwrite"));
       return;
     }
-    if (existing && !(await this.ui.confirm(t("confirm.overwriteSave")))) return;
+    if (existing && !(await this.ui.confirm(t("confirm.overwriteSave"), { action: "overwriteSave" }))) return;
     const blob = await this.stage.captureThumbnail(THUMBNAIL_WIDTH).catch(() => null);
     const thumbnailUrl = blob ? await blobToDataUrl(blob) : null;
     try {
@@ -960,6 +986,7 @@ export class Player implements PlayerCommands {
         textPage: this.textPage,
         chainQueue: record.chainQueue ?? [],
         choices: record.choices ?? [],
+        voices: record.voices ?? [],
       },
     ];
     // Ajout seul : une sauvegarde ne retire ni n'écrase jamais la progression cumulée.
@@ -989,7 +1016,7 @@ export class Player implements PlayerCommands {
       this.ui.toast(t("toast.slotLockedDelete"));
       return;
     }
-    if (!(await this.ui.confirm(t("confirm.deleteSave")))) return;
+    if (!(await this.ui.confirm(t("confirm.deleteSave"), { action: "deleteSave" }))) return;
     try {
       await this.deps.saveStore.delete(slot);
     } catch (err) {
@@ -1093,6 +1120,8 @@ export class Player implements PlayerCommands {
     this.warmerController?.abort();
     this.warmerController = null;
     this.abort.abort();
+    this.voiceReplay?.abort();
+    this.voiceReplay = null;
     this.pendingChoice?.(-1);
     this.ui.hideChoices();
     this.stage.setClickIndicator(null);
@@ -1134,7 +1163,7 @@ export class Player implements PlayerCommands {
         let accepted = this.autoSkipConfirmed || !display.autoSkipConfirm;
         if (!this.autoSkipConfirmed && display.autoSkipConfirm) {
           this.autoSkipConfirmed = true;
-          accepted = await this.ui.confirm(t("confirm.skipRead"), { defaultButton: "yes" });
+          accepted = await this.ui.confirm(t("confirm.skipRead"), { defaultButton: "yes", action: "skipRead" });
         }
         if (accepted) this.setMode("skip");
         else this.autoSkipDeclined = true;
@@ -1151,8 +1180,18 @@ export class Player implements PlayerCommands {
 
   private async applyStep(step: Step, instant: boolean, signal: AbortSignal, textSpeed?: Ms): Promise<void> {
     const visual: RenderEvent[] = [];
+    if (step.events.some((event) => event.kind === "clearText")) {
+      this.pageVoices = [];
+      if (this.voiceStale) this.stopVoice();
+    }
     for (const event of step.events) {
-      if (event.kind === "audio") this.audio.apply(event.event, { instant });
+      if (event.kind === "audio") {
+        this.audio.apply(event.event, { instant });
+        if (event.event.kind === "play" && event.event.channel === "voice") {
+          this.pageVoices = [...this.pageVoices, event.event.storage];
+          this.voiceStale = false;
+        }
+      }
       else if (event.kind === "quickMenu") this.setQuickMenuLocked(event.locked);
       else if (event.kind === "store") this.applyStore(event);
       else if (event.kind === "autoMode") this.setAutoPaused(event.paused);
@@ -1291,6 +1330,7 @@ export class Player implements PlayerCommands {
       const finish = () => {
         if (finished) return;
         finished = true;
+        getPerfProbe().markTimeline("timeline:end");
         clock?.cancel();
         this.onAdvance = null;
         this.rearm = null;
@@ -1328,15 +1368,21 @@ export class Player implements PlayerCommands {
       // Précharge les images des calques pour qu'ils n'apparaissent pas avec un temps de retard.
       const images = new Set<string>();
       for (const entry of stop.schedule) {
-        for (const ev of entry.events) if (ev.kind === "track" && ev.track.layer) images.add(ev.track.layer.storage);
+        for (const ev of entry.events) if (ev.kind === "track" && ev.track.layer && !["@page", "black", "white"].includes(ev.track.layer.storage)) images.add(ev.track.layer.storage);
       }
       if (images.size > 0) void this.stage.preload([...images], signal).catch(() => {});
 
       // Horloge monotone unique (#158) : un seul minuteur ré-armé sur le temps réellement écoulé,
       // sans dérive cumulée ; les entrées en retard sont rattrapées dans l'ordre.
+      const perf = getPerfProbe();
+      perf.markTimeline("timeline:start");
+      // Essai opt-in (`?tlclock=audio`, #425) : les entrées suivent la musique et non le minuteur.
+      const audioClock = typeof location !== "undefined" && new URLSearchParams(location.search).get("tlclock") === "audio";
       clock = runTimelineClock(stop.schedule, stop.duration, {
-        onEntry: (index) => {
+        ...(audioClock ? { now: audioAlignedNow(() => this.audio.bgmLag?.() ?? null) } : {}),
+        onEntry: (index, lateness) => {
           if (ending || finished) return;
+          perf.markTimeline("tl:apply", { index, lateness });
           applied = index + 1;
           void apply(index, false);
         },
@@ -1478,8 +1524,18 @@ export class Player implements PlayerCommands {
   ): Promise<void> {
     return new Promise<void>((resolve) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
+      // Temps restant d'un `@wait` : un réarmement (touche, mode) ne doit pas le relancer de zéro.
+      let remaining = opts.fixedMs ?? 0;
+      let runningSince: number | null = null;
+      const startFixed = () => {
+        runningSince = Date.now();
+        timer = setTimeout(finish, Math.max(0, remaining));
+      };
+      let voiceWait: AbortController | null = null;
       const finish = () => {
         clearTimeout(timer);
+        voiceWait?.abort();
+        if (opts.fixedMs === undefined) this.voiceStale = true;
         this.setLockedWait(false);
         this.onAdvance = null;
         this.rearm = null;
@@ -1487,8 +1543,24 @@ export class Player implements PlayerCommands {
         signal.removeEventListener("abort", finish);
         resolve();
       };
+      /** Mode auto : ne pas couper la réplique en cours, puis laisser une courte respiration. */
+      const finishAfterVoice = async (): Promise<void> => {
+        const { signal: waiting } = (voiceWait = new AbortController());
+        const cap = setTimeout(finish, VOICE_AUTO_CAP);
+        const since = Date.now();
+        await this.audio.waitFor("voice", waiting);
+        clearTimeout(cap);
+        if (waiting.aborted) return;
+        if (Date.now() - since < 20) finish();
+        else timer = setTimeout(finish, VOICE_AUTO_PAUSE);
+      };
       const arm = () => {
         clearTimeout(timer);
+        voiceWait?.abort();
+        if (runningSince !== null) {
+          remaining -= Date.now() - runningSince;
+          runningSince = null;
+        }
         if (this.overlays.length > 0) return;
         if (this.mode === "skip") {
           const skipOk = typeof opts.skipOk === "function" ? opts.skipOk() : opts.skipOk;
@@ -1500,7 +1572,7 @@ export class Player implements PlayerCommands {
             // Attente non interruptible (@wait canskip=0) sur page non autorisée au skip :
             // elle se déroule en entier puis le skip reprend sans être coupé.
             this.setLockedWait(true);
-            timer = setTimeout(finish, opts.fixedMs);
+            startFixed();
           } else {
             this.ui.toast(t("toast.skipStoppedUnread"), 5500, {
               label: t("toast.enableSkipUnread"),
@@ -1516,11 +1588,11 @@ export class Player implements PlayerCommands {
           }
           return;
         }
-        if (opts.fixedMs !== undefined) timer = setTimeout(finish, opts.fixedMs);
+        if (opts.fixedMs !== undefined) startFixed();
         else if (this.mode === "auto" && !this.autoPaused) {
           const delay =
             opts.autoKind === "line" ? this.settings.display.autoLineDelay : this.settings.display.autoPageDelay;
-          timer = setTimeout(finish, delay);
+          timer = setTimeout(() => void finishAfterVoice(), delay);
         }
       };
       this.onAdvance = opts.clickable ? finish : null;
@@ -1540,6 +1612,37 @@ export class Player implements PlayerCommands {
     });
   }
 
+  // ── Voix ──
+
+  private playVoice(storage: string): void {
+    if (!this.deps.resolver.hasAudio(storage)) return;
+    this.audio.apply({ kind: "play", channel: "voice", storage, loop: false, volume: 1 }, { instant: false });
+  }
+
+  private stopVoice(): void {
+    this.voiceStale = false;
+    this.audio.apply({ kind: "stop", channel: "voice", fadeOut: VOICE_CUT_FADE }, { instant: false });
+  }
+
+  async replayVoices(voices: readonly string[]): Promise<void> {
+    this.voiceReplay?.abort();
+    const { signal } = (this.voiceReplay = new AbortController());
+    for (const voice of voices) {
+      this.playVoice(voice);
+      await this.audio.waitFor("voice", signal);
+      if (signal.aborted) return;
+    }
+    this.voiceReplay = null;
+  }
+
+  /** Quitte l'historique : la relecture en cours s'arrête avec lui. */
+  private endVoiceReplay(): void {
+    if (!this.voiceReplay) return;
+    this.voiceReplay.abort();
+    this.voiceReplay = null;
+    this.stopVoice();
+  }
+
   // ── Historique, sauvegarde et restauration ──
 
   private recordPoint(step: Step): HistoryEntry {
@@ -1553,6 +1656,7 @@ export class Player implements PlayerCommands {
       textPage: this.textPage,
       chainQueue: [...this.chainQueue],
       choices: this.choicePath,
+      voices: this.pageVoices,
     };
     this.history.push(entry);
     if (this.history.length > HISTORY_LIMIT) this.history.shift();
@@ -1576,6 +1680,7 @@ export class Player implements PlayerCommands {
       stop: entry.stop,
       chainQueue: entry.chainQueue,
       choices: entry.choices.map((c) => ({ ...c })),
+      ...(entry.voices.length > 0 ? { voices: [...entry.voices] } : {}),
     };
   }
 
@@ -1593,7 +1698,7 @@ export class Player implements PlayerCommands {
    * Remplace la session par l'état d'un point d'historique (load, rollback).
    * `this.history` doit déjà refléter l'état voulu.
    */
-  private async restoreEntry(entry: HistoryEntry): Promise<boolean> {
+  private async restoreEntry(entry: HistoryEntry, options: { keepAudio?: boolean } = {}): Promise<boolean> {
     if (this.state === "loading") return false;
     void this.audio.unlock().catch(() => {});
     await this.endSession();
@@ -1611,6 +1716,9 @@ export class Player implements PlayerCommands {
       }
       const runtime = this.makeRuntime(scripts.get(data.scriptName)!, data.scriptName);
       if (!(await runtime.loadSaveData(data, scripts))) throw new Error("Restauration du runtime refusée");
+      // Seules les boucles reprennent : un son ponctuel ou une voix en cours à la sauvegarde ne
+      // finira jamais et occuperait son canal pour rien.
+      for (const entry of data.state.seChannels ?? []) if (!entry.loop) runtime.releaseSeChannel?.(entry.channel);
 
       this.runtime = runtime;
       this.scriptFile = data.scriptName;
@@ -1622,12 +1730,16 @@ export class Player implements PlayerCommands {
       this.chainQueue = [...entry.chainQueue];
       this.stageSnap = entry.stage;
       this.textPage = entry.textPage;
+      this.pageVoices = entry.voices;
+      this.voiceStale = false;
       this.audioSnap = entry.audio;
-      this.audio.stopAll();
-      this.audio.restore(entry.audio);
+      if (!options.keepAudio) this.audio.stopAll();
+      this.audio.restore(entry.audio, { keepPlaying: options.keepAudio });
       await this.stage.restore(entry.stage, signal);
       if (signal.aborted) return false;
       this.enterGame();
+      const voice = entry.voices.at(-1);
+      if (voice && this.mode !== "skip") this.playVoice(voice);
       this.scheduleLookahead();
       this.scheduleChapterWarmup(data.scriptName);
       this.startLoop({ step: { position: entry.position, events: [], stop: entry.stop }, record: false });
@@ -2146,6 +2258,8 @@ export class Player implements PlayerCommands {
   private resetStageState(): void {
     this.stageSnap = { scene: { bg: null, sprites: [], effect: null }, textbox: { visible: true, frame: true }, text: [], staffroll: null };
     this.audioSnap = { loops: [] };
+    this.pageVoices = [];
+    this.voiceStale = false;
     this.history = [];
     this.choicePath = [];
     this.userHidden = false;
@@ -2163,6 +2277,7 @@ export class Player implements PlayerCommands {
 
   private applySettings(): void {
     this.applyReducedMotionPreference();
+    this.deps.resolver.setLanguage?.(this.settings.language);
     this.stage.setSettings(this.settings.display);
     this.audio.setSettings(this.settings.audio);
     this.applyViewportScale();
@@ -2186,8 +2301,9 @@ export class Player implements PlayerCommands {
     if (!root) return;
     const layout = computeViewportLayout(window.innerWidth, window.innerHeight, {
       fullscreen: Boolean(document.fullscreenElement),
-      mode: this.settings.display.fullscreenMode,
-      windowSize: this.settings.display.windowSize,
+      // Sans réglage visible, on s’adapte toujours à la fenêtre.
+      mode: "fit",
+      windowSize: "fit",
     });
     applyViewportLayout(root, layout);
   }
@@ -2253,7 +2369,7 @@ export class Player implements PlayerCommands {
 
     if (route === "title") {
       if (inGame) {
-        void this.ui.confirm(t("confirm.returnToTitle")).then((ok) => {
+        void this.ui.confirm(t("confirm.returnToTitle"), { action: "returnToTitle" }).then((ok) => {
           if (ok) void this.returnToTitle();
         });
       } else {
@@ -2292,7 +2408,14 @@ export class Player implements PlayerCommands {
       completed: this.completed,
       hasContinue: auto !== null,
     });
-    this.ui.show({ screen: "title", scripts: this.deps.scripts, hasContinue: auto !== null, unlockedChapters });
+    this.ui.show({
+      screen: "title",
+      scripts: this.deps.scripts,
+      hasContinue: auto !== null,
+      ...(auto ? { resume: { scriptFile: auto.scriptFile, sceneTitle: auto.sceneTitle, timestamp: auto.timestamp } } : {}),
+      unlockedChapters,
+      quick: { audio: this.settings.audio, language: this.settings.language, languages: this.availableLanguages() },
+    });
   }
 
   /** Vignette de secours pour d'anciennes sauvegardes sans capture (fond ou `@partbg` de la scène). */
@@ -2331,14 +2454,18 @@ export class Player implements PlayerCommands {
   }
 
   private async showOverlay(screen: OverlayScreen): Promise<void> {
+    // Après un await, l'écran a pu être fermé ou remplacé (Échap rapide) : ne pas le réafficher.
+    const stale = () => this.overlays[this.overlays.length - 1] !== screen;
     switch (screen) {
       case "pause":
-        this.ui.show({ screen: "pause" });
+        this.ui.show({ screen: "pause", info: this.pauseInfo() });
         break;
       case "save":
-      case "load":
-        this.ui.show({ screen, slots: await this.slots() });
+      case "load": {
+        const slots = await this.slots();
+        if (!stale()) this.ui.show({ screen, slots });
         break;
+      }
       case "settings":
         this.ui.show({
           screen: "settings",
@@ -2351,7 +2478,8 @@ export class Player implements PlayerCommands {
         break;
       case "flowchart": {
         this.graphPromise ??= this.deps.loadGraph().catch(() => null);
-        const graph = await this.graphPromise;
+        const graph = await this.localizedGraph(await this.graphPromise);
+        if (stale()) break;
         this.ui.show({
           screen: "flowchart",
           scripts: this.deps.scripts,
@@ -2366,12 +2494,56 @@ export class Player implements PlayerCommands {
     }
   }
 
+  /** Libellés de choix du graphe dans la langue du jeu ; texte d'origine si le fichier manque. */
+  private async localizedGraph(graph: StoryGraph | null): Promise<StoryGraph | null> {
+    const { language } = this.settings;
+    if (!graph || language === "ja") return graph;
+    let pending = this.choiceLabelsCache.get(language);
+    if (!pending) {
+      pending = fetch(this.deps.resolver.choiceLabels(language))
+        .then(async (res) => (res.ok ? ((await res.json()) as Record<string, string>) : null))
+        .catch(() => null);
+      this.choiceLabelsCache.set(language, pending);
+    }
+    const labels = await pending;
+    if (!labels) {
+      this.choiceLabelsCache.delete(language); // échec non mis en cache : nouvel essai à la prochaine ouverture
+      return graph;
+    }
+    return { ...graph, edges: graph.edges.map((e) => (e.choice && labels[e.choice] ? { ...e, choice: labels[e.choice] } : e)) };
+  }
+
+  /** Rappel de la partie affiché par le menu « Pause » : scène capturée, dernière page, avancement. */
+  private pauseInfo(): PauseInfo | undefined {
+    // Avant le premier point d'historique (toute première page), le script courant suffit.
+    const scriptFile = this.history.at(-1)?.runtime.scriptName ?? this.scriptFile;
+    if (!scriptFile) return undefined;
+    // Scènes du chapitre : les scripts de la table d'enchaînement qui partagent son numéro (`1-…`).
+    const prefix = /^[^-]+-/.exec(scriptFile)?.[0];
+    const scenes = prefix ? Object.keys(this.chain?.next ?? {}).filter((f) => f.startsWith(prefix)) : [];
+    const seen = new Set(this.progress.snapshot.visited);
+    return {
+      image: this.stage
+        .captureThumbnail(1280)
+        .then((blob) => (blob ? blobToDataUrl(blob) : null))
+        .catch(() => null),
+      scriptFile,
+      sceneTitle: deriveSceneTitle(scriptFile, this.deps.scripts),
+      quote: this.backlog().at(-1)?.text.trim() ?? "",
+      read: scenes.filter((f) => seen.has(f) || seen.has(f.replace(/\.ks$/i, ""))).length,
+      total: scenes.length,
+    };
+  }
+
   private backlog(): BacklogEntry[] {
     // Comme la couche d'historique du moteur d'origine, chaque texte n'apparaît qu'une fois : on ne
     // garde que le dernier point de chaque page.
     return this.history
       .filter((e, i) => e.textPage !== this.history[i + 1]?.textPage)
-      .map((e) => ({ text: pageTextOf(e.stage) }))
+      .map((e) => {
+        const voices = e.voices.filter((v) => this.deps.resolver.hasAudio(v));
+        return { text: pageTextOf(e.stage), ...(voices.length > 0 ? { voices } : {}) };
+      })
       .filter((e) => e.text.trim() !== "");
   }
 }

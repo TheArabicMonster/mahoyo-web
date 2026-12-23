@@ -3,12 +3,12 @@ import type { AssetResolver } from "@/core/asset-resolver.js";
 import type {
   AssetRef,
   Awaitable,
-  EffectState,
   Ms,
   PloyState,
   RenderEvent,
   SceneState,
   ScreenShakeSpec,
+  FocusLineState,
   StaffrollState,
   StageSnapshot,
   TextboxState,
@@ -42,7 +42,7 @@ import { storageKey, storageParts } from "@/core/storage-key.js";
 import { DecodableImage, decodeImage, ensureDecoded, type InflightDecodes } from "./image-decode.js";
 import { DecodedImageCache, decodedCacheLimitBytes } from "./image-cache.js";
 import {
-  applyAppearance,
+  appearanceBlendMode, applyAppearance,
   feBlendModeForLayerType,
   isEnvironmentEffect,
   type Appearance,
@@ -88,6 +88,51 @@ const PARTBG_DEFAULT_BORDER_SIZE = 40;
 /** `partbgplugin.tjs` : couleur de cadre par défaut (noir). */
 const PARTBG_DEFAULT_BORDER_COLOR = "0x000000";
 const STAGE_HEIGHT = 576;
+
+/** `swingXYRate` (animationlayer.override.tjs) : amplitude verticale de `@swing` réduite à 30 %. */
+const SWING_Y_RATE = 0.3;
+
+type ActiveShake = {
+  mode: "shake" | "swing";
+  target: string | undefined;
+  x: number;
+  y: number;
+  timer: ReturnType<typeof setTimeout> | null;
+};
+
+/** Décalage (x, y) de `@shake` à `t` ms : deux sinusoïdes en phase (`SinAction`). */
+function shakeSampler(spec: Extract<ScreenShakeSpec, { mode: "shake" }>): (t: number) => [number, number] {
+  return (t) => {
+    // `intime` l'emporte sur la décroissance (tagex.tjs `motionstart`).
+    let envelope = 1;
+    if (spec.intime !== undefined && spec.intime > 0) envelope = Math.min(1, t / spec.intime);
+    else if (spec.time !== null && spec.time > 0) envelope = Math.max(0, 1 - t / spec.time);
+    const wave = Math.sin((t / Math.max(1, spec.cycle)) * Math.PI * 2) * envelope;
+    return [wave * spec.hmax, wave * spec.vmax];
+  };
+}
+
+/** `RandomSinAction` : signe fixé au départ, période et amplitude retirées à chaque cycle, par axe. */
+function swingSampler(spec: Extract<ScreenShakeSpec, { mode: "swing" }>): (t: number) => [number, number] {
+  const between = (min: number, max: number): number => min + Math.random() * Math.max(0, max - min);
+  const axis = (scale: number): ((t: number) => number) => {
+    const sign = Math.random() >= 0.5 ? -1 : 1;
+    let begin = 0;
+    let cycle = between(spec.minCycle, spec.maxCycle);
+    let vibration = between(spec.minVibration, spec.maxVibration) * scale;
+    return (t) => {
+      if (t - begin >= cycle) {
+        begin = t;
+        cycle = between(spec.minCycle, spec.maxCycle);
+        vibration = between(spec.minVibration, spec.maxVibration) * scale;
+      }
+      return sign * vibration * spec.rate * Math.sin(((t - begin) / cycle) * Math.PI * 2);
+    };
+  };
+  const x = axis(1);
+  const y = axis(SWING_Y_RATE);
+  return (t) => [x(t), y(t)];
+}
 
 /**
  * Motif de pluie (traitement « rain1 » d'un calque de timeline) : traits obliques
@@ -283,8 +328,10 @@ export class DomStageRenderer implements StageRenderer {
   private bindOffsets = new Map<string, { x: number; y: number }>();
   private quakeTimer: ReturnType<typeof setTimeout> | null = null;
   private quakeResolve: (() => void) | null = null;
-  private shakeTimer: ReturnType<typeof setTimeout> | null = null;
-  private shakeResolve: (() => void) | null = null;
+  /** Secousses actives, par cible et mode ; les décalages d'une même cible s'additionnent. */
+  private shakes = new Map<string, ActiveShake>();
+  private focusLineEl: HTMLCanvasElement | null = null;
+  private focusLineKey = "";
 
   private staffrollTimer: ReturnType<typeof setTimeout> | null = null;
   private staffrollResolve: (() => void) | null = null;
@@ -974,9 +1021,10 @@ export class DomStageRenderer implements StageRenderer {
           inflight: this.decodeInflight,
           fetchPriority: "low",
           timeoutMs: 5000,
+          // Un préchargement lent ou annulé n'est pas une image absente.
+          onError: () => this.resolver.reportMissing("image", assets[i]!),
         });
         if (image) this.perf.markPreloaded(url);
-        else this.resolver.reportMissing("image", assets[i]!);
       }),
     );
   }
@@ -1230,12 +1278,18 @@ export class DomStageRenderer implements StageRenderer {
     const timelineLayers: StageReviewState["timelineLayers"] = [];
     for (const element of this.timelineLayerEls.values()) {
       const image = element.querySelector("img");
+      // Composition par pages (#425) : l'opacité affichée est celle du calque × celle du groupe.
+      const group = element.parentElement;
+      const page = group?.dataset.page === undefined ? undefined : Number(group.dataset.page);
+      const groupOpacity = page === undefined ? 1 : Number.parseFloat(group!.style.opacity);
       timelineLayers.push({
         id: element.dataset.layerId ?? "",
         storage: image ? decodeStorageName(image.getAttribute("src") ?? "") : "",
-        x: Number.parseFloat(element.style.left) || 0,
-        y: Number.parseFloat(element.style.top) || 0,
-        opacity: Number.parseFloat(element.style.opacity),
+        x: Number(element.dataset.x) || 0,
+        y: Number(element.dataset.y) || 0,
+        opacity: Number.parseFloat(element.style.opacity) * groupOpacity,
+        ...(page === undefined ? {} : { page }),
+        ...(element.dataset.corner ? { corner: true } : {}),
         z: Number.parseInt(element.style.zIndex, 10) || 0,
       });
     }
@@ -1312,8 +1366,17 @@ export class DomStageRenderer implements StageRenderer {
         z-index: 8;
         pointer-events: none;
       }
+      .mh-stage-tl-page {
+        position: absolute;
+        inset: 0;
+      }
+      .mh-stage-tl-layer > img[hidden] {
+        display: none;
+      }
       .mh-stage-tl-layer {
         position: absolute;
+        left: 0;
+        top: 0;
         transform: translate(-50%, -50%);
       }
       .mh-stage-tl-layer > img {
@@ -1411,6 +1474,14 @@ export class DomStageRenderer implements StageRenderer {
         top: 50%;
         left: 50%;
         transform: translate(-50%, -50%);
+      }
+      /* Texte et curseur d'attente ont leur propre calque : leurs redessins ne doivent pas repeindre
+         par rectangles les images filtrées dessous (fines lignes visibles à l'écran). */
+      .mh-stage-textbox,
+      /* #451 : séparer la frappe du cadre fixe et des images filtrées, sans rogner les ombres. */
+      .mh-stage-text,
+      .mh-stage-wait {
+        will-change: transform;
       }
       .mh-stage-textbox {
         position: absolute;
@@ -1590,30 +1661,43 @@ export class DomStageRenderer implements StageRenderer {
       .mh-stage-textbox[data-frame-style="image"] .mh-stage-indicator.mh-glyph-page-ok[data-style="page"] {
         color: transparent;
         font-size: 0;
-        background-repeat: no-repeat;
-        background-position: 0 0;
+        /* #451 : seule la bande défile. Le témoin sert de fenêtre fixe sur une case. */
+        overflow: hidden;
+        contain: paint;
         animation: none;
         text-shadow: none;
       }
       .mh-stage-textbox[data-frame-style="image"] .mh-stage-indicator.mh-glyph-line-ok[data-style="line"] {
         width: ${CLICK_GLYPHS.line.width}px;
         height: ${CLICK_GLYPHS.line.height}px;
-        background-image: var(--mh-glyph-line);
-        animation: mh-glyph-line 2s steps(${CLICK_GLYPHS.line.frames}) infinite;
       }
       .mh-stage-textbox[data-frame-style="image"] .mh-stage-indicator.mh-glyph-page-ok[data-style="page"] {
         width: ${CLICK_GLYPHS.page.width}px;
         height: ${CLICK_GLYPHS.page.height}px;
+      }
+      .mh-stage-textbox[data-frame-style="image"] .mh-stage-indicator.mh-glyph-line-ok[data-style="line"]::before,
+      .mh-stage-textbox[data-frame-style="image"] .mh-stage-indicator.mh-glyph-page-ok[data-style="page"]::before {
+        content: "";
+        position: absolute;
+        inset: 0 auto 0 0;
+        background-repeat: no-repeat;
+      }
+      .mh-stage-textbox[data-frame-style="image"] .mh-stage-indicator.mh-glyph-line-ok[data-style="line"]::before {
+        width: ${CLICK_GLYPHS.line.width * CLICK_GLYPHS.line.frames}px;
+        background-image: var(--mh-glyph-line);
+        animation: mh-glyph-scroll 2s steps(${CLICK_GLYPHS.line.frames}) infinite;
+      }
+      .mh-stage-textbox[data-frame-style="image"] .mh-stage-indicator.mh-glyph-page-ok[data-style="page"]::before {
+        width: ${CLICK_GLYPHS.page.width * CLICK_GLYPHS.page.frames}px;
         background-image: var(--mh-glyph-page);
-        animation: mh-glyph-page 2s steps(${CLICK_GLYPHS.page.frames}) infinite;
+        animation: mh-glyph-scroll 2s steps(${CLICK_GLYPHS.page.frames}) infinite;
       }
-      @keyframes mh-glyph-line {
-        to { background-position: -${CLICK_GLYPHS.line.width * CLICK_GLYPHS.line.frames}px 0; }
-      }
-      @keyframes mh-glyph-page {
-        to { background-position: -${CLICK_GLYPHS.page.width * CLICK_GLYPHS.page.frames}px 0; }
+      @keyframes mh-glyph-scroll {
+        to { transform: translateX(-100%); }
       }
       .mh-stage-wait {
+        /* Anneau retiré à la demande du propriétaire : l'attente reste non interruptible. */
+        display: none;
         position: absolute;
         right: 20px;
         bottom: 20px;
@@ -1656,10 +1740,11 @@ export class DomStageRenderer implements StageRenderer {
       @media (prefers-reduced-motion: reduce) {
         .mh-stage-haze,
         .mh-stage-indicator,
-        .mh-stage-textbox[data-frame-style="image"] .mh-stage-indicator.mh-glyph-line-ok[data-style="line"],
-        .mh-stage-textbox[data-frame-style="image"] .mh-stage-indicator.mh-glyph-page-ok[data-style="page"],
+        .mh-stage-textbox[data-frame-style="image"] .mh-stage-indicator.mh-glyph-line-ok[data-style="line"]::before,
+        .mh-stage-textbox[data-frame-style="image"] .mh-stage-indicator.mh-glyph-page-ok[data-style="page"]::before,
         .mh-stage-wait-on,
-        .mh-stage-wait-on.mh-stage-wait-nudge {
+        .mh-stage-wait-on.mh-stage-wait-nudge,
+        .mh-text-unit-enter {
           animation: none;
         }
         .mh-stage-textbox,
@@ -1864,6 +1949,11 @@ export class DomStageRenderer implements StageRenderer {
         this.renderEffect();
         break;
       }
+      case "focusline": {
+        this.currentScene = { ...this.currentScene, focusline: event.focusline ?? undefined };
+        this.renderEffect();
+        break;
+      }
       case "track": {
         this.applyTrack(event.track, opts);
         break;
@@ -1909,8 +1999,9 @@ export class DomStageRenderer implements StageRenderer {
       case "screenShake": {
         // @shake / @swing / @stopswing (HUD-16 lot plugin #281) : oscillation de la scène, sans
         // attente. Désactivée par le réglage « effets spéciaux » et par prefers-reduced-motion.
-        if (event.shake && this.settings.specialEffects) this.startScreenShake(event.shake, opts);
-        else this.stopScreenShake();
+        if (event.shake && this.settings.specialEffects) this.startScreenShake(event.shake, opts, event.target);
+        else if (event.target === undefined) this.stopScreenShake((s) => !event.mode || s.mode === event.mode);
+        else this.stopScreenShake((s) => s.target === event.target && (!event.mode || s.mode === event.mode));
         break;
       }
       case "noiseAct": {
@@ -1987,7 +2078,7 @@ export class DomStageRenderer implements StageRenderer {
 
   /** Dimensions natives connues avant décodage (manifeste), sinon null. */
   private imageSizeOf(storage: string): ImageSize | null {
-    return this.imageDimensions[storageKey(storage)] ?? null;
+    return this.resolver.imageSize?.(storage) ?? this.imageDimensions[storageKey(storage)] ?? null;
   }
 
   /**
@@ -2693,7 +2784,10 @@ export class DomStageRenderer implements StageRenderer {
     }
     // Un panoramique simple (2 keyframes) reste rendu par la transition CSS historique, qui gère
     // aussi `@bindbg` et les fondus interrompus ; les pistes multi-keyframes passent par WAAPI.
-    if (track.target === "bg" && track.keyframes.length <= 2) {
+    // La transition CSS historique zoome autour du centre de l'image : un pivot `afx`/`afy` animé
+    // passe donc par les pistes WAAPI, seules à le poser.
+    const movesPivot = track.keyframes.some((kf) => kf.afx !== undefined || kf.afy !== undefined);
+    if (track.target === "bg" && track.keyframes.length <= 2 && !movesPivot) {
       const firstValues = track.keyframes.length === 2 ? track.keyframes[0] : undefined;
       this.moveBackground(
         lastValues?.left ?? firstValues?.left ?? 0,
@@ -3305,6 +3399,16 @@ export class DomStageRenderer implements StageRenderer {
    */
   private applyTimelineLayer(layer: TimelineLayerState, time: Ms, accel = 0): void {
     if (!this.timelineEl) return;
+    // Composition par pages (#425) : une clé « @page » règle l'opacité du groupe entier.
+    if (layer.storage === "@page") {
+      const group = this.timelinePage(layer.page ?? 0);
+      if (time > 0) {
+        void group.offsetWidth;
+        group.style.transition = `opacity ${time}ms linear`;
+      } else group.style.transition = "none";
+      group.style.opacity = String(layer.opacity);
+      return;
+    }
     let el = this.timelineLayerEls.get(layer.id);
     if (!el) {
       el = document.createElement("div");
@@ -3314,12 +3418,18 @@ export class DomStageRenderer implements StageRenderer {
       img.alt = "";
       img.draggable = false;
       el.appendChild(img);
-      this.timelineEl.appendChild(el);
+      (layer.page === undefined ? this.timelineEl : this.timelinePage(layer.page)).appendChild(el);
       this.timelineLayerEls.set(layer.id, el);
     }
     const img = el.firstElementChild as HTMLImageElement;
-    const src = this.resolver.image(layer.storage);
-    if (img.getAttribute("src") !== src) {
+    // Fond uni d'une page : un aplat de la taille de la scène, sans image.
+    const color = layer.corner && (layer.storage === "black" || layer.storage === "white") ? layer.storage : "";
+    el.style.backgroundColor = color;
+    el.style.width = color ? `${STAGE_WIDTH}px` : "";
+    el.style.height = color ? `${STAGE_HEIGHT}px` : "";
+    img.hidden = color !== "";
+    const src = color ? "" : this.resolver.image(layer.storage);
+    if (!color && img.getAttribute("src") !== src) {
       img.src = src;
       if (this.perf.enabled) this.perf.trackImage(src, img); // sonde #360
       this.cacheDecodedForDisplay(src, layer.storage, img); // cache décodé LRU (#368)
@@ -3330,20 +3440,39 @@ export class DomStageRenderer implements StageRenderer {
       // Fige d'abord l'état courant (posé juste avant, au même instant) comme départ.
       void el.offsetWidth;
       const easing = tlaEasingCss(accel);
-      el.style.transition = `left ${time}ms ${easing}, top ${time}ms ${easing}, opacity ${time}ms ${easing}, transform ${time}ms ${easing}`;
+      el.style.transition = `opacity ${time}ms ${easing}, transform ${time}ms ${easing}`;
     } else {
       el.style.transition = "none";
     }
-    el.style.left = `${layer.x}px`;
-    el.style.top = `${layer.y}px`;
+    el.dataset.x = String(layer.x);
+    if (layer.corner) el.dataset.corner = "1";
+    else delete el.dataset.corner;
+    el.dataset.y = String(layer.y);
     el.style.opacity = String(layer.opacity);
     // Zoom et rotation autour du point d'ancrage (centre de l'image par défaut) ; la liste de
     // fonctions est toujours la même pour que la transition interpole terme à terme.
-    el.style.transform = `translate(-50%, -50%) rotate(${layer.rotate ?? 0}deg) scale(${(layer.zoomx ?? 100) / 100}, ${(layer.zoomy ?? 100) / 100})`;
+    // La position passe aussi par `transform` : animer `left`/`top` recalculait la mise en page à
+    // chaque image (#425).
+    const [x, y] = color ? [0, 0] : [layer.x, layer.y];
+    el.style.transform = `translate(${x}px, ${y}px) translate(${layer.corner ? "0, 0" : "-50%, -50%"}) rotate(${layer.rotate ?? 0}deg) scale(${(layer.zoomx ?? 100) / 100}, ${(layer.zoomy ?? 100) / 100})`;
     el.style.transformOrigin = layer.afx !== undefined && layer.afy !== undefined ? `${layer.afx}px ${layer.afy}px` : "50% 50%";
   }
 
+  private timelinePage(page: number): HTMLElement {
+    let group = this.timelineEl!.querySelector<HTMLElement>(`:scope > [data-page="${page}"]`);
+    if (!group) {
+      group = document.createElement("div");
+      group.className = "mh-stage-tl-page";
+      group.dataset.page = String(page);
+      group.style.zIndex = String(page);
+      group.style.opacity = page === 0 ? "1" : "0";
+      this.timelineEl!.appendChild(group);
+    }
+    return group;
+  }
+
   private clearTimelineLayers(): void {
+    for (const group of this.timelineEl?.querySelectorAll(":scope > [data-page]") ?? []) group.remove();
     for (const el of this.timelineLayerEls.values()) el.remove();
     this.timelineLayerEls.clear();
   }
@@ -3451,24 +3580,34 @@ export class DomStageRenderer implements StageRenderer {
   private renderEffect(): void {
     if (!this.effectsEl) return;
     this.effectsEl.innerHTML = "";
+    this.effectsEl.style.removeProperty("mix-blend-mode");
     // Réglage d'origine « Affichage des effets spéciaux » (#177).
     if (!this.settings.specialEffects) return;
     const effect = this.currentScene.effect;
-    if (!effect) return;
-    if (effect.kind === "noise") {
+    if (effect?.kind === "noise") {
       const el = document.createElement("div");
       el.className = "mh-stage-noise";
       el.style.opacity = String(effect.opacity > 1 ? effect.opacity / 255 : effect.opacity);
       if (effect.monocro) el.style.filter = "grayscale(100%)";
       this.effectsEl.appendChild(el);
-    } else if (effect.kind === "haze") {
+      this.blendNoise(effect.type);
+    } else if (effect?.kind === "haze") {
       const el = document.createElement("div");
       el.className = "mh-stage-haze";
       el.style.opacity = String(Math.min(1, effect.power / 20));
       this.effectsEl.appendChild(el);
-    } else if (effect.kind === "focusline") {
-      this.renderFocusLines(effect);
     }
+    this.renderFocusLines(this.currentScene.focusline);
+  }
+
+  /**
+   * Mode de fusion du bruit (`@noise type=`). Posé sur le conteneur : son `z-index` crée un contexte
+   * d'empilement, un mode posé sur l'enfant ne verrait pas la scène.
+   */
+  private blendNoise(type: number | undefined): void {
+    const blend = appearanceBlendMode(type);
+    if (blend && blend !== "normal") this.effectsEl!.style.mixBlendMode = blend;
+    else this.effectsEl!.style.removeProperty("mix-blend-mode");
   }
 
   /**
@@ -3476,8 +3615,17 @@ export class DomStageRenderer implements StageRenderer {
    * vers (`cx`, `cy`). Le nombre de lignes et leur longueur sont tirés dans les bornes du tag, et
    * l'apparition est un fondu CSS de `appear` ms (instantané sous `prefers-reduced-motion`).
    */
-  private renderFocusLines(effect: Extract<EffectState, { kind: "focusline" }>): void {
+  private renderFocusLines(effect: FocusLineState | undefined): void {
     if (!this.effectsEl) return;
+    const key = effect ? JSON.stringify(effect) : "";
+    // Lignes inchangées : on garde le canvas, sans nouveau tirage ni nouveau fondu.
+    if (key === this.focusLineKey && this.focusLineEl) {
+      this.effectsEl.appendChild(this.focusLineEl);
+      return;
+    }
+    this.focusLineKey = key;
+    this.focusLineEl = null;
+    if (!effect) return;
     const canvas = document.createElement("canvas");
     canvas.className = "mh-stage-focusline";
     canvas.width = 1024;
@@ -3490,6 +3638,7 @@ export class DomStageRenderer implements StageRenderer {
       `opacity:${reduced ? effect.opacity : 0};` +
       `transition:${appear > 0 ? `opacity ${appear}ms linear` : "none"};`;
     this.effectsEl.appendChild(canvas);
+    this.focusLineEl = canvas;
     this.drawFocusLines(canvas, effect);
     if (!reduced) {
       // Laisse la feuille de style appliquer l'opacité 0 avant de lancer le fondu.
@@ -3500,7 +3649,7 @@ export class DomStageRenderer implements StageRenderer {
   }
 
   /** Dessine les lignes radiales de `@focusline` sur le canvas (1024×576, repère de la scène). */
-  private drawFocusLines(canvas: HTMLCanvasElement, effect: Extract<EffectState, { kind: "focusline" }>): void {
+  private drawFocusLines(canvas: HTMLCanvasElement, effect: FocusLineState): void {
     // jsdom ne fournit pas de contexte 2D : l'élément reste présent (état observable) sans tracé.
     const ctx = typeof canvas.getContext === "function" ? canvas.getContext("2d") : null;
     if (!ctx) return;
@@ -3739,7 +3888,7 @@ export class DomStageRenderer implements StageRenderer {
   }
 
   private startQuake(spec: { hmax: number; vmax: number; time?: Ms | null }, opts: RunOptions): void {
-    this.stopScreenShake();
+    this.stopScreenShake((s) => s.target === undefined);
     this.stopQuake();
     if (opts.instant) return;
     if (!this.container) return;
@@ -3781,72 +3930,64 @@ export class DomStageRenderer implements StageRenderer {
   }
 
   /**
-   * Secousse d'écran `@shake` (sinusoïdale) ou `@swing` (aléatoire continue), approximée par une
-   * oscillation de la scène entière (même transformation que `@quake`). `time: null` = continue
-   * jusqu'à `@stopswing`/`@stopquake`/fin de session. Sans effet sous `prefers-reduced-motion`.
+   * `@shake` (sinusoïde ; l'amplitude décroît jusqu'à 0 sur `time`, ou monte sur `intime`) et
+   * `@swing` (sinusoïdes aléatoires, `action.tjs` `RandomSinAction`). Avec `target`, le calque est
+   * décalé par ses marges (son `transform` reste intact) ; sinon toute la scène. `time: null` =
+   * continu. Sans effet sous `prefers-reduced-motion`.
    */
-  private startScreenShake(spec: ScreenShakeSpec, opts: RunOptions): void {
-    this.stopScreenShake();
-    this.stopQuake();
+  private startScreenShake(spec: ScreenShakeSpec, opts: RunOptions, target?: string): void {
+    const key = `${target ?? ""}/${spec.mode}`;
+    this.stopScreenShake((_, k) => k === key);
+    if (target === undefined) this.stopQuake();
     if (opts.instant || !this.container || !this.settings.specialEffects) return;
     if (this.prefersReducedMotion()) return;
 
+    const shake: ActiveShake = { mode: spec.mode, target, x: 0, y: 0, timer: null };
+    this.shakes.set(key, shake);
     const start = performance.now();
-    const duration = spec.time;
-    const rate = spec.mode === "swing" ? Math.max(0.1, spec.rate) : 1;
-    let cycleStart = 0;
-    let cycleLength = 0;
-    let ampX = 0;
-    let ampY = 0;
+    const duration = spec.time !== null && spec.time > 0 ? spec.time : null;
+    const sample = spec.mode === "shake" ? shakeSampler(spec) : swingSampler(spec);
 
-    const nextSwingCycle = (now: number): void => {
-      if (spec.mode !== "swing") return;
-      cycleStart = now;
-      cycleLength = spec.minCycle + Math.random() * Math.max(0, spec.maxCycle - spec.minCycle);
-      const vibration = spec.minVibration + Math.random() * Math.max(0, spec.maxVibration - spec.minVibration);
-      const angle = Math.random() * Math.PI * 2;
-      ampX = Math.cos(angle) * vibration;
-      ampY = Math.sin(angle) * vibration;
-    };
-
-    this.shakeResolve = () => {};
     const tick = (): void => {
-      if (!this.container) return;
-      const now = performance.now();
-      const elapsed = now - start;
-      let dx = 0;
-      let dy = 0;
-      if (spec.mode === "shake") {
-        const phase = (elapsed / Math.max(1, spec.cycle)) * Math.PI * 2;
-        dx = Math.sin(phase) * spec.hmax;
-        dy = Math.sin(phase) * spec.vmax;
-      } else {
-        if (elapsed >= cycleStart + cycleLength) nextSwingCycle(elapsed);
-        const local = cycleLength > 0 ? (elapsed - cycleStart) / cycleLength : 0;
-        const phase = local * Math.PI * 2 * rate;
-        dx = Math.sin(phase) * ampX;
-        dy = Math.sin(phase) * ampY;
-      }
-      this.container.style.transform = `translate(${dx}px, ${dy}px) scale(${this.sceneScale})`;
-      if (duration !== null && elapsed >= duration) {
-        this.stopScreenShake();
+      // Le calque secoué a été retiré : la secousse liée disparaît avec lui.
+      const gone = target !== undefined && !this.currentScene.sprites.some((s) => s.id === target);
+      const elapsed = performance.now() - start;
+      if (!this.container || gone || (duration !== null && elapsed >= duration)) {
+        this.stopScreenShake((_, k) => k === key);
         return;
       }
-      this.shakeTimer = setTimeout(tick, 16);
+      [shake.x, shake.y] = sample(elapsed);
+      this.applyShakeOffset(target);
+      shake.timer = setTimeout(tick, 16);
     };
-    nextSwingCycle(0);
     tick();
   }
 
-  private stopScreenShake(): void {
-    if (this.shakeTimer) clearTimeout(this.shakeTimer);
-    this.shakeTimer = null;
-    if (this.shakeResolve) {
-      this.shakeResolve();
-      this.shakeResolve = null;
+  private applyShakeOffset(target: string | undefined): void {
+    const active = [...this.shakes.values()].filter((s) => s.target === target);
+    const x = active.reduce((sum, s) => sum + s.x, 0);
+    const y = active.reduce((sum, s) => sum + s.y, 0);
+    if (target !== undefined) {
+      const el = this.spriteEls.get(target);
+      if (!el) return;
+      el.style.marginLeft = active.length ? `${x}px` : "";
+      el.style.marginTop = active.length ? `${y}px` : "";
+      return;
     }
     // Ne pas écraser la transformation si un `@quake` a repris la main entre-temps.
-    if (this.container && !this.quakeTimer) this.container.style.transform = this.baseStageTransform();
+    if (!this.container || this.quakeTimer) return;
+    this.container.style.transform = active.length
+      ? `translate(${x}px, ${y}px) scale(${this.sceneScale})`
+      : this.baseStageTransform();
+  }
+
+  private stopScreenShake(match: (shake: ActiveShake, key: string) => boolean = () => true): void {
+    for (const [key, shake] of this.shakes) {
+      if (!match(shake, key)) continue;
+      if (shake.timer) clearTimeout(shake.timer);
+      this.shakes.delete(key);
+      this.applyShakeOffset(shake.target);
+    }
   }
 
   /** `prefers-reduced-motion` : pas d'effet agressif (secousses, apparition animée). */
@@ -3863,7 +4004,8 @@ export class DomStageRenderer implements StageRenderer {
    * sont rendues ; la durée vient des keyframes, voir runtime `applyNoiseAct`).
    */
   private animateNoise(event: Extract<RenderEvent, { kind: "noiseAct" }>, opts: RunOptions): void {
-    const effect = { kind: "noise" as const, opacity: event.opacity, monocro: event.monocro };
+    const previous = this.currentScene.effect?.kind === "noise" ? this.currentScene.effect : null;
+    const effect = { ...previous, kind: "noise" as const, opacity: event.opacity, monocro: event.monocro };
     this.currentScene = { ...this.currentScene, effect };
     if (!this.settings.specialEffects || !this.effectsEl) return;
     let el = this.effectsEl.querySelector<HTMLElement>(".mh-stage-noise");
@@ -3872,6 +4014,7 @@ export class DomStageRenderer implements StageRenderer {
       el.className = "mh-stage-noise";
       this.effectsEl.appendChild(el);
     }
+    this.blendNoise(effect.type);
     const from = event.from > 1 ? event.from / 255 : event.from;
     const target = event.opacity > 1 ? event.opacity / 255 : event.opacity;
     const time = opts.instant || this.prefersReducedMotion() ? 0 : event.time;
@@ -4512,14 +4655,7 @@ export class DomStageRenderer implements StageRenderer {
   private clearTimers(): void {
     if (this.typewriterTimer) clearTimeout(this.typewriterTimer);
     if (this.quakeTimer) clearTimeout(this.quakeTimer);
-    if (this.shakeTimer) {
-      clearTimeout(this.shakeTimer);
-      this.shakeTimer = null;
-    }
-    if (this.shakeResolve) {
-      this.shakeResolve();
-      this.shakeResolve = null;
-    }
+    this.stopScreenShake();
     if (this.container && !this.quakeTimer) this.container.style.transform = this.baseStageTransform();
     if (this.staffrollTimer) clearTimeout(this.staffrollTimer);
     this.staffrollTimer = null;

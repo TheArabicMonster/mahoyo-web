@@ -15,6 +15,8 @@
  */
 
 import { isSolidColor, storageKey } from "./storage-key.js";
+import { createLanguageImageLookup, type LanguageImages } from "./language-images.js";
+import type { VoiceTable } from "./voice-index.js";
 import type {
   AssetKind,
   AssetManifest,
@@ -75,6 +77,12 @@ export type AssetResolver = {
   audioEntries(): readonly ResolvedAudioEntry[];
   /** L'audio `storage` est-il présent dans le manifeste ? (faux = ne pas précharger, #394) */
   hasAudio(storage: string): boolean;
+  /** Des voix sont-elles installées (`npm run voices`) ? */
+  hasVoices?(): boolean;
+  /** Langue du jeu : active les variantes traduites des images de cette langue. */
+  setLanguage?(language: string): void;
+  /** Taille native d'une image de langue ; `null` pour une image du manifest. */
+  imageSize?(storage: string): { width: number; height: number } | null;
   /** Taille connue de l'audio dans le manifeste, en octets (`null` si inconnue). */
   audioSize(storage: string): number | null;
   /** Résout un fichier BGM. */
@@ -91,6 +99,8 @@ export type AssetResolver = {
   chain(): string;
   /** URL du graphe de scénario du flowchart (`story-graph.json`, généré par `npm run chain`). */
   graph(): string;
+  /** URL des libellés de choix traduits du flowchart (`lang/<language>/choices.json`, facultatif). */
+  choiceLabels(language: string): string;
   /** URL des timelines d'animation extraites des scripts (`timelines.json`). */
   timelines(): string;
   /**
@@ -109,10 +119,13 @@ export type AssetResolverOptions = {
   baseUrl: string;
   /** Manifest optionnel généré par le pipeline. */
   manifest?: AssetManifest;
+  /** Images propres aux traductions installées (`lang/<langue>/images.json`). */
+  languageImages?: readonly LanguageImages[];
+  /** Voix installées par l'utilisateur (`voices.json`). */
+  voices?: VoiceTable | null;
   /**
-   * Appelé une seule fois par asset absent (défaut : `console.warn`). Les
-   * ~9 000 voix et quelques images de la version Steam, absentes du manifest,
-   * ne doivent pas inonder la console à chaque étape (#143).
+   * Appelé une seule fois par asset absent (défaut : `console.warn`), pour ne pas inonder la
+   * console à chaque étape (#143).
    */
   onMissing?: (kind: MissingAssetKind, key: string) => void;
 };
@@ -120,6 +133,9 @@ export type AssetResolverOptions = {
 export function createAssetResolver(options: Partial<AssetResolverOptions> = {}): AssetResolver {
   const baseUrl = options.baseUrl ?? "/assets";
   const manifest = options.manifest;
+  const languageImage = createLanguageImageLookup(options.languageImages ?? []);
+  const voices = options.voices;
+  let language = "";
   const reported = new Set<string>();
   const onMissing =
     options.onMissing ??
@@ -146,7 +162,10 @@ export function createAssetResolver(options: Partial<AssetResolverOptions> = {})
    */
   function resolveImage(storage: string, kind: "bg" | "image" | "rule", ext: string): string {
     const key = storageKey(storage);
-    // Manifest d'abord.
+    // Image propre à la traduction : exacte, donc avant les replis approchés du manifest.
+    const translated = languageImage(storage, language);
+    if (translated) return `${baseUrl}/${translated.url}`;
+    // Puis le manifest.
     const url = lookupImg(manifest, key);
     if (url) return `${baseUrl}/${url}`;
     // Absent du manifest : un seul avertissement, puis repli par convention.
@@ -164,6 +183,8 @@ export function createAssetResolver(options: Partial<AssetResolverOptions> = {})
    * Les clés de manifeste portant elles-mêmes une extension audio sont également rapprochées.
    */
   function resolveAudioUrl(storage: string): string | null {
+    const voice = voices?.get(storageKey(storage));
+    if (voice) return voice;
     if (!manifest) return null;
     const audio = manifest.audio;
     const raw = storage.trim().replace(/^["']|["']$/g, "");
@@ -210,7 +231,18 @@ export function createAssetResolver(options: Partial<AssetResolverOptions> = {})
     rule(storage: string): string {
       return resolveImage(storage, "rule", "png");
     },
+    hasVoices(): boolean {
+      return (voices?.size ?? 0) > 0;
+    },
+    setLanguage(value: string): void {
+      language = value;
+    },
+    imageSize(storage: string): { width: number; height: number } | null {
+      const image = languageImage(storage, language);
+      return image && { width: image.width, height: image.height };
+    },
     hasAudio(storage: string): boolean {
+      if (voices?.has(storageKey(storage))) return true;
       if (!manifest) return true; // sans manifeste, on ne peut pas savoir : convention
       return lookupAud(manifest, storageKey(storage)) !== null;
     },
@@ -263,6 +295,9 @@ export function createAssetResolver(options: Partial<AssetResolverOptions> = {})
     },
     graph(): string {
       return `${baseUrl}/story-graph.json`;
+    },
+    choiceLabels(language: string): string {
+      return `${baseUrl}/lang/${language}/choices.json`;
     },
     timelines(): string {
       return `${baseUrl}/timelines.json`;

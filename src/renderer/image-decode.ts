@@ -43,6 +43,8 @@ export type EnsureDecodedOptions = {
   createImage?: () => DecodableImage;
   /** Priorité réseau demandée pour cette image (défaut : high). */
   fetchPriority?: "high" | "low";
+  /** Échec réel du chargement (404, image illisible) ; jamais pour un délai dépassé ni une annulation. */
+  onError?: () => void;
 };
 
 /** Nombre maximal d'images conservées dans une `Map` simple (le LRU #368 gère son plafond). */
@@ -109,7 +111,10 @@ export function decodeImage(
     };
 
     img.onload = () => finish(true);
-    img.onerror = () => finish(false);
+    img.onerror = () => {
+      if (!settled) options.onError?.();
+      finish(false);
+    };
     const timer = setTimeout(() => finish(false), timeoutMs);
     // `src` d'abord : `decode()` doit porter sur l'image demandée (un appel avant chargement rejette).
     img.src = url;

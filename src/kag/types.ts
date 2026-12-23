@@ -233,6 +233,9 @@ export type AppearanceArgs = {
   contrast?: number;
 };
 
+/** Calque visé par une commande de mouvement (`getTargetLayers`, tagex.tjs) ; vide = écran. */
+export type MotionTarget = { storage?: string; id?: string; page?: PageLayer };
+
 export type Instruction =
   | ({ kind: "bg"; storage: string; time: number; rule?: string; /** Netteté d'une transition à image de règle (0–255+, défaut moteur 256). */ vague?: number; /** Moteur (`dotrans`) : transition demandée avec `time=0` (instantanée). */ zeroTimeTrans?: boolean; /** Pas de backlay après la transition implicite (`noback=1`). */ noback?: boolean; page?: PageLayer; left?: number; top?: number; noclear?: boolean; nowait?: boolean; canskip?: boolean } & TransformArgs & AppearanceArgs)
   | ({ kind: "bgact"; storage: string; page?: PageLayer; keyframes: AnimKeyframe[] })
@@ -394,17 +397,17 @@ export type Instruction =
   | { kind: "position"; visible?: boolean; frame?: string }
   | { kind: "invisibleframe" }
   | { kind: "visibleframe" }
-  | { kind: "noise"; opacity: number; monocro?: boolean; page?: PageLayer }
+  | { kind: "noise"; opacity: number; monocro?: boolean; type?: number; page?: PageLayer }
   | { kind: "stopnoise" }
   | { kind: "stopaction"; page?: "fore" | "back" }
   | { kind: "stoptrans" }
   | { kind: "haze"; power: number; delta: number; omega: number; page?: PageLayer }
   | { kind: "stophaze"; page?: PageLayer }
   /** Secousse sinusoïdale (`@shake`, override tagex.tjs) : amplitude et période. `time` absent = continu. */
-  | { kind: "shake"; vmax: number; hmax: number; cycle: number; time?: number }
+  | ({ kind: "shake"; vmax: number; hmax: number; cycle: number; time?: number; intime?: number } & MotionTarget)
   /** Secousse aléatoire continue (`@swing`, tagex.tjs) : périodes et vibrations tirées au hasard. */
-  | { kind: "swing"; minCycle: number; maxCycle: number; minVibration: number; maxVibration: number; rate: number; time?: number }
-  | { kind: "stopswing" }
+  | ({ kind: "swing"; minCycle: number; maxCycle: number; minVibration: number; maxVibration: number; rate: number; time?: number } & MotionTarget)
+  | ({ kind: "stopswing" } & MotionTarget)
   /** Modification animée des propriétés du bruit (`@noiseact`, noiseplugin.tjs `kt.noiseact`). */
   | { kind: "noiseact"; keyframes: PluginKeyframe[] }
   /** Lignes de concentration (`@focusline`, focuslineplugin.tjs) : rendu dédié approximé. */
@@ -420,8 +423,10 @@ export type Instruction =
       color: string;
       opacity: number;
       status: string;
+      page?: PageLayer;
+      both?: boolean;
     }
-  | { kind: "stopfocusline" }
+  | { kind: "stopfocusline"; page?: PageLayer }
   | { kind: "clearfocusline" }
   | { kind: "beginploy" }
   | { kind: "endploy" }

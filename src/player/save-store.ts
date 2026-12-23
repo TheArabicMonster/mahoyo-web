@@ -42,6 +42,8 @@ export type SaveRecord = NonNullable<SaveSlot["data"]> & {
    * migration le ramène à `[]`. C'est un état de la partie, distinct de la progression globale.
    */
   choices?: readonly TakenChoice[];
+  /** Voix de la page en cours, pour rejouer la dernière au chargement (absent sans voix). */
+  voices?: readonly string[];
 };
 
 /** Métadonnées modifiables sans réécrire la sauvegarde (y compris sur un emplacement verrouillé). */

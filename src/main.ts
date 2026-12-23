@@ -1,5 +1,7 @@
 import "./main.css";
 import "./ui/tokens.css";
+import "./ui/menu-light.css";
+import "./ui/theme.css";
 import { createAssetResolver } from "@/core/asset-resolver.js";
 import type { AssetResolver } from "@/core/asset-resolver.js";
 import { applyViewportLayout, computeViewportLayout } from "@/core/display.js";
@@ -13,6 +15,8 @@ import { Player } from "./ui/player.js";
 import { HistoryRouter } from "./ui/router.js";
 import { isReviewMode, mountReviewMode } from "./ui/review-mode.js";
 import type { AssetManifest } from "@/core/asset-manifest.js";
+import { parseLanguageImages, type LanguageImages } from "@/core/language-images.js";
+import { parseVoiceIndex } from "@/core/voice-index.js";
 import type { ImageDimensionsManifest } from "@/core/image-dimensions.js";
 import type { SpriteMetaManifest, SpriteMetaTable } from "@/renderer/sprite-compose.js";
 import { parseEnvColor, type EnvColorTable } from "@/kag/envcolor.js";
@@ -30,6 +34,31 @@ const ASSET_BASE = "/assets";
 const MANIFEST_URL = `${ASSET_BASE}/asset-manifest.json`;
 /** Données du moteur installées par le pipeline (effets d'ambiance `effect=屋外深夜`…). */
 const ENV_COLOR_URL = `${ASSET_BASE}/data/others/envcolor.ksc`;
+
+/** Charge un fichier JSON facultatif ; absent ou illisible (repli HTML du serveur) = `null`. */
+async function loadOptionalJson(path: string): Promise<unknown> {
+  try {
+    const response = await fetch(`${ASSET_BASE}/${path}`);
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Images propres aux traductions installées (`npm run translation`). */
+async function loadLanguageImages(): Promise<LanguageImages[]> {
+  const files = await Promise.all(["fr", "en"].map((language) => loadOptionalJson(`lang/${language}/images.json`)));
+  return files.map(parseLanguageImages).filter((set) => set !== null);
+}
+
+/** Ajoute les métadonnées des sprites que seule la traduction apporte. */
+function withLanguageSprites(base: SpriteMetaTable | undefined, sets: readonly LanguageImages[]): SpriteMetaTable | undefined {
+  const extra: SpriteMetaTable = {};
+  for (const { images } of sets) {
+    for (const [key, { meta }] of Object.entries(images)) if (meta) extra[key] = meta;
+  }
+  return Object.keys(extra).length > 0 ? { ...extra, ...base } : base;
+}
 
 /** Charge les métadonnées des sprites composés (#426) ; absent = ancres de repli, visage par défaut. */
 async function loadSpriteMeta(): Promise<SpriteMetaTable | undefined> {
@@ -111,18 +140,21 @@ async function main() {
   // chaque image réellement demandée par le rendu.
   const cgProgress = createCgProgress(settingsStore);
   // Parallélisation du boot : manifest, dimensions, envcolors et progression CG chargent ensemble.
-  const [manifest, imageDimensions, envEffects, spriteMeta] = await Promise.all([
+  const [manifest, imageDimensions, envEffects, baseSpriteMeta, languageImages, voices] = await Promise.all([
     loadManifest(),
     loadImageDimensions(),
     loadEnvColors(),
     loadSpriteMeta(),
+    loadLanguageImages(),
+    loadOptionalJson("voices.json").then(parseVoiceIndex),
     cgProgress.load(),
   ]);
+  const spriteMeta = withLanguageSprites(baseSpriteMeta, languageImages);
   perf.markBoot("manifest-fetched");
   window.addEventListener("pagehide", () => void cgProgress.flush());
   // Galerie sonore (HUD-16, #209) : lecteur indépendant des canaux du jeu.
   const soundEngine = createSoundEngine();
-  const baseResolver: AssetResolver = createAssetResolver({ baseUrl: ASSET_BASE, manifest });
+  const baseResolver: AssetResolver = createAssetResolver({ baseUrl: ASSET_BASE, manifest, languageImages, voices });
   const resolver: AssetResolver = trackCgImages(baseResolver, cgProgress);
 
   // Crée le viewport logique 1280×720

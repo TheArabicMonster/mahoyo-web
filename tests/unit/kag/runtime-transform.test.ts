@@ -43,6 +43,24 @@ texte inventé
     expect(scene).toMatchObject({ bgZoomX: 400, bgAfx: 225, bgAfy: 182 });
   });
 
+  it("@bgact sur back puis @trans : le pivot final est appliqué à la page affichée", () => {
+    const scene = lastScene(`
+@bg storage=fond left=-10 top=-20 afx=900 afy=800 zoom=200
+@bgact page=back props=-storage,left,top,afx,afy,zoomx,zoomy keys=(0,2,l,fond,-10,-20,900,800,200,200)(600,,,,,,-500,600,,) storage=fond
+@trans time=0 nowait=1
+texte inventé
+`);
+    expect(scene).toMatchObject({ bgAfx: 900, bgAfy: 800 });
+    const runtime = new Runtime(parse(lex(`
+@bg storage=fond left=-10 top=-20 afx=900 afy=800 zoom=200
+@bgact page=back props=-storage,left,top,afx,afy,zoomx,zoomy keys=(0,2,l,fond,-10,-20,900,800,200,200)(600,,,,,,-500,600,,) storage=fond
+@trans time=0 nowait=1
+texte inventé
+`)));
+    runtime.step();
+    expect(runtime.getSaveData().state.fore).toMatchObject({ bgAfx: -500, bgAfy: 600 });
+  });
+
   it("un @bg sans zoom remet le fond à la taille d'origine (le zoom ne persiste pas)", () => {
     const scene = lastScene(`
 @bg storage=un zoom=150 rotate=3

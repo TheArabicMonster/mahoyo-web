@@ -50,6 +50,9 @@ test("le ruby s'attache à l'image [graph] et non au texte suivant (#300)", asyn
   await page.locator(".mh-ui-new-game").click();
   await expect(text(page)).toContainText(/\S{5}/, { timeout: 15000 });
   await advanceToRubyEmojiPage(page);
+  // La page est mise en page avant d'être tapée et `innerText` ignore les lettres pas encore
+  // révélées (#450) : attendre la fin de la frappe avant toute assertion sur le texte visible.
+  await expect(text(page)).toContainText("fin.", { useInnerText: true, timeout: 10000 });
 
   const ruby = page.locator(".mh-stage-text ruby");
   await expect(ruby).toHaveCount(1);

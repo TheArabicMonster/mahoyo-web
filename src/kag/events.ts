@@ -97,32 +97,32 @@ export type SpriteState = {
  * Pour arrêter un effet, le runtime émet `{ kind: "effect", effect: null }`.
  */
 export type EffectState =
-  | { kind: "noise"; opacity: number; monocro?: boolean }
-  | { kind: "haze"; power: number; delta: number; omega: number }
-  /**
-   * Lignes de concentration (`@focusline`, focuslineplugin.tjs) — approximation : lignes radiales
-   * dessinées en canvas autour de (`cx`, `cy`), longueurs et nombre tirés dans les bornes.
-   * `opacity` 0..1 ; `appear` = durée d'apparition (ms) avant figement.
-   */
-  | {
-      kind: "focusline";
-      cx: number;
-      cy: number;
-      minLength: number;
-      maxLength: number;
-      minLines: number;
-      maxLines: number;
-      appear: Ms;
-      color: string;
-      opacity: number;
-    };
+  | { kind: "noise"; opacity: number; monocro?: boolean; type?: number }
+  | { kind: "haze"; power: number; delta: number; omega: number };
 
 /**
- * Secousse d'écran (`@shake` / `@swing`, override `tagex.tjs`) : oscillation appliquée à la scène
- * entière. `time: null` = continue jusqu'à l'arrêt (`@stopswing`).
+ * Lignes de concentration (`@focusline`, focuslineplugin.tjs) — approximation : lignes radiales
+ * dessinées en canvas autour de (`cx`, `cy`), longueurs et nombre tirés dans les bornes.
+ * `opacity` 0..1 ; `appear` = durée d'apparition (ms) avant figement. Calque propre à chaque page,
+ * indépendant de l'effet d'écran (`noise`/`haze`).
+ */
+export type FocusLineState = {
+  cx: number;
+  cy: number;
+  minLength: number;
+  maxLength: number;
+  minLines: number;
+  maxLines: number;
+  appear: Ms;
+  color: string;
+  opacity: number;
+};
+
+/**
+ * Secousse (`@shake` / `@swing`, override `tagex.tjs`) d'un calque ou de la scène. `time: null` = continue jusqu'à l'arrêt (`@stopswing`).
  */
 export type ScreenShakeSpec =
-  | { mode: "shake"; vmax: number; hmax: number; cycle: Ms; time: Ms | null }
+  | { mode: "shake"; vmax: number; hmax: number; cycle: Ms; time: Ms | null; intime?: Ms }
   | {
       mode: "swing";
       minCycle: Ms;
@@ -167,6 +167,7 @@ export type SceneState = {
   bgBlurY?: number;
   /** null = aucun effet actif. */
   effect: EffectState | null;
+  focusline?: FocusLineState;
 };
 
 /** Spécification d'une transition entre deux scènes.
@@ -214,6 +215,9 @@ export type TimelineLayerState = {
   /** Point d'ancrage du zoom et de la rotation, en px dans l'image ; absent = centre. */
   afx?: number;
   afy?: number;
+  /** Composition par pages (#425). */
+  page?: number;
+  corner?: boolean;
 };
 
 /**
@@ -284,13 +288,13 @@ export function seChannel(index: number): AudioChannel {
 export const SE_CHANNELS: readonly AudioChannel[] = Array.from({ length: SE_CHANNEL_COUNT }, (_, i) => seChannel(i));
 
 /**
- * Référence de **voix** du remaster Steam, normalisée en minuscules (`storageKey`) : lettre de
- * locuteur + 2 chiffres + `_`, ex. `a10_5a_8_0002`, `c80_1_0_0000`, `f70_…`. Les SE natifs 2012
- * (`se01019`, `b60_1_2_0005`, …) ne correspondent pas ; les voix sont routées vers `voice` pour
- * que le volume voix s'applique et qu'elles ne coupent pas une ambiance.
+ * Référence de **voix** des scripts traduits (patchs de voix pour la version PC 2012), normalisée en
+ * minuscules (`storageKey`) : code de locuteur sur 3 caractères + `_`, ex. `a10_5a_8_0002`,
+ * `c80_1_0_0000`, `ba0_…`. Les SE du jeu (`se01019`…) ne correspondent pas ; les voix sont routées
+ * vers `voice` pour que le volume voix s'applique et qu'elles ne coupent pas une ambiance.
  */
 export function isVoiceStorage(storage: string): boolean {
-  return /^[a-z]\d{2}_/.test(storage);
+  return /^[a-z][a-z0-9]\d_/.test(storage);
 }
 
 /** État sérialisable d'un canal SE/voix actif (sauvegarde). */
@@ -410,8 +414,14 @@ export type RenderEvent =
   | { kind: "stopTransition" }
   /** Démarre ou arrête un tremblement d'écran. */
   | { kind: "quake"; quake: QuakeSpec | null }
-  /** Démarre ou arrête une secousse d'écran (`@shake`/`@swing`/`@stopswing`). */
-  | { kind: "screenShake"; shake: ScreenShakeSpec | null }
+  /**
+   * Démarre ou arrête une secousse (`@shake`/`@swing`/`@stopswing`).
+   * `target` = id du calque secoué (absent = écran ; à l'arrêt, toutes les cibles). `mode` limite
+   * l'arrêt à `swing` (`@stopswing`).
+   */
+  | { kind: "screenShake"; shake: ScreenShakeSpec | null; target?: string; mode?: "shake" | "swing" }
+  /** Lignes de concentration de la page affichée (`null` = retirées). */
+  | { kind: "focusline"; focusline: FocusLineState | null }
   /**
    * Animation des propriétés du bruit (`@noiseact`) : fondu d'opacité `from` → `opacity` en `time`
    * ms, monocro appliqué à l'arrivée. Le runtime a déjà normalisé la cible.

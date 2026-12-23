@@ -66,31 +66,17 @@ describe.skipIf(!hasAssets)("Prologue 1-0.ks", () => {
     // Le prologue fait au moins quelques pas.
     expect(steps).toBeGreaterThan(10);
 
-    // Allowlist des commandes/tags actuellement droppés (raw) sur 1-0.ks.
-    // Chaque entrée est un préfixe de warning attendu. Toute commande non
-    // listée ici fait échouer le test → détecteur de régression.
-    //
-    // Inventaire (issue #51) :
-    // - @cm4pg : reset de mise en page texte (macro @pg le couvre structurellement).
+    // Allowlist des avertissements tolérés sur 1-0.ks : toute commande non listée ici fait
+    // échouer le test (détecteur de régression, issue #51).
     // - timeline_object : @eval TLA animé (non essentiel).
-    //
-    // Note : les tags inline [chgfg], [fg], [se], [wait] étaient auparavant
-    // droppés comme raw mais sont maintenant routés via parseCommand (PR #82).
-    const ALLOWED_RAW_PREFIXES = [
-      "commande non gérée: @cm4pg",
-      "timeline_object",
-    ];
+    const ALLOWED_RAW_PREFIXES = ["timeline_object"];
     const unexpectedWarnings = warnings.filter(
       (w) => !ALLOWED_RAW_PREFIXES.some((p) => w.includes(p)),
     );
     expect(unexpectedWarnings).toEqual([]);
 
-    // Le compteur rawCount du runtime doit refléter les commandes droppées
-    // (1 × @cm4pg). Les tags inline [chgfg]/[fg]/[se]/[wait] sont désormais
-    // parsés via parseCommand. Si ce nombre change, c'est une régression
-    // de couverture de commandes — mettre à jour l'allowlist ci-dessus après
-    // vérification.
-    expect(runtime.rawCount).toBe(1);
+    // Plus aucune commande droppée en `raw` : @cm4pg est désormais parsé et exécuté.
+    expect(runtime.rawCount).toBe(0);
   });
 });
 

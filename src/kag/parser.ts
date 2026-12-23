@@ -5,7 +5,8 @@
  * Page boundaries are: @pg/[p] (page break), end of input.
  */
 
-import type { AppearanceArgs, CropSpec, Instruction, ParsedScript, TextSegment, TextStyle, Token, TransformArgs } from "./types.js";
+import type {
+  MotionTarget, AppearanceArgs, CropSpec, Instruction, ParsedScript, TextSegment, TextStyle, Token, TransformArgs } from "./types.js";
 import { storageKey, storageParts } from "@/core/storage-key.js";
 import { parseActionKeys, parseNoiseActKeys } from "./action.js";
 
@@ -111,6 +112,16 @@ function normStorage(value: string | undefined): string {
   return value ? storageKey(value) : "";
 }
 
+/** Cible `storage`/`id`/`page` d'une commande de mouvement (champs absents omis). */
+function parseMotionTarget(args: Record<string, string | undefined>): MotionTarget {
+  const page = parsePageLayer(args.page);
+  return {
+    ...(args.storage ? { storage: normStorage(args.storage) } : {}),
+    ...(args.id ? { id: normStorage(args.id) } : {}),
+    ...(page === undefined ? {} : { page }),
+  };
+}
+
 /** Normalise un argument storage optionnel (undefined si absent). */
 function normStorageOpt(value: string | undefined): string | undefined {
   return value ? storageKey(value) : undefined;
@@ -156,6 +167,25 @@ function parseKagBool(value: string | undefined, defaultTrue = true): boolean {
   return value !== "0" && value !== "false";
 }
 
+/** Constantes `lt*` de `Layer.type` : les scripts écrivent le numéro ou le nom. */
+const LAYER_TYPE_NAMES: Readonly<Record<string, number>> = Object.fromEntries(
+  [
+    ["ltOpaque", 1], ["ltAlpha", 2], ["ltAdditive", 3], ["ltSubtractive", 4], ["ltMultiplicative", 5],
+    ["ltDodge", 8], ["ltDarken", 9], ["ltLighten", 10], ["ltScreen", 11], ["ltAddAlpha", 12],
+    ...["Normal", "Additive", "Subtractive", "Multiplicative", "Screen", "Overlay", "HardLight", "SoftLight",
+      "ColorDodge", "ColorDodge5", "ColorBurn", "Lighten", "Darken", "Difference", "Difference5", "Exclusion",
+    ].map((name, i) => [`ltPs${name}`, 13 + i]),
+  ] as [string, number][],
+);
+
+function parseLayerType(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  const named = LAYER_TYPE_NAMES[value.trim()];
+  if (named !== undefined) return named;
+  const n = parseInt(value, 10);
+  return Number.isNaN(n) ? undefined : n;
+}
+
 /**
  * Apparence d'un calque : `type=` (mode de fusion), `effect=` (filtre), `blur=`/`xblur=`/`yblur=`
  * (flou de boîte), `brightness=`, `contrast=`. `effect=none`/vide = aucun filtre. Un axe de flou
@@ -168,7 +198,7 @@ function parseAppearanceArgs(args: Record<string, string>): AppearanceArgs {
     return Number.isNaN(n) ? undefined : n;
   };
   const out: AppearanceArgs = {};
-  const type = int(args.type);
+  const type = parseLayerType(args.type);
   if (type !== undefined) out.type = type;
   const effect = args.effect?.trim();
   if (effect !== undefined && effect !== "" && effect !== "none") out.effect = effect;
@@ -807,13 +837,17 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
       return { kind: "invisibleframe" };
     case "visibleframe":
       return { kind: "visibleframe" };
-    case "noise":
+    case "noise": {
+      // Défauts de `noiseplugin.tjs` : opacité 255, monochrome, type ltOpaque.
+      const type = parseLayerType(args.type);
       return {
         kind: "noise",
-        opacity: parseIntArg(args.opacity, 128),
-        monocro: args.monocro === "1" || args.monocro === "true",
+        opacity: parseIntArg(args.opacity, 255),
+        monocro: parseKagBool(args.monocro),
+        ...(type !== undefined ? { type } : {}),
         page: parsePageLayer(args.page),
       };
+    }
     case "haze":
       return {
         kind: "haze",
@@ -825,15 +859,18 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
     case "stophaze":
       return { kind: "stophaze", page: parsePageLayer(args.page) };
     case "shake": {
-      // @shake (override TYPE-MOON, tagex.tjs `.shake`) : secousse sinusoïdale. `storage`/`page`
-      // visent un calque dans le moteur ; le port applique la secousse à l'écran (approximation).
+      // @shake (override TYPE-MOON, tagex.tjs `.shake`) : secousse sinusoïdale d'un calque
+      // (`storage`/`id`/`page`) ; sans cible, le port secoue l'écran.
       const time = argCaseInsensitive(args, "time");
+      const intime = argCaseInsensitive(args, "intime");
       return {
         kind: "shake",
         vmax: parseIntArg(args.vmax, 10),
         hmax: parseIntArg(args.hmax, 0),
         cycle: Math.max(1, parseIntArg(argCaseInsensitive(args, "cycle"), 300)),
         ...(time === undefined ? {} : { time: parseIntArg(time) }),
+        ...(intime === undefined ? {} : { intime: parseIntArg(intime) }),
+        ...parseMotionTarget(args),
       };
     }
     case "swing": {
@@ -848,10 +885,11 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
         maxVibration: Math.max(0, parseIntArg(argCaseInsensitive(args, "maxvibration"), 10)),
         rate: Number.isFinite(rate) && rate > 0 ? rate : 1,
         ...(time === undefined ? {} : { time: parseIntArg(time) }),
+        ...parseMotionTarget(args),
       };
     }
     case "stopswing":
-      return { kind: "stopswing" };
+      return { kind: "stopswing", ...parseMotionTarget(args) };
     case "noiseact":
       // @noiseact (noiseplugin.tjs `kt.noiseact`) : action sur les propriétés du bruit.
       return { kind: "noiseact", keyframes: parseNoiseActKeys(args.keys, args.props) };
@@ -875,10 +913,14 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
         color: parseRgbColorArg(args.color) ?? "#ffffff",
         opacity: Math.min(1, Math.max(0, parseIntArg(args.opacity, 255) / 255)),
         status: args.status ?? "play",
+        ...(parsePageLayer(args.page) === undefined ? {} : { page: parsePageLayer(args.page) }),
+        ...(args.both !== undefined && parseKagBool(args.both) ? { both: true } : {}),
       };
     }
-    case "stopfocusline":
-      return { kind: "stopfocusline" };
+    case "stopfocusline": {
+      const page = parsePageLayer(args.page);
+      return { kind: "stopfocusline", ...(page === undefined ? {} : { page }) };
+    }
     case "clearfocusline":
       return { kind: "clearfocusline" };
     case "stopnoise":
@@ -1100,7 +1142,8 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
         kind: "removeaction",
         page: parsePageLayer(args.page),
         id: args.id !== undefined ? normStorage(args.id) : undefined,
-        storage: args.storage !== undefined ? normStorage(args.storage) : undefined,
+        // Liste séparée par des virgules (`elm.storage.split(",")`).
+        storage: args.storage ? args.storage.split(",").map((s) => normStorage(s.trim())).join(",") : undefined,
       };
     case "pauseaction":
       // @pauseaction (tagex.tjs) : pause de toutes les actions, ou de la cible indiquée.
