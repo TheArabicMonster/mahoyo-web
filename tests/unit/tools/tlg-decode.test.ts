@@ -393,6 +393,25 @@ describe("decodeTlg (conteneur TLG0.0)", () => {
     }
   });
 
+  it.each([
+    ["une longueur de plage qui déborde", [0x00, 0x00, 0x00, 0x00, 0x80], /longueur de plage invalide/],
+    ["un flux de résidus tronqué", [0x03], /tronqué/],
+  ])("refuse un TLG6 avec %s", (_label, residuals, message) => {
+    const u32 = (value: number): Buffer => {
+      const b = Buffer.alloc(4);
+      b.writeUInt32LE(value);
+      return b;
+    };
+    const tlg6 = Buffer.concat([
+      Buffer.from("TLG6.0\0raw\x1a", "latin1"),
+      Buffer.from([3, 0, 0, 0]),
+      u32(8), u32(8), u32(64), u32(2), Buffer.from([0, 0]),
+      u32(residuals.length * 8),
+      Buffer.from(residuals),
+    ]);
+    expect(() => decodeTlg(tlg6)).toThrow(message);
+  });
+
   it("signale une variante de TLG6 non prise en charge", () => {
     const tlg6 = Buffer.concat([Buffer.from("TLG6.0\0raw\x1a", "latin1"), Buffer.alloc(32)]);
     expect(() => decodeTlg(tlg6)).toThrow(TlgUnsupportedError);
