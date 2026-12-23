@@ -26,6 +26,7 @@ Port web du visual novel **Mahoutsukai no Yoru** (Mahoyo), inspiré de l'archite
 | Découpage en épics/phases | `docs/ROADMAP.md` |
 | Critères "terminé" | `docs/DEFINITION_OF_DONE.md` |
 | Vue technique | `docs/ARCHITECTURE.md` |
+| Règles du moteur d'origine (TJS), état de fidélité par commande | `docs/CARTOGRAPHIE_TJS.md` |
 | Analyse du HUD d'origine, écarts, backlog UI, flowchart | `docs/ANALYSE_HUD_ORIGINAL.md` |
 | Comparer le port au vrai moteur PC (oracle, journaux d'état) | `docs/ORACLE_PC.md` |
 | Design system (palette, typo, tokens, états) | `docs/DESIGN.md` |
