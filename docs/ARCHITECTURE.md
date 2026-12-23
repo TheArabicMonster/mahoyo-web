@@ -39,7 +39,7 @@ src/renderer/ + src/ui/  ── rendu navigateur
   brume, attente, boîte de texte) — WEB-06 / #211.
 - **`text-fit.ts`** : calculs purs de la police, de la zone de texte et de l'atténuation du texte lu.
 - **`text-frame.ts`** : choix du cadre de message, opacité, glyphes `linebreak_a`/`pagebreak_a` et position de l'indicateur.
-- **`audio-manager.ts`** : implémentation web de `AudioPlayer` (BGM, SE, voix, fondus, volumes et mutes par canal). Le runtime alloue les SE sur un **pool de canaux `se:0`…`se:7`** (#358 : les ambiances en boucle ne sont pas coupées par un one-shot, voix Steam sur `voice`) ; état audio complets dans [`AUDIO.md`](AUDIO.md).
+- **`audio-manager.ts`** : implémentation web de `AudioPlayer` (BGM, SE, voix, fondus, volumes et mutes par canal). Le runtime alloue les SE sur un **pool de canaux `se:0`…`se:7`** (#358 : les ambiances en boucle ne sont pas coupées par un one-shot, voix sur `voice`) ; état audio complets dans [`AUDIO.md`](AUDIO.md).
 - **`action-compiler.ts`**, **`transform-helpers.ts`**, **`css-url.ts`** : compilation des animations, géométrie des calques et URLs CSS.
 
 ### `src/ui/` — interface utilisateur
@@ -178,7 +178,7 @@ src/renderer/ + src/ui/  ── rendu navigateur
   `<work>/report.json`). Options `--dry-run`, `--strict`, `--force`, `--no-translation` ; garde-fous : refus
   d'un dossier de sortie/travail du dépôt non ignoré par git, code de sortie 1 si un fichier n'est pas produit.
   Voir [`PIPELINE.md`](PIPELINE.md).
-- **`tlg-decode.ts`** : décodeur intégré TLG0.0/TLG5.0 (PNG via zlib), utilisé sans `--tlg-cmd` ; TLG6 signalé en échec.
+- **`tlg-decode.ts`** : décodeur intégré TLG0.0/TLG5.0/TLG6.0 (PNG via zlib), utilisé sans `--tlg-cmd`.
 - **`story-chain.ts`** : génère `story-chain.json` (enchaînement, chapitres, choix) et `story-graph.json` (graphe de scénario).
 - **`timelines.ts`** : génère `timelines.json` pour l'ouverture.
 - **`pwa-sw.ts`** (#96) : lit `dist/.vite/manifest.json` après `vite build` et écrit `dist/sw.js`
@@ -375,3 +375,4 @@ Les contrats `src/kag/events.ts`, `src/renderer/types.ts` et `src/ui/types.ts` s
 - Les assets originaux ne sont jamais versionnés.
 
 - **`state-oracle.ts`** (`npm run oracle:state`) : rejoue les scripts et hashe l'état logique à chaque événement `text` + compte les `scene` (#317) — preuve de non-régression de la refonte des pistes.
+- **`oracle-port.ts`**, **`oracle-compare.ts`**, **`oracle-lib.ts`** et **`oracle-pc/Override2.tjs`** (`npm run oracle:port`, `npm run oracle:compare`) : oracle PC (#442). Le plugin TJS journalise l'état du moteur d'origine à chaque arrêt de lecture, le port écrit le même journal, le comparateur liste les écarts (voir `docs/ORACLE_PC.md`).

@@ -127,3 +127,26 @@ describe("@stopaction et échange de pages (#435)", () => {
     expect(events).toContainEqual({ kind: "stopAnimation" });
   });
 });
+
+describe("@partbgact sans id et calque @fg homonyme", () => {
+  const act = `@partbgact page=fore props=-storage,center,vcenter,absolute keys=(0,0,l,decor,500,300,1500)(600,,,,520,530,) storage=decor`;
+  const fg = `@fg page=fore storage=decor center=510 vcenter=130 index=1300`;
+
+  it("anime l’extrait et laisse le calque @fg intact", () => {
+    const { events, state } = runAll(`*page0|
+${fg}
+@partbg page=fore storage=decor center=500 vcenter=300 index=1500 width=200 height=360 id=pb1
+${act}
+@pg`);
+    expect(events.find((e) => e.kind === "animate")).toMatchObject({ target: "pb1" });
+    expect(state.fore.layers.find((l) => l.id === "decor")).toMatchObject({ center: 510, vcenter: 130, index: 1300 });
+    expect(state.fore.layers.find((l) => l.id === "pb1")).toMatchObject({ center: 520, vcenter: 530, index: 1500 });
+  });
+
+  it("ne fait rien sans extrait de ce nom", () => {
+    const { events, state } = runAll(`*page0|\n${fg}\n${act}\n@pg`);
+    expect(events.some((e) => e.kind === "animate")).toBe(false);
+    expect(state.fore.layers).toHaveLength(1);
+    expect(state.fore.layers[0]).toMatchObject({ center: 510, vcenter: 130, index: 1300 });
+  });
+});

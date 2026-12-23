@@ -1,9 +1,10 @@
 /**
  * Écran de sauvegarde et de chargement (HUD-10 / #196, docs/ANALYSE_HUD_ORIGINAL.md §2.3 et §2.7).
  *
- * Grille de 2 colonnes × 4 lignes (8 fiches par page), 15 pages, fiche d'emplacement complète : vignette 16:9, titre
- * de scène, date `AAAA/MM/JJ hh:mm:ss`, commentaire, case « Verr. », boutons *Supprimer* et *Charger* (ou *Sauvegarder*).
- * L'écran est dessiné sur le fond « nuit bleue » (`mh-ui-night`, posé par `DomUIManager`) en CSS pur, sans asset.
+ * « Liste et aperçu » (maquette UI, alternative B) : à gauche 8 emplacements par page (15 pages), à droite l'aperçu
+ * de l'emplacement choisi avec son commentaire et ses actions. Chaque `article` porte sa ligne et son détail ; la CSS
+ * n'affiche que le détail de l'emplacement choisi (à droite en paysage, sous la ligne en portrait).
+ * Choisir : clic, flèches ou focus clavier ; le simple survol ne change pas l'aperçu.
  *
  * Le module ne connaît ni le player ni le stockage : il reçoit les emplacements (`setSlots`) et appelle les
  * commandes injectées. Chaque rafraîchissement ne reconstruit que les fiches modifiées, pour conserver le focus et
@@ -13,19 +14,17 @@
  * suppression sont confirmés par le player (`save`, `deleteSave`), *Non* présélectionné, et refusés sur un emplacement
  * verrouillé : le bouton *Supprimer* est alors désactivé et *Sauvegarder* explique le refus par un message.
  */
-import { decoKeyOf, getUiLanguage, t } from "./i18n.js";
+import { getUiLanguage, t } from "./i18n.js";
+import { chapterLabel } from "./chapter-label.js";
 import {
   clampPage,
   formatSaveDate,
   isSpecialSlot,
-  moveCursor,
   paginate,
   SAVE_COMMENT_MAX_LENGTH,
-  SAVE_COLUMNS_PORTRAIT,
   SAVE_SLOTS_PER_PAGE,
   SAVE_SLOTS_PER_PAGE_PORTRAIT,
   pageCountFor,
-  type GridKey,
 } from "./save-pages.js";
 import type { ConfirmOptions, PlayerCommands, SaveSlot, SlotId } from "./types.js";
 import "./save-load-screen.css";
@@ -89,7 +88,52 @@ function copySlot(slot: SaveSlot): SaveSlot {
   return { id: slot.id, data: slot.data ? { ...slot.data } : null };
 }
 
-const GRID_KEYS: readonly string[] = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
+const ICONS = {
+  back: "M14 6l-6 6 6 6",
+  lock: "M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 017 0v3",
+  delete: "M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13",
+} as const;
+
+function icon(name: keyof typeof ICONS): SVGSVGElement {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("class", `mh-sl-icon mh-sl-icon-${name}`);
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", ICONS[name]);
+  svg.appendChild(path);
+  return svg;
+}
+
+/** Titre affiché d'une sauvegarde : chapitre traduit, jamais un nom de fichier. */
+export function sceneLabel(d: Pick<SlotData, "scriptFile" | "sceneTitle">): string {
+  const raw = d.sceneTitle || d.scriptFile;
+  if (raw && !/\.ks$/i.test(raw)) return chapterLabel(raw);
+  // Sans titre : le numéro de chapitre est en tête du nom de script (`1-2.ks`, `5a-4.ks`).
+  const chapter = /^(\d+)[a-z]?-\d+\.ks$/i.exec(d.scriptFile ?? "")?.[1];
+  return chapter ? chapterLabel(`\u7b2c${chapter}\u7ae0`) : t("slot.untitled");
+}
+
+/** Image d'une sauvegarde ; sur un écran uni, le texte où le joueur s'est arrêté. */
+function picture(cls: string, d: SlotData | null): El {
+  const box = h("div", cls);
+  if (!d) return box;
+  if (d.thumbnailUrl) {
+    const img = h("img");
+    img.src = d.thumbnailUrl;
+    img.alt = "";
+    img.decoding = "async";
+    box.appendChild(img);
+  }
+  const bg = d.stage?.scene?.bg;
+  if ((bg === "black" || bg === "white") && !d.stage?.scene?.sprites?.length && d.previewText?.trim()) {
+    const text = h("p", "mh-sl-thumb-text", d.previewText.trim());
+    text.dataset.bg = bg;
+    box.appendChild(text);
+  }
+  return box;
+}
 
 export class SaveLoadScreen {
   readonly element: El;
@@ -102,30 +146,30 @@ export class SaveLoadScreen {
   private readonly status: El;
   private readonly back: HTMLButtonElement;
   private readonly transfer: El;
+  private readonly escHint: El;
 
-  /** Disposition portrait (#210) : 1 colonne × 4 fiches par page, 30 pages. */
+  /** Disposition portrait (#210) : 4 fiches par page, 30 pages. */
   private readonly portrait: boolean;
   private readonly perPage: number;
-  private readonly columns: number;
   private readonly pageCount: number;
   private pages: SaveSlot[][] = [];
   private cards: El[] = [];
   private sigs: string[] = [];
   private page = 1;
   private cursor = 0;
+  private started = false;
   private renderedPage = 0;
   private renderedLang = "";
 
   constructor(deps: SaveLoadDeps) {
     this.deps = deps;
     this.mode = deps.mode;
-    // #210 : en portrait, 1 colonne × 4 lignes par page (le paysage garde 2 × 4 et 15 pages).
+    // #210 : en portrait, 4 fiches par page (le paysage en montre 8, sur 15 pages).
     this.portrait =
       typeof window !== "undefined" &&
       typeof window.matchMedia === "function" &&
       window.matchMedia("(orientation: portrait)").matches;
     this.perPage = this.portrait ? SAVE_SLOTS_PER_PAGE_PORTRAIT : SAVE_SLOTS_PER_PAGE;
-    this.columns = this.portrait ? SAVE_COLUMNS_PORTRAIT : 2;
     this.pageCount = pageCountFor(this.perPage);
     this.pages = paginate([], this.perPage);
     this.element = h("section", `mh-sl mh-sl-${deps.mode}`);
@@ -140,8 +184,11 @@ export class SaveLoadScreen {
     this.status.setAttribute("role", "status");
     this.back = this.makeButton("mh-sl-back", () => deps.commands.closeScreen());
     this.back.dataset.focusKey = "back";
+    this.escHint = h("kbd", "mh-sl-esc");
+    const foot = h("div", "mh-sl-foot");
+    foot.append(this.back, this.escHint);
     this.transfer = h("div", "mh-sl-transfer");
-    this.element.append(this.header, this.transfer, this.grid, this.pager, this.back, this.status);
+    this.element.append(this.header, this.transfer, this.grid, this.pager, foot, this.status);
     this.element.addEventListener("keydown", (e) => this.onKeyDown(e));
     this.element.addEventListener("focusin", (e) => this.onFocusIn(e));
   }
@@ -154,6 +201,19 @@ export class SaveLoadScreen {
   /** Remplace les emplacements affichés (appelé à chaque `show` de la vue, y compris après une action). */
   setSlots(slots: readonly SaveSlot[]): void {
     this.pages = paginate(slots, this.perPage).map((p) => p.map(copySlot));
+    if (!this.started) {
+      this.started = true;
+      // En lecture, l'aperçu s'ouvre sur la sauvegarde la plus récente de la page.
+      if (this.deps.mode === "load") {
+        let best = 0;
+        (this.pages[0] ?? []).forEach((s, i) => {
+          if (s.data && s.data.timestamp > best) {
+            best = s.data.timestamp;
+            this.cursor = i;
+          }
+        });
+      }
+    }
     this.sync();
   }
 
@@ -172,7 +232,8 @@ export class SaveLoadScreen {
     if (lang !== this.renderedLang) {
       this.renderedLang = lang;
       this.renderHeader();
-      this.back.textContent = t("common.back");
+      this.back.replaceChildren(icon("back"), t("common.back"));
+      this.escHint.textContent = t("slot.escKey");
       this.renderedPage = 0; // le sélecteur et les fiches se redessinent dans la nouvelle langue
     }
     if (this.renderedPage !== this.page) {
@@ -201,9 +262,7 @@ export class SaveLoadScreen {
   private renderHeader(): void {
     const key = this.mode === "save" ? "slots.saveTitle" : "slots.loadTitle";
     const title = h("h2", "mh-sl-title", t(key));
-    const sub = h("span", "mh-sl-subtitle", t(decoKeyOf(key)));
-    sub.setAttribute("aria-hidden", "true");
-    this.header.replaceChildren(title, sub);
+    this.header.replaceChildren(title);
     this.element.setAttribute("aria-label", t(key));
     this.renderTransfer();
   }
@@ -259,53 +318,72 @@ export class SaveLoadScreen {
     const card = h("article", "mh-sl-card");
     card.dataset.slot = String(slot.id);
     card.dataset.focusKey = `card-${index}`;
-    card.tabIndex = index === this.cursor ? 0 : -1;
     card.setAttribute(
       "aria-label",
       d
-        ? t("slot.ariaFilled", { name, title: d.sceneTitle || d.scriptFile, date: formatSaveDate(d.timestamp) })
+        ? t("slot.ariaFilled", { name, title: sceneLabel(d), date: formatSaveDate(d.timestamp) })
         : t("slot.ariaEmpty", { name }),
     );
     if (isSpecialSlot(slot.id)) card.classList.add("mh-sl-card--special", `mh-sl-card--${slot.id}`);
     if (!d) card.classList.add("mh-sl-card--empty");
+    if (!d && this.mode === "save") card.classList.add("mh-sl-card--saveable");
+    if (d?.locked) card.classList.add("mh-sl-card--locked");
+    this.markSelected(card, index === this.cursor);
+    card.addEventListener("click", (e) => {
+      this.setCursor(index);
+      // En portrait le détail s'ouvre sous la ligne : il est amené à l'écran.
+      if (this.portrait && e.target instanceof Element && e.target.closest(".mh-sl-row")) {
+        card.scrollIntoView?.({ block: "nearest" });
+      }
+    });
+    card.addEventListener("dblclick", (e) => {
+      if (e.target instanceof Element && e.target.closest(".mh-sl-row") && this.deps.isInputEnabled()) {
+        void this.primaryAction(slot);
+      }
+    });
 
     const nameEl = isSpecialSlot(slot.id)
       ? h("span", "mh-sl-name mh-sl-badge", badgeLabel(slot.id))
       : h("span", "mh-sl-name", name);
     if (isSpecialSlot(slot.id)) nameEl.title = name;
 
+    const row = h("div", "mh-sl-row");
+    const info = h("div", "mh-sl-info");
+    row.append(picture("mh-sl-thumb", d), info);
+    const detail = h("div", "mh-sl-detail");
+    const preview = picture("mh-sl-preview", d);
+    card.append(row, detail);
+
     if (!d) {
-      // Emplacement vide : cadre sombre. Seule la marque d'un emplacement spécial, et le bouton en mode sauvegarde.
-      if (isSpecialSlot(slot.id)) card.appendChild(nameEl);
-      if (this.mode === "save") {
-        if (!isSpecialSlot(slot.id)) card.appendChild(nameEl);
-        card.classList.add("mh-sl-card--saveable");
-        card.appendChild(this.makeActions(slot, index));
-      }
+      // Même repère en lecture et en écriture, sans action de chargement fictive.
+      if (this.mode === "load" && !isSpecialSlot(slot.id)) nameEl.textContent = t("slot.ariaEmpty", { name });
+      info.appendChild(nameEl);
+      detail.classList.add("mh-sl-detail--empty");
+      detail.appendChild(preview);
+      if (this.mode === "save") detail.appendChild(this.makeActions(slot, index));
       return card;
     }
 
-    const thumb = h("div", "mh-sl-thumb");
-    if (d.thumbnailUrl) {
-      const img = h("img");
-      img.src = d.thumbnailUrl;
-      img.alt = "";
-      img.decoding = "async";
-      thumb.appendChild(img);
-    }
-
-    const info = h("div", "mh-sl-info");
-    const head = h("div", "mh-sl-head");
-    const scene = h("h3", "mh-sl-scene", d.sceneTitle || d.scriptFile);
+    const scene = h("h3", "mh-sl-scene", sceneLabel(d));
     scene.title = scene.textContent ?? "";
-    head.append(nameEl, scene);
-    const date = h("p", "mh-sl-date");
+    const meta = h("p", "mh-sl-date");
     const time = h("time", undefined, formatSaveDate(d.timestamp));
     time.dateTime = new Date(d.timestamp).toISOString();
-    date.appendChild(time);
-    info.append(head, date, this.makeComment(slot, index));
+    meta.append(nameEl, time);
+    info.append(scene, meta);
+    const lockMark = h("span", "mh-sl-lockmark");
+    lockMark.appendChild(icon("lock"));
+    row.appendChild(lockMark);
 
-    card.append(thumb, info, this.makeLock(slot, index), this.makeActions(slot, index));
+    const head = h("div", "mh-sl-head");
+    head.append(h("p", "mh-sl-detail-title", sceneLabel(d)), h("span", "mh-sl-detail-date", formatSaveDate(d.timestamp)));
+    detail.append(
+      preview,
+      head,
+      h("p", "mh-sl-excerpt", d.previewText?.trim() ?? ""),
+      this.makeComment(slot, index),
+      this.makeActions(slot, index),
+    );
     if (this.mode === "load" && this.deps.commands.prefetchTarget) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const arm = () => {
@@ -334,6 +412,7 @@ export class SaveLoadScreen {
     input.type = "text";
     input.maxLength = SAVE_COMMENT_MAX_LENGTH;
     input.value = d.comment ?? "";
+    input.placeholder = t("slot.commentPlaceholder");
     input.autocomplete = "off";
     input.spellcheck = false;
     input.setAttribute("aria-label", t("slot.commentAria", { name: slotName(slot.id) }));
@@ -370,7 +449,7 @@ export class SaveLoadScreen {
       this.applyLock(this.cards[index], d.locked);
       void this.deps.commands.updateSave(slot.id, { locked: box.checked });
     });
-    label.append(box, h("span", "mh-sl-lock-text", t("slot.lock")));
+    label.append(box, icon("lock"), h("span", "mh-sl-lock-text", t(box.checked ? "slot.locked" : "slot.lock")));
     return label;
   }
 
@@ -378,6 +457,8 @@ export class SaveLoadScreen {
   private applyLock(card: El | undefined, locked: boolean): void {
     if (!card) return;
     card.classList.toggle("mh-sl-card--locked", locked);
+    const text = card.querySelector(".mh-sl-lock-text");
+    if (text) text.textContent = t(locked ? "slot.locked" : "slot.lock");
     const del = card.querySelector<HTMLButtonElement>(".mh-sl-delete");
     if (del) del.disabled = locked;
     const save = card.querySelector<HTMLButtonElement>(".mh-sl-save");
@@ -388,13 +469,6 @@ export class SaveLoadScreen {
     const d = slot.data;
     const name = slotName(slot.id);
     const row = h("div", "mh-sl-actions");
-    if (d) {
-      const del = this.makeButton("mh-sl-btn mh-sl-delete", () => void this.deps.commands.deleteSave(slot.id), t("slot.delete"));
-      del.setAttribute("aria-label", t("slot.actionAria", { action: t("slot.delete"), name }));
-      del.dataset.focusKey = `card-${index}:delete`;
-      del.disabled = d.locked === true;
-      row.appendChild(del);
-    }
     const label = this.mode === "save" ? t("slot.save") : t("slot.load");
     const main = this.makeButton(
       `mh-sl-btn mh-sl-primary ${this.mode === "save" ? "mh-sl-save" : "mh-sl-load"}`,
@@ -405,6 +479,14 @@ export class SaveLoadScreen {
     main.dataset.focusKey = `card-${index}:main`;
     if (this.mode === "save" && d?.locked) main.setAttribute("aria-disabled", "true");
     row.appendChild(main);
+    if (d) {
+      const del = this.makeButton("mh-sl-btn mh-sl-delete", () => void this.deps.commands.deleteSave(slot.id));
+      del.append(icon("delete"), t("slot.delete"));
+      del.setAttribute("aria-label", t("slot.actionAria", { action: t("slot.delete"), name }));
+      del.dataset.focusKey = `card-${index}:delete`;
+      del.disabled = d.locked === true;
+      row.append(this.makeLock(slot, index), del);
+    }
     return row;
   }
 
@@ -442,13 +524,23 @@ export class SaveLoadScreen {
 
   private onFocusIn(e: FocusEvent): void {
     const card = e.target instanceof Element ? e.target.closest<El>(".mh-sl-card") : null;
-    const index = card ? this.cards.indexOf(card) : -1;
+    if (!card) return;
+    // Un clic maintenu donne le focus avant de sélectionner : l'aperçu ne change qu'au clic.
+    if (e.target === card && !document.documentElement.dataset.mhKeyboard && card.matches(":hover")) return;
+    const index = this.cards.indexOf(card);
     if (index >= 0) this.setCursor(index);
   }
 
   private setCursor(index: number): void {
     this.cursor = index;
-    this.cards.forEach((c, i) => (c.tabIndex = i === index ? 0 : -1));
+    this.cards.forEach((c, i) => this.markSelected(c, i === index));
+  }
+
+  private markSelected(card: El, selected: boolean): void {
+    card.tabIndex = selected ? 0 : -1;
+    card.classList.toggle("mh-sl-card--selected", selected);
+    if (selected) card.setAttribute("aria-current", "true");
+    else card.removeAttribute("aria-current");
   }
 
   private onKeyDown(e: KeyboardEvent): void {
@@ -470,11 +562,24 @@ export class SaveLoadScreen {
       this.goToPage(next, `page-${next}`);
       return;
     }
-    if (onCard && GRID_KEYS.includes(e.key)) {
+    if (onCard && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
       e.preventDefault();
-      const next = moveCursor(this.cursor, e.key as GridKey, this.columns);
+      const next = this.cards.indexOf(target) + (e.key === "ArrowDown" ? 1 : -1);
+      if (next < 0 || next >= this.perPage) return;
       this.setCursor(next);
       this.cards[next]?.focus();
+      return;
+    }
+    if (onCard && e.key === "ArrowRight") {
+      // De la liste vers l'aperçu : l'action principale.
+      e.preventDefault();
+      this.setCursor(this.cards.indexOf(target));
+      target.querySelector<HTMLElement>(".mh-sl-primary")?.focus();
+      return;
+    }
+    if (e.key === "ArrowLeft" && target.classList.contains("mh-sl-primary")) {
+      e.preventDefault();
+      target.closest<HTMLElement>(".mh-sl-card")?.focus();
       return;
     }
     if (onCard && e.key === "Enter") {
@@ -496,6 +601,10 @@ export class SaveLoadScreen {
       [...this.element.querySelectorAll<HTMLElement>("[data-focus-key]")].find((el) => el.dataset.focusKey === k) ?? null;
     const target = find(key) ?? find(key.split(":")[0]!);
     target?.focus({ preventScroll: true });
+    // Sur téléphone les dernières pages dépassent la zone visible du sélecteur.
+    if (target && this.pager.contains(target)) {
+      target.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    }
   }
 }
 

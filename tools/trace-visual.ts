@@ -185,15 +185,33 @@ export function buildLineMap(script: ParsedScript): WeakMap<Instruction, LineInf
 }
 
 /** Lit largeur/hauteur d'un PNG (IHDR) sans décoder l'image. */
-export function readPngSize(path: string): ImageSize | null {
+export function readImageSize(path: string): ImageSize | null {
   try {
     const buf = readFileSync(path);
-    if (buf.length < 24) return null;
-    if (buf[0] !== 0x89 || buf.toString("ascii", 1, 4) !== "PNG") return null;
-    return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+    if (buf.length < 30) return readPngHeader(buf);
+    if (buf.toString("ascii", 0, 4) === "RIFF" && buf.toString("ascii", 8, 12) === "WEBP") return readWebpHeader(buf);
+    return readPngHeader(buf);
   } catch {
     return null;
   }
+}
+
+/** Dimensions WebP : en-tête étendu (`VP8X`), sans perte (`VP8L`) ou avec perte (`VP8 `). */
+function readWebpHeader(buf: Buffer): ImageSize | null {
+  const chunk = buf.toString("ascii", 12, 16);
+  if (chunk === "VP8X") return { width: buf.readUIntLE(24, 3) + 1, height: buf.readUIntLE(27, 3) + 1 };
+  if (chunk === "VP8L") {
+    const bits = buf.readUInt32LE(21);
+    return { width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1 };
+  }
+  if (chunk === "VP8 ") return { width: buf.readUInt16LE(26) & 0x3fff, height: buf.readUInt16LE(28) & 0x3fff };
+  return null;
+}
+
+function readPngHeader(buf: Buffer): ImageSize | null {
+  if (buf.length < 24) return null;
+  if (buf[0] !== 0x89 || buf.toString("ascii", 1, 4) !== "PNG") return null;
+  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
 }
 
 function loadManifest(assetsDir: string): AssetManifest | undefined {
@@ -351,7 +369,7 @@ export async function runTrace(scriptPath: string, assetsDir: string, maxSteps =
     const key = storageKey(storage);
     if (imageSizeCache.has(key)) return imageSizeCache.get(key) ?? null;
     const path = imageLocalPath(assetsDir, resolver.image(storage));
-    const size = path ? readPngSize(path) : null;
+    const size = path ? readImageSize(path) : null;
     if (!size) missingImages.add(key);
     imageSizeCache.set(key, size);
     return size;

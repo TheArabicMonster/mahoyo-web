@@ -14,9 +14,10 @@ describe("system-menu.css", () => {
     expect(code).not.toMatch(/url\(/i);
   });
 
-  it("l'apparition dure --mh-dur-menu et est coupée sous prefers-reduced-motion", () => {
-    expect(code).toMatch(/animation:[^;]*var\(--mh-dur-menu/);
-    expect(code).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[^}]*animation: none/);
+  it("le dézoom de la scène est coupé sous prefers-reduced-motion et par le réglage du jeu", () => {
+    expect(code).toMatch(/animation:\s*mh-pause-zoom var\(--mh-pause-zoom\)/);
+    expect(code).toMatch(/data-reduce-motion="true"\][^{]*\.mh-sysmenu-shot/);
+    expect(code).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[^}]*animation: none;/);
   });
 
   it("le focus clavier est visible (contour 2 px --mh-focus, décalage 2 px)", () => {
@@ -32,12 +33,18 @@ describe("system-menu.css", () => {
   });
 
   it("le survol éclaircit et ajoute une lueur", () => {
-    expect(code).toMatch(/:hover[^{]*\{[^}]*color:[^}]*text-shadow:/);
+    const light = readFileSync(resolve(__dirname, "../../../src/ui/menu-light.css"), "utf8");
+    expect(light).toMatch(/\.mh-sysmenu-entry[^{}]*:hover[^{]*\{[^}]*color:[^}]*text-shadow:/);
   });
 
-  it("la colonne et l'en-tête sont positionnés en pourcentages du repère 1280x720", () => {
-    expect(code).toMatch(/left: 85\.3125%/); // x = 1092 @720
-    expect(code).toMatch(/left: 84\.92%/); // x = 1087 @720
-    expect(code).toMatch(/bottom: 3\.82%/); // « Back » : encre de y = 666 à 687 @720
+  it("la scène part du plein cadre 1280x720 et rejoint sa vignette", () => {
+    expect(code).toMatch(/translate\(-48px, -112px\) scale\(2\.0645, 2\.069\)/);
   });
+
+});
+
+it("aucun décor ne reste peint sur la scène pendant la préparation du dézoom", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(`${process.cwd()}/src/ui/system-menu.css`, "utf8");
+  expect(source).toMatch(/#ui-pause\.mh-ui-pause\.mh-ui-night::before,\s*#ui-pause\.mh-ui-pause\.mh-ui-night::after\s*\{\s*content:\s*none/);
 });

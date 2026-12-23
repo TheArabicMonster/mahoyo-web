@@ -27,6 +27,7 @@ Port web du visual novel **Mahoutsukai no Yoru** (Mahoyo), inspiré de l'archite
 | Critères "terminé" | `docs/DEFINITION_OF_DONE.md` |
 | Vue technique | `docs/ARCHITECTURE.md` |
 | Analyse du HUD d'origine, écarts, backlog UI, flowchart | `docs/ANALYSE_HUD_ORIGINAL.md` |
+| Comparer le port au vrai moteur PC (oracle, journaux d'état) | `docs/ORACLE_PC.md` |
 | Design system (palette, typo, tokens, états) | `docs/DESIGN.md` |
 | Libellés d'interface (dictionnaire FR/JA/EN, ajout de clés) | `docs/I18N.md` |
 | Suivi des tâches | Project GitHub (kanban) + issues |

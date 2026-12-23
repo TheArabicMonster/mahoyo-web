@@ -5,7 +5,8 @@
  * Page boundaries are: @pg/[p] (page break), end of input.
  */
 
-import type { AppearanceArgs, CropSpec, Instruction, ParsedScript, TextSegment, TextStyle, Token, TransformArgs } from "./types.js";
+import type {
+  MotionTarget, AppearanceArgs, CropSpec, Instruction, ParsedScript, TextSegment, TextStyle, Token, TransformArgs } from "./types.js";
 import { storageKey, storageParts } from "@/core/storage-key.js";
 import { parseActionKeys, parseNoiseActKeys } from "./action.js";
 
@@ -111,6 +112,16 @@ function normStorage(value: string | undefined): string {
   return value ? storageKey(value) : "";
 }
 
+/** Cible `storage`/`id`/`page` d'une commande de mouvement (champs absents omis). */
+function parseMotionTarget(args: Record<string, string | undefined>): MotionTarget {
+  const page = parsePageLayer(args.page);
+  return {
+    ...(args.storage ? { storage: normStorage(args.storage) } : {}),
+    ...(args.id ? { id: normStorage(args.id) } : {}),
+    ...(page === undefined ? {} : { page }),
+  };
+}
+
 /** Normalise un argument storage optionnel (undefined si absent). */
 function normStorageOpt(value: string | undefined): string | undefined {
   return value ? storageKey(value) : undefined;
@@ -132,8 +143,10 @@ function numArg(value: string | undefined): number | undefined {
 function parseTransformArgs(args: Record<string, string>): TransformArgs {
   const zoom = numArg(args.zoom);
   const zoomx = numArg(args.zoomx) ?? zoom;
-  // KAG3 / Mahoyo : `zoom=-N` est un miroir horizontal (zoomx=-N, zoomy=+N), pas un retournement vertical.
-  const zoomy = numArg(args.zoomy) ?? (zoom !== undefined ? Math.abs(zoom) : undefined);
+  // Moteur d'origine : `zoom` règle les deux axes, signe compris (AnimationLayer.zoom) ; `zoom=-N`
+  // retourne donc l'image horizontalement et verticalement (flipLR + flipUD). Constaté par l'oracle
+  // PC (#442) : `zoom=-100` donne zoomx=zoomy=-100.
+  const zoomy = numArg(args.zoomy) ?? zoom;
   const rawRotate = numArg(args.rotate);
   const out: TransformArgs = {};
   if (zoomx !== undefined) out.zoomx = zoomx;
@@ -154,6 +167,25 @@ function parseKagBool(value: string | undefined, defaultTrue = true): boolean {
   return value !== "0" && value !== "false";
 }
 
+/** Constantes `lt*` de `Layer.type` : les scripts écrivent le numéro ou le nom. */
+const LAYER_TYPE_NAMES: Readonly<Record<string, number>> = Object.fromEntries(
+  [
+    ["ltOpaque", 1], ["ltAlpha", 2], ["ltAdditive", 3], ["ltSubtractive", 4], ["ltMultiplicative", 5],
+    ["ltDodge", 8], ["ltDarken", 9], ["ltLighten", 10], ["ltScreen", 11], ["ltAddAlpha", 12],
+    ...["Normal", "Additive", "Subtractive", "Multiplicative", "Screen", "Overlay", "HardLight", "SoftLight",
+      "ColorDodge", "ColorDodge5", "ColorBurn", "Lighten", "Darken", "Difference", "Difference5", "Exclusion",
+    ].map((name, i) => [`ltPs${name}`, 13 + i]),
+  ] as [string, number][],
+);
+
+function parseLayerType(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  const named = LAYER_TYPE_NAMES[value.trim()];
+  if (named !== undefined) return named;
+  const n = parseInt(value, 10);
+  return Number.isNaN(n) ? undefined : n;
+}
+
 /**
  * Apparence d'un calque : `type=` (mode de fusion), `effect=` (filtre), `blur=`/`xblur=`/`yblur=`
  * (flou de boîte), `brightness=`, `contrast=`. `effect=none`/vide = aucun filtre. Un axe de flou
@@ -166,7 +198,7 @@ function parseAppearanceArgs(args: Record<string, string>): AppearanceArgs {
     return Number.isNaN(n) ? undefined : n;
   };
   const out: AppearanceArgs = {};
-  const type = int(args.type);
+  const type = parseLayerType(args.type);
   if (type !== undefined) out.type = type;
   const effect = args.effect?.trim();
   if (effect !== undefined && effect !== "" && effect !== "none") out.effect = effect;
@@ -272,6 +304,34 @@ function parsePartbgPivot(raw: string | undefined): number | string | undefined 
   return Number.isFinite(n) ? Math.trunc(n) : undefined;
 }
 
+/**
+ * Transition implicite des commandes d'image (`tagex.tjs` `dotrans`, `isDoTrans` de
+ * `fgplugin.tjs`/`partbgplugin.tjs`) : la présence de `rule`, `time` **ou** `vague` déclenche une
+ * transition, même avec `time=0` (instantanée). Sans `time`, le moteur prend sa durée par défaut
+ * (`@bg` 800 ms, plugins 300 ms). `noback=1` est transmis au `@wt` automatique ; `preback=0`
+ * empêche la copie fore→back préalable des plugins. `partbgplugin.tjs` surcharge `fg`/`chgfg`
+ * (`kt.partbg_overrided_*`) : un calque logé dans un partbg (`partbg=`/`partbgid=`) n'a jamais de
+ * backlay préalable (`preback = false`).
+ */
+function implicitTransArgs(
+  args: Record<string, string>,
+  defaultTime: number,
+  preback: "none" | "plugin" | "fgInPartbg" = "plugin",
+): { time: number; vague?: number; zeroTimeTrans?: true; noback?: true; preback?: false } {
+  const dotrans = (args.rule ?? "") !== "" || args.time !== undefined || args.vague !== undefined;
+  const time = parseIntArg(args.time, dotrans ? defaultTime : 0);
+  return {
+    time,
+    ...(args.vague !== undefined ? { vague: parseIntArg(args.vague, 256) } : {}),
+    ...(dotrans && !(time > 0) ? { zeroTimeTrans: true as const } : {}),
+    ...(args.noback !== undefined && parseKagBool(args.noback) ? { noback: true as const } : {}),
+    ...((preback === "plugin" && args.preback === "0") ||
+    (preback === "fgInPartbg" && (args.preback === "0" || args.partbg !== undefined || args.partbgid !== undefined))
+      ? { preback: false as const }
+      : {}),
+  };
+}
+
 export function parseCommand(token: Extract<Token, { type: "command" }>): Instruction {
   const { name, args } = token;
 
@@ -280,7 +340,7 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
       return {
         kind: "bg",
         storage: normStorage(args.storage),
-        time: parseIntArg(args.time),
+        ...implicitTransArgs(args, 800, "none"),
         rule: args.rule,
         page: parsePageLayer(args.page),
         left: args.left !== undefined ? parseIntArg(args.left) : undefined,
@@ -303,7 +363,7 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
         page: parsePageLayer(args.page),
         id: args.id,
         partbgId: args.partbgid ?? (args.partbg ? normStorage(args.partbg) : undefined),
-        time: parseIntArg(args.time),
+        ...implicitTransArgs(args, 300, "fgInPartbg"),
         rule: args.rule,
         nowait: args.nowait === "1",
         canskip: args.canskip !== "0",
@@ -314,7 +374,6 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
       // @chgfg : change l'image d'un calque existant (garde position/z/opacity).
       return {
         kind: "chgfg",
-        ...(args.preback === "0" ? { preback: false } : {}),
         storage: normStorage(args.storage),
         ...partsArg(args.storage),
         id: args.id,
@@ -323,7 +382,7 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
         // `center`/`vcenter` ne sont appliqués que s'ils sont précisés (sinon position conservée).
         center: args.center !== undefined ? parseIntArg(args.center) : args.left !== undefined ? parseIntArg(args.left) : undefined,
         vcenter: args.vcenter !== undefined ? parseIntArg(args.vcenter) : args.top !== undefined ? parseIntArg(args.top) : undefined,
-        time: parseIntArg(args.time),
+        ...implicitTransArgs(args, 300, "fgInPartbg"),
         rule: args.rule,
         nowait: args.nowait === "1",
         canskip: args.canskip !== "0",
@@ -399,7 +458,19 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
       const storage = normStorageOpt(args.storage);
       const index = args.index !== undefined ? parseIntArg(args.index) : undefined;
       const id = args.id;
-      return { kind: "clfg", storage, index, id, page };
+      // Moteur (fgplugin.tjs `clfg`, partbgplugin.tjs `clpartbg`) : comme `@fg`, la commande fait
+      // sa propre transition dès que `rule`, `time` ou `vague` est donné (preback compris).
+      return {
+        kind: "clfg",
+        storage,
+        index,
+        id,
+        page,
+        ...implicitTransArgs(args, 300, name === "clfg" ? "fgInPartbg" : "plugin"),
+        rule: args.rule,
+        nowait: args.nowait === "1",
+        canskip: args.canskip !== "0",
+      };
     }
     case "backlay":
       return { kind: "backlay", storage: args.storage };
@@ -408,6 +479,7 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
         kind: "trans",
         rule: args.rule,
         time: parseIntArg(args.time),
+        ...(args.vague !== undefined ? { vague: parseIntArg(args.vague, 256) } : {}),
         nowait: args.nowait === "1",
         canskip: args.canskip !== "0",
         cond: args.cond,
@@ -489,7 +561,7 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
       const id = args.id;
       const noclear = args.noclear === "1";
       const bgstorage = args.bgstorage ? normStorage(args.bgstorage) : undefined;
-      const time = parseIntArg(args.time);
+      const trans = implicitTransArgs(args, 300);
       const rule = args.rule;
       // srczoom (uniforme ; négatif = miroir horizontal seul) ou srczoomx/srczoomy (séparé). Défaut 100.
       const srcZoomRaw = args.srczoom !== undefined ? parseIntArg(args.srczoom, 100) : 100;
@@ -523,7 +595,7 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
         id,
         noclear,
         bgstorage,
-        time,
+        ...trans,
         rule,
         nowait: args.nowait === "1",
         canskip: args.canskip !== "0",
@@ -765,13 +837,17 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
       return { kind: "invisibleframe" };
     case "visibleframe":
       return { kind: "visibleframe" };
-    case "noise":
+    case "noise": {
+      // Défauts de `noiseplugin.tjs` : opacité 255, monochrome, type ltOpaque.
+      const type = parseLayerType(args.type);
       return {
         kind: "noise",
-        opacity: parseIntArg(args.opacity, 128),
-        monocro: args.monocro === "1" || args.monocro === "true",
+        opacity: parseIntArg(args.opacity, 255),
+        monocro: parseKagBool(args.monocro),
+        ...(type !== undefined ? { type } : {}),
         page: parsePageLayer(args.page),
       };
+    }
     case "haze":
       return {
         kind: "haze",
@@ -783,15 +859,18 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
     case "stophaze":
       return { kind: "stophaze", page: parsePageLayer(args.page) };
     case "shake": {
-      // @shake (override TYPE-MOON, tagex.tjs `.shake`) : secousse sinusoïdale. `storage`/`page`
-      // visent un calque dans le moteur ; le port applique la secousse à l'écran (approximation).
+      // @shake (override TYPE-MOON, tagex.tjs `.shake`) : secousse sinusoïdale d'un calque
+      // (`storage`/`id`/`page`) ; sans cible, le port secoue l'écran.
       const time = argCaseInsensitive(args, "time");
+      const intime = argCaseInsensitive(args, "intime");
       return {
         kind: "shake",
         vmax: parseIntArg(args.vmax, 10),
         hmax: parseIntArg(args.hmax, 0),
         cycle: Math.max(1, parseIntArg(argCaseInsensitive(args, "cycle"), 300)),
         ...(time === undefined ? {} : { time: parseIntArg(time) }),
+        ...(intime === undefined ? {} : { intime: parseIntArg(intime) }),
+        ...parseMotionTarget(args),
       };
     }
     case "swing": {
@@ -806,10 +885,11 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
         maxVibration: Math.max(0, parseIntArg(argCaseInsensitive(args, "maxvibration"), 10)),
         rate: Number.isFinite(rate) && rate > 0 ? rate : 1,
         ...(time === undefined ? {} : { time: parseIntArg(time) }),
+        ...parseMotionTarget(args),
       };
     }
     case "stopswing":
-      return { kind: "stopswing" };
+      return { kind: "stopswing", ...parseMotionTarget(args) };
     case "noiseact":
       // @noiseact (noiseplugin.tjs `kt.noiseact`) : action sur les propriétés du bruit.
       return { kind: "noiseact", keyframes: parseNoiseActKeys(args.keys, args.props) };
@@ -833,10 +913,14 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
         color: parseRgbColorArg(args.color) ?? "#ffffff",
         opacity: Math.min(1, Math.max(0, parseIntArg(args.opacity, 255) / 255)),
         status: args.status ?? "play",
+        ...(parsePageLayer(args.page) === undefined ? {} : { page: parsePageLayer(args.page) }),
+        ...(args.both !== undefined && parseKagBool(args.both) ? { both: true } : {}),
       };
     }
-    case "stopfocusline":
-      return { kind: "stopfocusline" };
+    case "stopfocusline": {
+      const page = parsePageLayer(args.page);
+      return { kind: "stopfocusline", ...(page === undefined ? {} : { page }) };
+    }
     case "clearfocusline":
       return { kind: "clearfocusline" };
     case "stopnoise":
@@ -976,7 +1060,7 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
         storage: args.storage !== undefined ? normStorage(args.storage) : undefined,
         id: normStorage(args.id) || undefined,
         page: parsePageLayer(args.page),
-        time: args.time !== undefined ? parseIntArg(args.time) : undefined,
+        ...implicitTransArgs(args, 300),
         rule: args.rule,
         nowait: args.nowait !== undefined && parseKagBool(args.nowait),
         canskip: args.canskip !== undefined ? parseKagBool(args.canskip) : undefined,
@@ -1058,7 +1142,8 @@ export function parseCommand(token: Extract<Token, { type: "command" }>): Instru
         kind: "removeaction",
         page: parsePageLayer(args.page),
         id: args.id !== undefined ? normStorage(args.id) : undefined,
-        storage: args.storage !== undefined ? normStorage(args.storage) : undefined,
+        // Liste séparée par des virgules (`elm.storage.split(",")`).
+        storage: args.storage ? args.storage.split(",").map((s) => normStorage(s.trim())).join(",") : undefined,
       };
     case "pauseaction":
       // @pauseaction (tagex.tjs) : pause de toutes les actions, ou de la cible indiquée.

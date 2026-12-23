@@ -53,10 +53,37 @@ Règles vérifiées dans les sources locales du moteur (`data/override/tagex.tjs
     la scène précédente (conservés à tort par l'ancien modèle) disparaissent — conforme au moteur
     (`@trans … noback=1` : back = ancien affichage). Le nombre de différences de back est attendu
     (22/108 sur 1-0, 36/204 sur 1-1, 2/136 sur 4-3).
-- **Trans implicite** : une commande avec `time>0` et `rule=` mais sans `page=` (ex.
-  `@bg time=1200 rule=crossfade storage=white`) passe par `dotrans` : la commande est appliquée sur
-  back puis une transition est lancée. `nowait=1` → non bloquant. S'applique à `@bg`, `@partbg`,
-  `@fg` et `@chgfg`, conformément à `@fg`/`@bg` de `tagex.tjs` et #166.
+- **Trans implicite** (#409, `tagex.tjs` `dotrans`, `isDoTrans`/`doTrans` de `fgplugin.tjs` et
+  `partbgplugin.tjs`) : sans `page=`, `@bg`, `@fg`, `@chgfg`, `@partbg` et `@chgpartbg` posent leur
+  image sur back puis appellent `tagHandlers.trans`. `@clfg` et `@clpartbg` font de même : ils
+  retirent le calque de back et font la transition (preback compris). Sans cette règle, un
+  `@clfg … time=500` laissait le calque à l'écran (constaté par l'oracle PC, #442). Règles du moteur, appliquées par le port :
+  - **déclencheur** : `rule`, `time` **ou** `vague` présent. `time=0` déclenche donc une transition
+    **instantanée** (38 occurrences : `wik_*`, `nz1`, `wik_robby`…) ; avant, le port laissait
+    l'image sur back et l'écran restait sur le fond précédent. Sans `time`, durée par défaut du
+    moteur (`@bg` 800 ms, plugins 300 ms) ;
+  - **mêmes règles que `@trans`** : échange fore/back (`exchange=true`), `@wt` automatique suivi
+    d'un backlay sauf `noback=1` (transmis par la commande), `nowait=1` sans attente ni backlay ;
+  - **backlay préalable** des plugins (`kag.backupLayer(%[], true)`) : `@fg`, `@chgfg`,
+    `@chgpartbg` et `@partbg` **sans `noclear`** recopient fore→back **avant** de poser leur calque,
+    sauf `preback=0`. `partbgplugin.tjs` surcharge `fg`/`chgfg`/`clfg`/`movefg` : un calque logé dans
+    un partbg (`partbg=`/`partbgid=`) n'a **jamais** ce backlay. Sans cette copie, après un
+    `@trans noback=1` (828 occurrences, back = ancien affichage) ou un `@bgact page=fore`, la
+    transition repartait d'une page arrière périmée : ancienne scène qui réapparaît, fond qui
+    « saute » à sa position d'avant le panoramique (ex. `1-3.ks` p. 9, `@chgfg` après le
+    panoramique du couloir). Le corpus confirme la règle : une préparation sur back suivie d'une
+    commande à transition implicite (qui l'effacerait) n'apparaît que 3 fois, hors partbg ;
+  - mesure (rejeu headless des 204 scripts, état fore à chaque arrêt) : 84 scripts changent
+    (33 par `time=0`, 54 par le backlay préalable, 3 par l'échange), aucune nouvelle erreur.
+- **Transitions à image de règle** (`universal`, #409 ; 55 `@bg`, 1 `@fg`, 1 `@movefg`) : chaque pixel
+  passe à la nouvelle scène quand la phase (0 → 255 + `vague` sur la durée) atteint le gris de la
+  règle, avec un fondu local de largeur `vague` (défaut moteur **256**, 20 ou 80 dans le corpus).
+  Le renderer anime un `<mask>` SVG de luminance sur l'ancienne scène : l'image de règle
+  (`assets/rule/`, décodée avant le départ) passe par un `feComponentTransfer` linéaire
+  (pente `255/vague`, ordonnée `1 - phase/vague`). Repli en fondu enchaîné si la règle manque.
+  Approximation : une règle plus petite que l'écran (`ランダム`, 111×104, 1 occurrence) est étirée.
+- **Limite connue** : un `@wt` après une transition `nowait` déjà terminée fait quand même le
+  backlay (le moteur l'ignore si plus aucune transition ne tourne).
 - **Placement par défaut d'un fond** (vérifié dans `tagex.tjs`, handler `bg`) : quand `left`/`top`
   sont omis, chaque axe est indépendant et vaut `left = (scWidth - imageWidth) / 2` (centré en X) et
   `top = scHeight - imageHeight + 48` (bas de l'image 48 px **sous** le bas de l'écran, `scHeight`
@@ -68,10 +95,10 @@ Règles vérifiées dans les sources locales du moteur (`data/override/tagex.tjs
 
 ### Conservation pendant les changements de plan (#431)
 
-- Pour un changement de pose temporisé sans page explicite, si la page arrière ne contient
-  aucun calque et que le personnage existe sur la page visible, le port copie le plan visible
-  avant de remplacer la pose. Cette règle de repli respecte `preback=0` et laisse intacte une
-  page arrière déjà préparée.
+- Un changement de pose temporisé sans page explicite part du plan visible : c'est le backlay
+  préalable du moteur (§2, « Trans implicite »), qui remplace la règle de repli de #431 (copie
+  seulement si back était vide). Il respecte `preback=0` et ne s'applique pas à un calque logé
+  dans un partbg.
 - Une clé d’action qui désigne une image avec une expression sépare la clé de fichier des parties
   du visage. Le rendu des clés discrètes et celui des extraits utilisent le même cache de composition
   que les sprites. Une clé sans suffixe conserve les parties si elle garde la même image.
@@ -118,8 +145,10 @@ Règles vérifiées dans les sources locales du moteur (`data/override/tagex.tjs
 
 ### Zoom et rotation de `@bg`, `@fg`, `@chgfg` (#164)
 
-Ces trois commandes portent aussi `zoom=` (en %, les deux axes), `zoomx=`/`zoomy=` (un axe, négatif
-= miroir) et `rotate=` (degrés, sens horaire). Elles sont partout dans le corpus japonais :
+Ces trois commandes portent aussi `zoom=` (en %, les deux axes, **signe compris** : `zoom=-100`
+retourne l'image horizontalement et verticalement, `AnimationLayer.zoom` + `flipLR`/`flipUD`,
+vérifié sur le moteur par l'oracle PC, #442), `zoomx=`/`zoomy=` (un axe, négatif = miroir) et
+`rotate=` (degrés, sens anti-horaire dans le moteur, stockés en degrés CSS horaires par le port). Elles sont partout dans le corpus japonais :
 2 389 `@bg` avec `zoom`, 1 095 avec `rotate`, 6 215 `@fg` avec `zoom`, 8 710 avec `rotate`, 546
 `@chgfg` avec `zoom` (comptes des valeurs différentes de 100 % et de 0°). Les ignorer affichait les
 sprites et les fonds à leur taille d'origine, à une position pensée pour l'image zoomée : fond noir,
@@ -240,6 +269,8 @@ height=576 type=13 effect=monocro noclear=1 srczoom=400 id=pb1`
 - `@partbgact` : animation des propriétés du wrapper (center/vcenter/opacity/
   absolute/zoom/rotate) et de l'img interne (srcleft/srctop/srczoomx/srczoomy).
   Implémenté : keyframes WAAPI séparées par cible (wrapper + inner).
+  Sans `id=`, la cible est cherchée par image parmi les **seuls extraits** (`ispart`), jamais parmi
+  les calques `@fg` homonymes.
 
 ## 5. `@fgact` / `@movefg` / `@partbgact` — keyframes
 
@@ -275,9 +306,11 @@ keys=(time,accel,interp,<cols props>)(...)
   identique à l'`easing` par keyframe de la Web Animations API).
 - Pour `n` : `steps(1, end)` (palier).
 - Pour `l` : `linear`.
-- **accel** de la keyframe k s'applique au segment k → k+1 : `cssEasing(accel)`
-  (`src/core/easing.ts`, même loi que les timelines : `t^k` si accel>0,
-  `1-(1-t)^k` si accel<0, rendue en `linear(...)` CSS) ; ignoré pour un palier `n`.
+- **accel** de la keyframe k s'applique au segment k → k+1. Ce n'est pas une puissance mais un
+  **numéro de courbe** : `keyframeactionhandler.tjs` compile avec `USE_EQUATIONS=1` et appelle
+  `equations.calc(accel, …)` (`Equations.dll`, courbes Caurina). 0 linéaire, 2/3/4 Quad, 6/7/8 Cubic,
+  10-12 Quart, 14-16 Quint, 18-20 Sine (In/Out/InOut). `src/core/easing.ts::tlaProgress`, commun aux
+  keys et aux timelines ; 18-20 sont déduits de l'ordre Caurina. Ignoré pour un palier `n`.
 - **bordersize** (colonne continue, `@partbgact`) : largeur du fondu de bordure
   d'un partbg, animée via la variable CSS enregistrée `--mh-feather` lue par le
   masque (sans `CSS.registerProperty`, le fondu reste statique). Limite : si le
@@ -418,7 +451,7 @@ Les noms de fichiers peuvent contenir des parenthèses :
 - `@seloop storage=… time=… volume=…` est un SE en boucle avec fondu d'entrée (`time`) ; il accepte
   `cond=`. `1-2.ks` l'emploie avec `cond=!kag.isplayingse('se01004')` pour la pluie d'ambiance.
 - `kag.isplayingse(storage)` teste l'occupation réelle du pool SE (et du canal voix pour les réfs
-  Steam), pas seulement le dernier SE lancé (#358).
+  de voix), pas seulement le dernier SE lancé (#358).
 
 ### `@lockquickmenu`, `@pauseautomode`, `@resumeautomode`
 
@@ -573,11 +606,12 @@ sur la **page entière** avant la frappe, donc sans changement de taille en cour
   8 (cas anormal), les canaux `se:8+` sont utilisés pour ne jamais couper une boucle.
 - `@se loop=1` : SE en boucle (pool dédié).
 - `@se delay=2000 …` : délai de démarrage, par canal.
-- `@se storage=…` avec un nom de **voix Steam** normalisé (`a10_…`, `c80_…`, `f70_…` : une lettre,
-  deux chiffres, `_`) est routé vers le canal `voice` : le volume voix s'applique et une voix ne
-  coupe pas l'ambiance. Les assets de voix sont absents des données 2012 (remaster uniquement,
-  voir `docs/AUDIO.md`) : le routage est prêt mais silencieux sans eux.
-- `@sestop` **sans** `storage` : arrête **tous** les SE (`allSe`, voix Steam incluse) ; **avec**
+- `@se storage=…` avec un nom de **voix** normalisé (`a10_…`, `f70_…`, `ba0_…` : une lettre,
+  une lettre ou un chiffre, un chiffre, `_`) est routé vers le canal `voice` : le volume voix s'applique et une voix ne
+  coupe pas l'ambiance. Les fichiers de voix sont à fournir par l'utilisateur
+  (`npm run voices`, voir `docs/AUDIO.md`) ; sans eux, la commande est muette et libère son canal.
+- `@sestop` **sans** `storage` : arrête **tous** les SE (`allSe`, voix incluse ; les scripts traduits
+  sont corrigés à l'installation pour n'arrêter que la voix précédente, voir `docs/TRADUCTION.md`) ; **avec**
   `storage` : arrête le(s) canal(aux) correspondant(s), et ne fait rien si le son n'est pas en cours
   (sémantique `getseSoundBufferFromStorage` de `tagex.tjs`).
 - `@fadese storage=… time=… volume=…` : fond le volume du/des canal(aux) du storage ; sans
@@ -735,23 +769,22 @@ dans les sources du moteur installé (`data/override/tagex.tjs`, `data/scenario/
 
 | Commande | Statut | Rendu |
 |---|---|---|
-| `@shake` | implémenté (approximation écran entier) | oscillation sinusoïdale de la scène : `vmax`/`hmax` en px, `cycle` en ms, `time` optionnel (absent = continue) |
-| `@swing` | implémenté (approximation écran entier) | oscillation aléatoire continue : cycle tiré dans `[mincycle, maxcycle]`, vibration dans `[minvibration, maxvibration]`, `rate` ; arrêt par `@stopswing` |
-| `@stopswing` | implémenté | arrêt de la secousse d'écran et restitution de la transformation |
+| `@shake` | implémenté | sinusoïde sur le calque visé (`storage=`/`id=`), à défaut la scène : `vmax`/`hmax` en px, `cycle` en ms ; avec `time`, amplitude décroissante jusqu'à 0 (montante avec `intime`) ; sans `time`, continue |
+| `@swing` | implémenté | `RandomSinAction` par axe (signe fixé au départ, période dans `[mincycle, maxcycle]`, amplitude dans `[minvibration, maxvibration]` × `rate`, verticale × 0,3), sur le calque visé ou la scène ; s'arrête au retrait du calque ou par `@stopswing` |
+| `@stopswing` | implémenté | arrête le `swing` de la cible (sans cible : tous), sans toucher à `@shake` |
 | `@noiseact` | implémenté (approximation propriétés) | action `props=`/`keys=` sur les propriétés du bruit : `opacity`, `monocro`, `visible`, `status` ; fondu d'opacité si ≥ 2 valeurs distinctes |
-| `@focusline` | approximé (rendu dédié) | canvas de lignes radiales : `cx`/`cy`, nombre `[lmin,lmax]`, longueur `[cmin,cmax]`, apparition `max(emin,emax)` ms, `color` (entier, `0x`, `#`) et `opacity` |
-| `@stopfocusline` | approximé | retire l'effet (l'original masque sans détruire les calques) |
-| `@clearfocusline` | approximé | retire l'effet et libère le canvas |
+| `@focusline` | approximé (rendu dédié) | canvas de lignes radiales : `cx`/`cy`, nombre `[lmin,lmax]`, longueur `[cmin,cmax]`, apparition `max(emin,emax)` ms, `color` (entier, `0x`, `#`), `opacity` ; calque propre à la page (`page`, `both`) |
+| `@stopfocusline` | approximé | retire les lignes (sans `page` : les deux pages) ; les autres effets restent |
+| `@clearfocusline` | approximé | retire les lignes des deux pages |
 
 ### Écarts documentés
 
-- **Secousses** : `@shake`/`@swing` visent un calque (`storage=`, `page=`) dans le moteur ; le port
-  applique l'oscillation à la **scène entière** (`@quake` utilise déjà cette transformation). Les
-  attributs `storage`, `page`, `actmode` (shake) et `force` sont **ignorés**. Une seule secousse à
-  la fois : un `@quake`, `@shake` ou `@swing` remplace l'effet précédent. Non persisté dans les
-  sauvegardes (comme `@quake`). `time` absent = secousse continue jusqu'à `@stopswing`, changement
-  de secousse ou fin de session. Désactivé par le réglage « effets spéciaux » et par
-  `prefers-reduced-motion` (aucun mouvement agressif).
+- **Secousses** (`tagex.tjs` `motionstart`, `animationlayer.override.tjs`, `action.tjs`) : avec une
+  cible, le port décale le sprite par ses marges (`page` choisit où chercher la cible, fore par
+  défaut ; cible introuvable = rien ; l'expression `|x` est ignorée) ; `@shake` et `@swing` d'une
+  même cible s'additionnent. Sans cible, la scène entière est décalée (registre `shake-fullscreen`).
+  `actmode`, `both`, `sync`, `delay`, `wait`/`nowait` et `@stopshake` ne sont pas portés. Non persisté
+  dans les sauvegardes. Désactivé par « effets spéciaux » et `prefers-reduced-motion`.
 - **`@noiseact`** : seules les propriétés du bruit du port sont rendues (`opacity`, `monocro`,
   `visible`, `status`). `absolute` et `type` sont parsés puis ignorés (le bruit est une surcouche
   CSS plein écran, sans composition de calques). Les propriétés discrètes s'appliquent
@@ -760,14 +793,14 @@ dans les sources du moteur installé (`data/override/tagex.tjs`, `data/scenario/
   comme `@stopnoise`.
 - **`@focusline`** : rendu **approxé** en canvas (aucun `layerExYADraw` dans le navigateur) :
   lignes radiales autour de (`cx`, `cy`), longueurs/nombre tirés aléatoirement dans les bornes,
-  fondu d'apparition puis figement. `page`, `absolute`, `interval` et `time` sont ignorés
-  (l'overlay couvre la scène) ; `cmin > cmax` (corpus) est normalisé par ordre. Sous
-  `prefers-reduced-motion`, lignes affichées sans fondu. `@stopfocusline` et `@clearfocusline`
-  ont le même effet net dans le port (retrait de l'overlay), alors que l'original distingue
-  masquage et destruction des calques.
-- **Un seul effet à la fois** : `noise`, `haze` et `focusline` partagent `SceneState.effect`
-  (limitation antérieure du port) ; un nouvel effet remplace le précédent et `@stopnoise` retire
-  aussi un éventuel `@focusline`.
+  fondu d'apparition puis figement. `absolute`, `interval`, `time`/attente et `status=pause` sont
+  ignorés ; `cmin > cmax` (corpus) est normalisé par ordre. Sous `prefers-reduced-motion`, lignes
+  affichées sans fondu.
+- **Pages** (`focuslineplugin.tjs`) : les lignes sont indépendantes de `noise`/`haze`. `page=back`
+  n'apparaît qu'à l'échange des pages (`onExchangeForeBack`) ; le backlay ne les recopie pas
+  (`onCopyLayer` vide). Lecture statique, sans validation vidéo.
+- **Un seul effet à la fois** : `noise` et `haze` partagent `SceneState.effect` (limitation
+  antérieure du port).
 - **Tests** : `tests/unit/kag/plugin-effects.test.ts` (parse + runtime des 7 commandes, args réels
   du corpus), `tests/unit/kag/action.test.ts` (`parseNoiseActKeys`), `tests/unit/renderer/plugin-effects.test.ts`
   (secousses, bruit animé, canvas `@focusline`, effets spéciaux et `prefers-reduced-motion`),
@@ -1080,8 +1113,8 @@ usages réels (`wik_k.ks`, `wik_z-3.ks`, `nz6.ks`, `system_window.ks`, `wik_g-a.
 
 | Commande | Statut | Implémentation / écart |
 |---|---|---|
-| `@action` (1, `wik_k.ks`) | **implémenté** | module `LayerNormalMoveModule` : translation `startx→x` / `starty→y` sur `time` (+ `delay`) via un événement `animate` (AnimationController) ; pour un partbg, les `left/top` moteur sont convertis en centre du wrapper (`+ width/2`, `+ height/2`). `nonstop=0` arrête d'abord l'action en cours. **Écarts** (registre #296 `action-modules-subset`) : les autres modules sont approximés en translation linéaire, `accel` n'est pas interpolé (keyframes port linéaires) et `needlayer` (création du calque manquant) n'est pas reproduit. |
-| `@removeaction` (3, `wik_z-3.ks`) | **implémenté** | annule les actions **en conservant l'état courant** (`stopAnimation` ciblé → `commitStyles` puis `cancel`), contrairement à `@stopaction` ; cible `id=`/`storage=`, sinon toutes. La coquille du corpus `pege=` est ignorée (comme le moteur : attribut inconnu). |
+| `@action` (1, `wik_k.ks`) | **implémenté** | module `LayerNormalMoveModule` : translation `startx→x` / `starty→y` sur `time` (+ `delay`) via un événement `animate` (AnimationController) ; pour un partbg, les `left/top` moteur sont convertis en centre du wrapper (`+ width/2`, `+ height/2`). `accel` : seul le signe compte (`MoveAction` : négatif = `t(2-t)`, positif = `t²`, rendus par les courbes Quad Out/In). `nonstop=0` arrête d'abord l'action en cours. **Écarts** (registre #296 `action-modules-subset`) : les autres modules sont approximés en translation, `needlayer` (création du calque manquant) n'est pas reproduit. |
+| `@removeaction` (3, `wik_z-3.ks`) | **implémenté** | annule les actions (secousses comprises) **en conservant l'état courant**, contrairement à `@stopaction` ; `storage=` est une liste à virgules, appliquée aux deux pages sans `page` ; sans cible, rien n'est annulé (le moteur refuse). La coquille du corpus `pege=` est ignorée (comme le moteur : attribut inconnu). |
 | `@pauseaction` (1, `system_window.ks`) | **implémenté** | `{ kind: "pauseAnimation" }` → `pause()` WAAPI (toutes les animations, ou la cible ; `all=1` ignore les non-pausables). |
 | `@resumeaction` (1, `system_window.ks`) | **implémenté** | `{ kind: "resumeAnimation" }` → `play()` WAAPI. |
 | `@pauseploy` (1, `nz6.ks`) | **implémenté** | masque la bulle ploy (événement `ploy: null`), mémorise son état (champ **transitoire** `ployPaused`, allowlist #295) et réinitialise le style de texte. **Écart** (registre #296 `pauseploy-font`) : le moteur force MS PGothic puis la police utilisateur (`deffont`/`resetfont`), le port retombe sur le style du thème. |
@@ -1233,7 +1266,7 @@ Règle du runtime (`revealTextboxForText`, `src/kag/runtime.ts`) :
 - Le masquage par l'utilisateur (`userHidden`, clic droit) est côté renderer et n'est pas touché ;
   la sauvegarde conserve `textbox` (une boîte masquée au moment de la sauvegarde est
   réaffichée au premier texte après le chargement).
-- Sémantique exacte de `accel` (formule d'accélération KAG).
+- `accel` de `@move` / `@action` (les keys et timelines sont établis : numéros de courbe).
 - Sens de `mode=` de `@ploysay` (côté, direction, taille de la bulle) et choix de
   l'image (`balloon01`/`balloon02`) : à déduire du plugin TJS d'origine ou d'une
   capture du jeu.

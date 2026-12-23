@@ -25,6 +25,8 @@ Après installation, les fichiers suivants sont créés dans le dossier d'assets
 public/assets/
 └── lang/
     └── fr/
+        ├── images.json         ← images de la traduction (URL, taille, ancre des sprites)
+        ├── image/              ← images ajoutées ou traduites, converties
         ├── index.json          ← index de la traduction (liste des scripts retenus, stricts, ignorés, ressources supplémentaires)
         └── scenario/
             └── *.ks            ← scripts traduits installés
@@ -36,7 +38,7 @@ Le dossier `lang/` est ignoré par git : il ne doit pas être commité.
 
 ### Depuis le dépôt Moon-Trad (recommandé)
 
-Avec `--fetch`, le CLI télécharge automatiquement les scripts depuis le dépôt public et les installe dans les assets :
+Avec `--fetch`, le CLI télécharge automatiquement les scripts, et les images qu'ils appellent, depuis le dépôt public et les installe dans les assets :
 
 ```bash
 npm run translation -- fr /tmp/mahoyo-french --fetch
@@ -64,6 +66,8 @@ Le rapport final indique :
 - **Scripts stricts** : scripts dont le squelette complet (texte et break inclus) est identique à l'original.
 - **Scripts ignorés** : scripts incompatibles (pages ou labels différents, etc.).
 - **Pauses [l] vides retirées** : nombre de `[l]` neutralisés à l'installation (voir « Pauses vides »).
+- **Arrêts de son limités à la voix précédente** : voir « Voix ».
+- **Images de la traduction** : images ajoutées et variantes traduites (voir « Images »).
 - **Ressources absentes du manifest** : ressources supplémentaires référencées par la traduction et absentes du manifest d'assets.
 
 Exemple avec le patch Moon-Trad (dernier run) :
@@ -75,7 +79,8 @@ Scripts installés : 204
 Scripts stricts : 21
 Scripts ignorés : 1
 Pauses [l] vides retirées : 21 (dans 13 script(s))
-Ressources absentes du manifest mais référencées par la traduction : 9028
+Arrêts de son limités à la voix précédente : 8969
+Ressources absentes du manifest mais référencées par la traduction : 8969
 ```
 
 ## Vérification de compatibilité
@@ -115,7 +120,7 @@ Agrégation sur les 182 scripts initialement ignorés (critère structurel stric
 | chgfg | 19 | 157 |
 | trans | 17 | 87 |
 
-`se` et `sestop` représentent la quasi-totalité des écarts : ils correspondent à des sons/effets ajoutés dans la version Steam (voix). Les autres kinds concernent des différences d'image, d'animation ou d'attente. Ces différences ne sont pas de flux et n'affectent pas le déroulement du script.
+`se` et `sestop` représentent la quasi-totalité des écarts : ils correspondent aux voix ajoutées aux scripts. Les autres kinds concernent des différences d'image, d'animation ou d'attente. Ces différences ne sont pas de flux et n'affectent pas le déroulement du script.
 
 ### Script encore ignoré
 
@@ -139,7 +144,26 @@ Les pauses vides que l'original a aussi (attente volontaire) sont conservées. P
 
 Avec le patch Moon-Trad : 21 `[l]` retirés dans 13 scripts. Sur la trace du runtime, les 12 clics sans texte restants (`5a-11`, `5a-12`, `5b-14`, `wik_chap4start`, `wik_f-a`, `wik_g-a`, `wik_q-a`) disparaissent : aucun script français n'a plus de clics sans texte que le japonais.
 
+## Version visée
+
+Les scripts de `Texte/Complete` sont ceux du **jeu PC 2012** (KiriKiri), pas de la version Steam : texte français, mise en scène révisée et appels de voix. Hors voix, 66 scripts ont des commandes de mise en scène différentes du japonais installé (surtout `4-4`, `6-6`, `3-1`, `4-1`, `6-5`, `6-4`, `7-6`). Un écart avec un journal d'oracle PC enregistré sur d'autres scripts n'y est donc pas forcément un défaut du port.
+
+## Voix
+
+Chaque voix est précédée dans la source d'un `@sestop` nu, qui arrête aussi toutes les ambiances. À l'installation, `targetVoiceStops` le remplace par l'arrêt de la seule voix précédente, comme le `patch8` du dépôt (commandes identiques ligne à ligne sur les 204 scripts installés). Les fichiers de voix ne sont pas dans le dépôt : voir [`AUDIO.md`](AUDIO.md).
+
+## Images
+
+`Release/Patch/patch3` contient les images de la traduction. L'outil installe celles que les scripts appellent (80 ajoutées, bandes d'expression comprises, et 76 variantes traduites : titres de chapitre, plans, cartons), depuis `<dossier source>/images` ou `--images <dossier>` :
+
+- une image **ajoutée** est toujours active et prime sur le repli vers une pose voisine ;
+- une **variante traduite** ne remplace l'image du jeu que si la langue est le français.
+
+Sans dossier d'images, les images déjà installées restent en place. Les images du jeu ne sont jamais modifiées.
+
 ## Ressources supplémentaires absentes du manifest
+
+> **Mise à jour (2026-12-23)** : images installées, il ne reste que les **8 969 voix**. Les mesures ci-dessous datent d'avant et sont conservées pour l'historique.
 
 Le CLI compare, pour chaque script installé, les assets référencés par l'original et par la traduction. Les ressources absentes du manifest mais référencées uniquement par la traduction sont listées dans `index.json` sous `extraAssets` (clés `image:nom` ou `audio:nom`).
 
@@ -186,13 +210,13 @@ Répartition des absents en français, par type et préfixe de nom (préfixes se
 | Image | `草十…` | 13 | sprites de Sôjûrô |
 | Image | `im04` à `im15`, `ev…`, `bg01`, `有珠…`, `鳶丸…`, `オブ…` | 24 | images d'évènement et sprites divers |
 
-Les sons absents suivent quasiment tous le même nommage de voix (identifiant de personnage et de scène suivi d'un numéro à 4 chiffres), à l'exception d'une BGM aussi absente en japonais : ce sont les voix de la version Steam, absentes du jeu de départ.
+Les sons absents suivent quasiment tous le même nommage de voix (identifiant de personnage et de scène suivi d'un numéro à 4 chiffres), à l'exception d'une BGM aussi absente en japonais : ce sont les voix, absentes du jeu de départ.
 
 ### Comportement du player
 
 Le player tolère ces absents sans bruit : le resolver (`src/core/asset-resolver.ts`) émet **un seul `console.warn` par asset** absent du manifest (clé `image:` ou `audio:` dédoublonnée), même si l'asset est résolu à chaque étape, rejoué, ou signalé par le lecteur audio / le préchargement d'images. Les couleurs unies et les noms vides ne produisent aucun avertissement. L'URL de repli par convention reste utilisée au cas où le fichier existerait hors manifest ; le navigateur peut donc journaliser lui-même un 404 pour cette URL, ce que le code ne contrôle pas. Sans manifest (mode convention), aucun avertissement n'est émis.
 
-> **Limite** : ces ressources sont typiquement des assets de la version Steam (voix, images). Le player les tolère comme manquantes ; si elles sont fournies par l'utilisateur, elles seront résolues normalement. Si elles sont absentes, le jeu continuera sans ces assets.
+> **Limite** : les voix restent à fournir par l'utilisateur (`npm run voices`). Sans elles, le jeu continue en silence sur ces répliques.
 
 ## Installation par défaut
 

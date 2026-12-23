@@ -46,6 +46,7 @@ import type {
   RenderEvent,
   SceneState,
   ScreenShakeSpec,
+  FocusLineState,
   SeChannelState,
   SpriteState,
   StaffrollState,
@@ -68,6 +69,8 @@ export type RuntimeSaveData = {
 };
 
 export type PageState = {
+  /** Lignes de concentration de la page (calque du plugin `focusline`). */
+  focusline?: FocusLineState;
   background: string;
   bgLeft?: number;
   bgTop?: number;
@@ -485,6 +488,16 @@ export class Runtime {
     return this.context.scriptName;
   }
 
+  /** Index de la page courante dans le script courant (outillage : oracle PC, #442). */
+  get currentPageIndex(): number {
+    return this.context.pc;
+  }
+
+  /** Script courant analysé (outillage : oracle PC, #442). */
+  get currentScript(): ParsedScript {
+    return this.context.script;
+  }
+
   /**
    * Assets visuels à venir depuis la position courante (#367, PERF-04).
    *
@@ -550,7 +563,7 @@ export class Runtime {
         if (tlScene) {
           for (const bg of tlScene.bg) pushAsset("bg", bg.storage);
           if (tlScene.layers) {
-            for (const layer of tlScene.layers) pushAsset("image", layer.storage);
+            for (const layer of tlScene.layers) if (!["@page", "black", "white"].includes(layer.storage)) pushAsset("image", layer.storage);
           }
           for (const entry of tlScene.audio) {
             if (entry.action === "play") pushAudio(entry.channel, entry.storage);
@@ -1173,6 +1186,7 @@ export class Runtime {
       sprites: target.layers.map((l) => this.layerToSprite(l)),
       effect: this.buildEffectState(),
     };
+    if (target.focusline) scene.focusline = target.focusline;
     if (target.bgZoomX !== undefined) scene.bgZoomX = target.bgZoomX;
     if (target.bgZoomY !== undefined) scene.bgZoomY = target.bgZoomY;
     if (target.bgRotate !== undefined) scene.bgRotate = target.bgRotate;
@@ -1209,11 +1223,17 @@ export class Runtime {
     };
   }
 
-  private makeTransition(time: number, rule?: string): TransitionSpec {
+  /**
+   * Spécification de rendu d'une transition. `tagex.tjs` : sans `rule` (ou `rule=crossfade`), fondu
+   * enchaîné ; sinon méthode `universal` (image de règle), `vague` valant 256 par défaut (`dotrans`,
+   * `default_vaguevalue`).
+   */
+  private makeTransition(time: number, rule?: string, vague?: number): TransitionSpec {
     if (!rule || rule === "crossfade") {
       return time > 0 ? { method: "crossfade", time } : { method: "none" };
     }
-    return { method: "universal", time, rule, vague: 32 };
+    if (!(time > 0)) return { method: "none" };
+    return { method: "universal", time, rule, vague: vague ?? 256 };
   }
 
   private emitScene(transition: TransitionSpec): RenderEvent {
@@ -1257,13 +1277,10 @@ export class Runtime {
     if (instruction.blurx !== undefined) target.bgBlurX = instruction.blurx;
     if (instruction.blury !== undefined) target.bgBlurY = instruction.blury;
 
-    // Trans implicite : @bg sans page explicite + time>0 → trans back→fore.
-    // Pas de backlay : on a écrit directement sur back.
-    if (!instruction.page && instruction.time && instruction.time > 0) {
-      return this.runImplicitTrans(instruction.time, instruction.rule, instruction.nowait, instruction.canskip);
-    }
+    // Trans implicite (`dotrans`) : @bg sans page explicite avec rule/time/vague → trans back→fore.
+    if (this.wantsImplicitTrans(instruction)) return this.runImplicitTrans(instruction);
     if (page === "back") return { events: [] };
-    return { events: [this.emitScene(this.makeTransition(instruction.time ?? 0, instruction.rule))] };
+    return { events: [this.emitScene(this.makeTransition(instruction.time ?? 0, instruction.rule, instruction.vague))] };
   }
 
   /**
@@ -1318,16 +1335,45 @@ export class Runtime {
   }
 
   /**
-   * Trans implicite back→fore (cas @bg/@partbg sans page + time>0).
-   * fore = clone(back) ; back **conservé** (sémantique KAG exchange=false).
-   * Bloque jusqu'à la fin du trans sauf si nowait.
+   * Transition implicite d'une commande d'image (`tagex.tjs` `dotrans`, `isDoTrans` des plugins) :
+   * sans `page=` explicite, la présence de `rule`, `time` ou `vague` déclenche une transition,
+   * **y compris `time=0`** (transition instantanée : l'image posée sur back est montrée tout de suite).
    */
-  private runImplicitTrans(time: number, rule: string | undefined, nowait?: boolean, canskip?: boolean): { events: RenderEvent[]; stop?: StopReason } {
-    this.state.fore = { ...bgFieldsOf(this.state.back), layers: this.state.back.layers.slice() };
-    const events: RenderEvent[] = [this.emitScene(this.makeTransition(time, rule))];
+  private wantsImplicitTrans(instruction: { page?: PageLayer; time?: number; zeroTimeTrans?: boolean }): boolean {
+    return !instruction.page && ((instruction.time ?? 0) > 0 || instruction.zeroTimeTrans === true);
+  }
+
+  /**
+   * Backlay préalable des plugins (`fgplugin.tjs` `fg`/`chgfg`, `partbgplugin.tjs`
+   * `partbg`/`chgpartbg` : `kag.backupLayer(%[], true)`) : quand la commande vise back et déclenche
+   * une transition, le moteur recopie d'abord fore→back (sauf `preback=0`). Sans cela, après un
+   * `@trans noback=1` (back = ancien affichage), la transition ramenait l'ancienne scène.
+   */
+  private prebackBeforeImplicitTrans(instruction: { page?: PageLayer; time?: number; zeroTimeTrans?: boolean; preback?: boolean }): void {
+    if (this.wantsImplicitTrans(instruction) && instruction.preback !== false) this.backlayFromFore();
+  }
+
+  /**
+   * Transition implicite back→fore : le moteur appelle `tagHandlers.trans`, donc mêmes règles que
+   * `@trans` (échange fore/back, `@wt` automatique avec backlay sauf `noback=1`, `nowait=1` sans
+   * attente ni backlay). Voir {@link applyTrans}.
+   */
+  private runImplicitTrans(instruction: {
+    time?: number;
+    rule?: string;
+    vague?: number;
+    nowait?: boolean;
+    canskip?: boolean;
+    noback?: boolean;
+  }): { events: RenderEvent[]; stop?: StopReason } {
+    const blocking = !instruction.nowait;
+    this.exchangePages(blocking, instruction.noback === true);
+    const events: RenderEvent[] = [
+      this.emitScene(this.makeTransition(instruction.time ?? 0, instruction.rule, instruction.vague)),
+    ];
     events.push(...this.drainPendingBackEvents());
-    if (nowait) return { events };
-    return { events, stop: { kind: "waitFor", what: "transition", skippable: canskip ?? true } };
+    if (!blocking) return { events };
+    return { events, stop: { kind: "waitFor", what: "transition", skippable: instruction.canskip ?? true } };
   }
 
   /**
@@ -1339,17 +1385,16 @@ export class Runtime {
    */
   private revealLayerChange(
     page: PageLayer,
-    instruction: { page?: PageLayer; time?: number; rule?: string; nowait?: boolean; canskip?: boolean },
+    instruction: { page?: PageLayer; time?: number; zeroTimeTrans?: boolean; rule?: string; nowait?: boolean; canskip?: boolean; noback?: boolean },
   ): { events: RenderEvent[]; stop?: StopReason } {
-    if (!instruction.page && instruction.time && instruction.time > 0) {
-      return this.runImplicitTrans(instruction.time, instruction.rule, instruction.nowait, instruction.canskip);
-    }
+    if (this.wantsImplicitTrans(instruction)) return this.runImplicitTrans(instruction);
     if (page === "back") return { events: [] };
     return { events: [this.emitScene({ method: "none" })] };
   }
 
   private applyFg(instruction: Extract<Instruction, { kind: "fg" }>): { events: RenderEvent[]; stop?: StopReason } {
     const page = this.resolvePage("fg", instruction.page);
+    this.prebackBeforeImplicitTrans(instruction);
     const target = this.getPageState(page);
     let id = instruction.id;
     if (id !== undefined) {
@@ -1477,11 +1522,21 @@ export class Runtime {
 
   private applyPartbg(instruction: Extract<Instruction, { kind: "partbg" }>): { events: RenderEvent[]; stop?: StopReason } {
     const page = this.resolvePage("partbg", instruction.page);
+    // partbgplugin.tjs `partbg` : backlay préalable seulement sans `noclear` (avec `noclear=1`, le
+    // calque s'ajoute à la page arrière telle quelle).
+    if (!instruction.noclear) this.prebackBeforeImplicitTrans(instruction);
     const target = this.getPageState(page);
     const crop = instruction.crop;
     if (crop?.bgStorage) {
       if (!instruction.noclear) target.layers = [];
+      // Moteur (partbgplugin.tjs) : `bgstorage=` charge le fond par un `@bg` complet, qui repart
+      // sans position, zoom, rotation ni effet hérités du fond précédent (oracle PC, #442).
       target.background = crop.bgStorage;
+      target.bgLeft = undefined;
+      target.bgTop = undefined;
+      for (const key of ["bgZoomX", "bgZoomY", "bgRotate", "bgAfx", "bgAfy", "bgType", "bgEffect", "bgBrightness", "bgContrast", "bgBlurX", "bgBlurY"] as const) {
+        delete target[key];
+      }
     }
     let id = instruction.id;
     if (id !== undefined) {
@@ -1507,20 +1562,19 @@ export class Runtime {
     clearAppearance(layer);
     patchAppearance(layer, instruction);
     target.layers.push(layer);
-    // Trans implicite : @partbg sans page + time>0 → trans back→fore.
-    if (!instruction.page && instruction.time && instruction.time > 0) {
-      return this.runImplicitTrans(instruction.time, instruction.rule, instruction.nowait, instruction.canskip);
-    }
+    // Trans implicite (`isDoTrans`) : @partbg sans page avec rule/time/vague → trans back→fore.
+    if (this.wantsImplicitTrans(instruction)) return this.runImplicitTrans(instruction);
     if (page === "back") return { events: [] };
     const transition = instruction.time && instruction.time > 0
-      ? this.makeTransition(instruction.time, instruction.rule)
+      ? this.makeTransition(instruction.time, instruction.rule, instruction.vague)
       : { method: "none" as const };
     return { events: [this.emitScene(transition)] };
   }
 
   private applyChgfg(instruction: Extract<Instruction, { kind: "chgfg" }>): { events: RenderEvent[]; stop?: StopReason } {
     const page = this.resolvePage("chgfg", instruction.page);
-    let target = this.getPageState(page);
+    this.prebackBeforeImplicitTrans(instruction);
+    const target = this.getPageState(page);
     // Moteur (fgplugin.tjs chgfg) : `.page = "back"` par défaut, et la **sélection** du calque se fait
     // sur la page opposée (`searchpage`) ; l'image est ensuite posée sur la page demandée. C'est ce qui
     // permet à un `@chgfg` sans `id` de conserver la position d'un personnage déjà affiché (au lieu de
@@ -1540,12 +1594,6 @@ export class Runtime {
     };
 
     let source = matches(target.layers) ?? matches(search.layers);
-    // Après @trans noback, la pose peut n’exister que sur fore. Pour une
-    // transition autonome, repartir du plan visible si le dos est vide.
-    if (source && !instruction.page && instruction.time && instruction.preback !== false && !target.layers.length) {
-      this.backlayFromFore();
-      target = this.state.back;
-    }
     let created = false;
     if (!source) {
       // Calque inexistant : repli tolérant du port (le moteur lèverait une exception), centré ou à
@@ -1721,6 +1769,9 @@ export class Runtime {
     instruction: Extract<Instruction, { kind: "chgpartbg" }>,
   ): { events: RenderEvent[]; stop?: StopReason } {
     const page = this.resolvePage("chgpartbg", instruction.page);
+    if ((instruction.time ?? 0) > 0 || instruction.rule || instruction.zeroTimeTrans) {
+      if (!instruction.page && instruction.preback !== false) this.backlayFromFore();
+    }
     const target = this.getPageState(page);
     const partbgs = target.layers.filter((l) => l.crop !== undefined);
     let selected: Layer | undefined;
@@ -1748,9 +1799,8 @@ export class Runtime {
     patchAppearance(updated, instruction);
     target.layers = target.layers.map((l) => (l.id === updated.id ? updated : l));
 
-    const time = instruction.time ?? 0;
-    if (time > 0 || instruction.rule) {
-      return this.runImplicitTrans(time, instruction.rule, instruction.nowait, instruction.canskip);
+    if ((instruction.time ?? 0) > 0 || instruction.rule || instruction.zeroTimeTrans) {
+      return this.runImplicitTrans(instruction);
     }
     if (page === "fore") return { events: [this.emitScene({ method: "none" })] };
     return { events: [] };
@@ -2002,6 +2052,12 @@ export class Runtime {
     });
     const keyframes: AnimKeyframe[] = [kf(0, 0, startCenter, startVcenter)];
     if (delay > 0) keyframes.push(kf(delay, delay, startCenter, startVcenter));
+    // `MoveAction` (action.tjs) : seul le signe de `accel` compte (t² ou t(2-t), modes 2 et 3 des
+    // keyframes) ; porté par la keyframe qui ouvre le segment en mouvement.
+    const accel =
+      instruction.accel ??
+      (instruction.module === "LayerAccelMoveModule" ? 1 : instruction.module === "LayerDecelMoveModule" ? -1 : 0);
+    if (accel !== 0) keyframes[keyframes.length - 1]!.accel = accel > 0 ? 2 : 3;
     keyframes.push(kf(delay + time, time, endCenter, endVcenter));
     const def: AnimationDef = { storage: layer.storage, page, id: layer.id, keyframes };
     const events: RenderEvent[] = [];
@@ -2011,12 +2067,25 @@ export class Runtime {
     return { events };
   }
 
-  /** `@removeaction` (tagex.tjs) : annule les actions en conservant l'état courant. */
+  /**
+   * `@removeaction` (tagex.tjs) : annule les actions (secousses comprises) en conservant l'état
+   * courant. `storage` est une liste, traitée sur les deux pages sans `page` ; sans cible, le
+   * moteur refuse de tout annuler.
+   */
   private applyRemoveaction(instruction: Extract<Instruction, { kind: "removeaction" }>): RenderEvent[] {
-    const key = instruction.id ?? instruction.storage;
-    if (key === undefined) return [{ kind: "stopAnimation" }];
-    const found = this.findActionLayer(instruction.page, instruction.id, instruction.storage, "both");
-    return found ? [{ kind: "stopAnimation", target: found.layer.id }] : [];
+    const pages: PageLayer[] = instruction.page ? [instruction.page] : ["back", "fore"];
+    const keys = instruction.storage?.split(",") ?? (instruction.id !== undefined ? [undefined] : []);
+    const targets = new Set<string>();
+    for (const page of pages) {
+      for (const storage of keys) {
+        const found = this.findActionLayer(page, storage === undefined ? instruction.id : undefined, storage, "both");
+        if (found) targets.add(found.layer.id);
+      }
+    }
+    return [...targets].flatMap((target): RenderEvent[] => [
+      { kind: "stopAnimation", target },
+      { kind: "screenShake", shake: null, target },
+    ]);
   }
 
   /** `@pauseaction` / `@resumeaction` (tagex.tjs) : suspend ou relance les animations. */
@@ -2084,18 +2153,19 @@ export class Runtime {
 
     // 2. Trouver le calque existant (dans la page cible, puis dans fore en fallback).
     const storage = def.storage || firstFrame?.storage || lastFrame?.storage || "";
+    // Un partbgact sans id ne cible que les extraits (`partbg_object`), jamais le calque `@fg`
+    // qui porte le même nom d'image (1-3, page 5).
     const searchId = def.id || storage;
-    let existing = target.layers.find((l) => l.id === searchId);
+    const byStorage = def.isPartbg && !def.id;
+    const key = storageKey(storage);
+    const matches = (l: Layer): boolean =>
+      byStorage ? l.crop !== undefined && l.storage === key : l.id === searchId;
+    let existing = target.layers.find(matches);
     if (!existing && page === "back") {
-      existing = this.state.fore.layers.find((l) => l.id === searchId);
+      existing = this.state.fore.layers.find(matches);
     }
-    // Pour un partbgact sans id, chercher par storage + crop.
-    if (!existing && def.isPartbg && !def.id) {
-      existing = target.layers.find((l) => l.storage === storage && l.crop);
-      if (!existing && page === "back") {
-        existing = this.state.fore.layers.find((l) => l.storage === storage && l.crop);
-      }
-    }
+    // Aucun extrait de ce nom : ne pas écraser le calque homonyme.
+    if (!existing && byStorage && target.layers.some((l) => l.id === searchId)) return events;
 
     // 3. Déterminer l'id réel du calque cible.
     const realId = existing?.id || def.id || storage;
@@ -2133,7 +2203,9 @@ export class Runtime {
       ...(parts?.length ? { parts: [...parts] } : {}),
       center: lastFrame?.center ?? firstFrame?.center ?? existing?.center ?? 512,
       vcenter: lastFrame?.vcenter ?? firstFrame?.vcenter ?? existing?.vcenter ?? 288,
-      index: zFromFrame ?? existing?.index ?? 1,
+      // Calque créé par l'action : profondeur par défaut d'un calque de premier plan (1000), comme
+      // le moteur (constaté par l'oracle PC, #442).
+      index: zFromFrame ?? existing?.index ?? 1000,
       opacity: lastFrame?.opacity ?? firstFrame?.opacity ?? existing?.opacity ?? 1,
       crop: existing?.crop,
       partbgId: existing?.partbgId,
@@ -2240,8 +2312,9 @@ export class Runtime {
     return this.emitScene({ method: "none" });
   }
 
-  private applyClfg(instruction: Extract<Instruction, { kind: "clfg" }>): RenderEvent | null {
+  private applyClfg(instruction: Extract<Instruction, { kind: "clfg" }>): { events: RenderEvent[]; stop?: StopReason } {
     const page = this.resolvePage("clfg", instruction.page);
+    this.prebackBeforeImplicitTrans(instruction);
     const target = this.getPageState(page);
     if (instruction.id) {
       target.layers = target.layers.filter((l) => l.id !== instruction.id);
@@ -2250,8 +2323,7 @@ export class Runtime {
     } else if (instruction.index !== undefined) {
       target.layers = target.layers.filter((l) => l.index !== instruction.index);
     }
-    if (page === "back") return null;
-    return this.emitScene({ method: "none" });
+    return this.revealLayerChange(page, instruction);
   }
 
   private applyBacklay(instruction: Extract<Instruction, { kind: "backlay" }>): RenderEvent[] {
@@ -2261,15 +2333,43 @@ export class Runtime {
     }
     if (!storage || storage === "bg") {
       const { layers: backLayers } = this.state.back;
-      this.state.back = { ...bgFieldsOf(this.state.fore), layers: backLayers };
+      this.setPageBg("back", this.state.fore, backLayers);
     }
     return [];
   }
 
+  /**
+   * Fin de transition `exchange=true` (`tagex.tjs`) : fore et back sont échangés. Transition
+   * bloquante : le `@wt` automatique fait ensuite un backlay fore→back (sauf `noback`) ;
+   * `nowait` : pas de backlay automatique, un `@wt` ultérieur le fera.
+   */
+  private exchangePages(blocking: boolean, noback: boolean): void {
+    const oldFore = this.state.fore;
+    const prepared = this.state.back;
+    // `onExchangeForeBack` (focuslineplugin) : les lignes suivent leur page.
+    this.state.fore = {
+      ...bgFieldsOf(prepared),
+      layers: prepared.layers.slice(),
+      ...(prepared.focusline ? { focusline: prepared.focusline } : {}),
+    };
+    this.state.back = oldFore;
+    if (blocking) {
+      if (!noback) this.backlayFromFore();
+      this.state.transitionBacklayPending = false;
+    } else {
+      this.state.transitionBacklayPending = true;
+    }
+  }
+
   /** Copie fore → back (backlay) : le moteur l'exécute en fin de transition bloquante ou à `@wt`. */
   private backlayFromFore(): void {
-    const backLayers = this.state.fore.layers.slice();
-    this.state.back = { ...bgFieldsOf(this.state.fore), layers: backLayers };
+    this.setPageBg("back", this.state.fore, this.state.fore.layers.slice());
+  }
+
+  /** Recopie fond et calques sur une page ; ses lignes de concentration restent (`onCopyLayer` vide). */
+  private setPageBg(page: PageLayer, source: PageState, layers: PageState["layers"]): void {
+    const focusline = this.getPageState(page).focusline;
+    this.state[page] = { ...bgFieldsOf(source), layers, ...(focusline ? { focusline } : {}) };
   }
 
   /**
@@ -2298,6 +2398,8 @@ export class Runtime {
           zoomx: last.zoomx,
           zoomy: last.zoomy,
           rotate: last.rotate,
+          afx: last.afx,
+          afy: last.afy,
         });
       }
       events.push({ kind: "track", track });
@@ -2311,24 +2413,13 @@ export class Runtime {
     const blocking = !instruction.nowait;
     const exchange = instruction.exchange !== false;
     if (exchange) {
-      const oldFore = this.state.fore;
-      const prepared = this.state.back;
-      this.state.fore = { ...bgFieldsOf(prepared), layers: prepared.layers.slice() };
-      this.state.back = oldFore;
-      if (blocking) {
-        // Le moteur insère un @wt automatique (noback transmis depuis @trans).
-        if (!instruction.noback) this.backlayFromFore();
-        this.state.transitionBacklayPending = false;
-      } else {
-        // nowait : pas de backlay automatique ; un @wt ultérieur le fera (sauf noback=1).
-        this.state.transitionBacklayPending = true;
-      }
+      this.exchangePages(blocking, instruction.noback === true);
     } else {
       // exchange=false : historique du port — fore = clone(back), back conservé.
-      this.state.fore = { ...bgFieldsOf(this.state.back), layers: this.state.back.layers.slice() };
+      this.setPageBg("fore", this.state.back, this.state.back.layers.slice());
       this.state.transitionBacklayPending = blocking ? false : true;
     }
-    const events: RenderEvent[] = [this.emitScene(this.makeTransition(instruction.time, instruction.rule))];
+    const events: RenderEvent[] = [this.emitScene(this.makeTransition(instruction.time, instruction.rule, instruction.vague))];
     events.push(...this.drainPendingBackEvents());
     if (!blocking) return { events };
     return { events, stop: { kind: "waitFor", what: "transition", skippable: instruction.canskip ?? true } };
@@ -2448,6 +2539,8 @@ export class Runtime {
     const unsupportedEffects = new Set<string>();
     for (const k of layers) {
       const layer: TimelineLayerState = { id: k.id, storage: k.storage, x: k.x, y: k.y, opacity: k.opacity, z: k.z };
+      if (k.page !== undefined) layer.page = k.page;
+      if (k.corner) layer.corner = true;
       if (k.rain) layer.rain = true;
       if (k.zoomx !== undefined) layer.zoomx = k.zoomx;
       if (k.zoomy !== undefined) layer.zoomy = k.zoomy;
@@ -2485,11 +2578,11 @@ export class Runtime {
           event = { kind: "play", channel, storage: a.storage, loop: a.loop, volume: a.volume };
         }
       } else if (a.channel === "bgm") {
-        event = { kind: "fade", channel: "bgm", volume: a.volume, time: 0 };
+        event = { kind: "fade", channel: "bgm", volume: a.volume, time: a.ramp ?? 0 };
       } else {
         const channel = this.lastTimelineSeChannel;
         if (!channel) continue;
-        event = { kind: "fade", channel, volume: a.volume, time: 0 };
+        event = { kind: "fade", channel, volume: a.volume, time: a.ramp ?? 0 };
       }
       entries.push({ at: a.at, order: order++, events: [{ kind: "audio", event }] });
     }
@@ -2711,7 +2804,7 @@ export class Runtime {
         const volume = targetVolume ?? initialVolume;
         const startVolume =
           targetVolume !== undefined && fadeIn !== undefined && fadeIn > 0 ? initialVolume : undefined;
-        // #358 : une voix Steam passe par `voice` (volume voix, pas de coupure d'ambiance).
+        // #358 : une voix passe par `voice` (volume voix, pas de coupure d'ambiance).
         const channel: AudioChannel = isVoiceStorage(storage) ? "voice" : this.allocateSeChannel(storage, loop);
         this.recordSeChannel(channel, storage, loop, volume);
         events.push({
@@ -2770,30 +2863,42 @@ export class Runtime {
   }
 
   /**
-   * @shake / @swing : secousse d'écran (override `tagex.tjs`). Le port applique l'oscillation à la
-   * scène entière (approximation : `storage`/`page`/`actmode` visent un calque dans le moteur).
+   * @shake / @swing / @stopswing (override `tagex.tjs`). Avec `storage`/`id`, la secousse porte sur
+   * le calque (cible introuvable : sans effet) ; sans cible, le port secoue la scène entière.
+   * `null` = rien à émettre.
    */
-  private applyScreenShake(instruction: Extract<Instruction, { kind: "shake" | "swing" }>): RenderEvent {
-    if (instruction.kind === "shake") {
-      const shake: ScreenShakeSpec = {
-        mode: "shake",
-        vmax: instruction.vmax,
-        hmax: instruction.hmax,
-        cycle: instruction.cycle,
-        time: instruction.time ?? null,
-      };
-      return { kind: "screenShake", shake };
+  private applyScreenShake(
+    instruction: Extract<Instruction, { kind: "shake" | "swing" | "stopswing" }>,
+  ): RenderEvent | null {
+    let target: string | undefined;
+    if (instruction.storage !== undefined || instruction.id !== undefined) {
+      const page = instruction.page ?? "fore";
+      const found = this.findActionLayer(page, instruction.id, instruction.storage, "fore")?.layer;
+      if (!found) return null;
+      target = found.id;
     }
-    const shake: ScreenShakeSpec = {
-      mode: "swing",
-      minCycle: instruction.minCycle,
-      maxCycle: Math.max(instruction.minCycle, instruction.maxCycle),
-      minVibration: instruction.minVibration,
-      maxVibration: Math.max(instruction.minVibration, instruction.maxVibration),
-      rate: instruction.rate,
-      time: instruction.time ?? null,
-    };
-    return { kind: "screenShake", shake };
+    const aim = target === undefined ? {} : { target };
+    if (instruction.kind === "stopswing") return { kind: "screenShake", shake: null, mode: "swing", ...aim };
+    const shake: ScreenShakeSpec =
+      instruction.kind === "shake"
+        ? {
+            mode: "shake",
+            vmax: instruction.vmax,
+            hmax: instruction.hmax,
+            cycle: instruction.cycle,
+            time: instruction.time ?? null,
+            ...(instruction.intime === undefined ? {} : { intime: instruction.intime }),
+          }
+        : {
+            mode: "swing",
+            minCycle: instruction.minCycle,
+            maxCycle: Math.max(instruction.minCycle, instruction.maxCycle),
+            minVibration: instruction.minVibration,
+            maxVibration: Math.max(instruction.minVibration, instruction.maxVibration),
+            rate: instruction.rate,
+            time: instruction.time ?? null,
+          };
+    return { kind: "screenShake", shake, ...aim };
   }
 
   /**
@@ -2815,7 +2920,7 @@ export class Runtime {
       return undefined;
     };
     const targetOpacity = lastDefined((frame) => frame.opacity) ?? current?.opacity ?? 128;
-    const monocro = lastDefined((frame) => frame.monocro) ?? current?.monocro ?? false;
+    const monocro = lastDefined((frame) => frame.monocro) ?? current?.monocro ?? true;
     const visible = lastDefined((frame) => frame.visible) ?? true;
     const status = lastDefined((frame) => frame.status) ?? "play";
 
@@ -2832,22 +2937,18 @@ export class Runtime {
     const time = animated
       ? Math.max(0, opacityFrames[opacityFrames.length - 1]!.time - opacityFrames[0]!.time)
       : 0;
-    this.state.effect = { kind: "noise", opacity: targetOpacity, monocro };
+    this.state.effect = { ...current, kind: "noise", opacity: targetOpacity, monocro };
     return { kind: "noiseAct", opacity: targetOpacity, monocro, from, time };
   }
 
   /**
-   * @focusline (focuslineplugin.tjs) : lignes de concentration. Approximation documentée dans
-   * `docs/KAG_MAHOYO_SEMANTICS.md` : lignes radiales en canvas autour de (`cx`, `cy`), nombre dans
-   * `[minLines, maxLines]`, longueur dans `[minLength, maxLength]`, apparition sur `appear` ms.
+   * @focusline (focuslineplugin.tjs) : lignes de concentration, calque propre à chaque page (`page`,
+   * défaut fore ; `both`). `page=back` n'apparaît qu'à l'échange des pages. Rendu approximé, voir
+   * `docs/KAG_MAHOYO_SEMANTICS.md`.
    */
-  private applyFocusLine(instruction: Extract<Instruction, { kind: "focusline" }>): RenderEvent {
-    if (instruction.status === "stop") {
-      this.state.effect = null;
-      return { kind: "effect", effect: null };
-    }
-    const effect: EffectState = {
-      kind: "focusline",
+  private applyFocusLine(instruction: Extract<Instruction, { kind: "focusline" }>): RenderEvent[] {
+    if (instruction.status === "stop") return this.removeFocusLine(instruction.page);
+    const focusline: FocusLineState = {
       cx: instruction.cx,
       cy: instruction.cy,
       minLength: instruction.minLength,
@@ -2858,8 +2959,16 @@ export class Runtime {
       color: instruction.color,
       opacity: instruction.opacity,
     };
-    this.state.effect = effect;
-    return { kind: "effect", effect };
+    const pages: PageLayer[] = instruction.both ? ["fore", "back"] : [instruction.page ?? "fore"];
+    for (const page of pages) this.getPageState(page).focusline = focusline;
+    return pages.includes("fore") ? [{ kind: "focusline", focusline }] : [];
+  }
+
+  /** `@stopfocusline` / `@clearfocusline` : sans `page`, les deux ; les autres effets restent. */
+  private removeFocusLine(page?: PageLayer): RenderEvent[] {
+    const pages: PageLayer[] = page ? [page] : ["fore", "back"];
+    for (const p of pages) delete this.getPageState(p).focusline;
+    return pages.includes("fore") ? [{ kind: "focusline", focusline: null }] : [];
   }
 
   private applyTextbox(instruction: Instruction): RenderEvent | null {
@@ -2896,7 +3005,12 @@ export class Runtime {
   private applyEffect(instruction: Extract<Instruction, { kind: "noise" | "haze" | "stophaze" }>): RenderEvent {
     const effect: EffectState | null =
       instruction.kind === "noise"
-        ? { kind: "noise", opacity: instruction.opacity, monocro: instruction.monocro }
+        ? {
+            kind: "noise",
+            opacity: instruction.opacity,
+            monocro: instruction.monocro,
+            ...(instruction.type !== undefined ? { type: instruction.type } : {}),
+          }
         : instruction.kind === "haze"
           ? { kind: "haze", power: instruction.power, delta: instruction.delta, omega: instruction.omega }
           : null;
@@ -3201,8 +3315,9 @@ export class Runtime {
         break;
       }
       case "clfg": {
-        const ev = this.applyClfg(instruction);
-        if (ev) events.push(ev);
+        const res = this.applyClfg(instruction);
+        events.push(...res.events);
+        if (res.stop) return { events, stop: res.stop };
         break;
       }
       case "backlay":
@@ -3254,21 +3369,22 @@ export class Runtime {
         break;
       case "shake":
       case "swing":
-        events.push(this.applyScreenShake(instruction));
+      case "stopswing": {
+        const ev = this.applyScreenShake(instruction);
+        if (ev) events.push(ev);
         break;
-      case "stopswing":
-        events.push({ kind: "screenShake", shake: null });
-        break;
+      }
       case "noiseact":
         events.push(this.applyNoiseAct(instruction));
         break;
       case "focusline":
-        events.push(this.applyFocusLine(instruction));
+        events.push(...this.applyFocusLine(instruction));
         break;
       case "stopfocusline":
+        events.push(...this.removeFocusLine(instruction.page));
+        break;
       case "clearfocusline":
-        this.state.effect = null;
-        events.push({ kind: "effect", effect: null });
+        events.push(...this.removeFocusLine());
         break;
       case "lockquickmenu":
       case "unlockquickmenu": {

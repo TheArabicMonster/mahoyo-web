@@ -60,26 +60,26 @@ describe("createTitleScreen", () => {
     host.appendChild(screen.el);
     return { screen, actions };
   }
-  const entries = () => [...host.querySelectorAll<HTMLButtonElement>(".mh-ui-title-menu > button")];
+  const entries = () => [...host.querySelectorAll<HTMLButtonElement>(".mh-ui-title-menu button")];
   const labels = () => entries().map((b) => b.textContent);
 
   describe("menu", () => {
-    it("est un <nav> étiqueté de <button> dans l'ordre Start, Load, Flowchart, Config, Extra", () => {
+    it("est un <nav> étiqueté de <button> dans l'ordre Nouvelle partie, Charger, Flowchart, Réglages, Bonus", () => {
       mount();
       const nav = host.querySelector("nav")!;
       expect(nav.getAttribute("aria-label")).toBe("Menu principal");
-      expect(labels()).toEqual(["Start", "Charger", "Flowchart", "Config", "Extra"]);
+      expect(labels()).toEqual(["Nouvelle partie", "Charger", "Flowchart", "Réglages", "Bonus"]);
       expect(entries().every((b) => b.type === "button")).toBe(true);
     });
 
-    it("insère Continuer après Load quand une autosave existe (les 4 entrées d'origine gardent leur ordre)", () => {
+    it("met Continuer en tête, en entrée principale, quand une autosave existe", () => {
       mount({ hasContinue: true });
-      expect(labels()).toEqual(["Start", "Charger", "Continuer", "Flowchart", "Config", "Extra"]);
+      expect(labels()).toEqual(["Continuer", "Nouvelle partie", "Charger", "Flowchart", "Réglages", "Bonus"]);
     });
 
-    it("sans script, pas de Start", () => {
+    it("sans script, pas de nouvelle partie", () => {
       mount({ scripts: [] });
-      expect(labels()).toEqual(["Charger", "Flowchart", "Config", "Extra"]);
+      expect(labels()).toEqual(["Charger", "Flowchart", "Réglages", "Bonus"]);
     });
 
     it("aucune entrée Exit / Quitter, ni dans le menu ni ailleurs", () => {
@@ -109,10 +109,10 @@ describe("createTitleScreen", () => {
       expect(actions.config).toHaveBeenCalledOnce();
     });
 
-    it("libellés d'origine en français comme en anglais, japonais traduit", () => {
+    it("libellés traduits en anglais et en japonais", () => {
       setUiLanguage("en");
       mount({ hasContinue: true });
-      expect(labels()).toEqual(["Start", "Load", "Continue", "Flowchart", "Config", "Extra"]);
+      expect(labels()).toEqual(["Continue", "New game", "Load", "Flowchart", "Settings", "Extras"]);
       setUiLanguage("ja");
       host.replaceChildren();
       mount();
@@ -435,11 +435,11 @@ describe("createTitleScreen", () => {
         uiAssets: {
           uiAsset: (k) => {
             asked.push(k);
-            return k === "title_titlelogo" ? "/x.png" : null;
+            return k === "title_titlelogo_b" ? "/x.png" : null;
           },
         },
       });
-      expect(asked).toContain("title_titlelogo");
+      expect(asked).toContain("title_titlelogo_b");
       const logo = host.querySelector(".mh-ui-title-logo")!;
       expect(logo.classList.contains("mh-ui-title-logo-image")).toBe(true);
       expect(logo.textContent).toBe("Mahoutsukai no Yoru");
@@ -447,11 +447,11 @@ describe("createTitleScreen", () => {
 
     it("la mention de droits est présente et traduite", () => {
       mount();
-      expect(host.querySelector(".mh-ui-title-legal")!.textContent).toMatch(/TYPE-MOON/);
+      expect(host.querySelector(".mh-ui-title-legal")!.textContent).toMatch(/non officiel/);
     });
 
     it("expose ses clés du manifeste", () => {
-      expect(TITLE_ASSET_KEYS).toEqual(["title_background", "title_titlelogo"]);
+      expect(TITLE_ASSET_KEYS).toEqual(["title_titlelogo_b"]);
     });
   });
 });
@@ -478,14 +478,14 @@ describe("DomUIManager : écran titre", () => {
 
   it("branche le résolveur : variables --mh-asset-* posées pour les clés du titre présentes seulement", () => {
     ui = new DomUIManager({
-      resolver: { uiImage: (k: string) => (k === "title_background" ? "/assets/image/fond.webp" : null) },
+      resolver: { uiImage: (k: string) => (k === "title_titlelogo_b" ? "/assets/image/fond.webp" : null) },
     });
     ui.init(root, cmd());
     const overlay = root.querySelector<HTMLElement>("#ui-overlay")!;
-    expect(overlay.style.getPropertyValue("--mh-asset-title_background")).toBe('url("/assets/image/fond.webp")');
-    expect(overlay.style.getPropertyValue("--mh-asset-title_titlelogo")).toBe("");
-    ui.dispose();
+    expect(overlay.style.getPropertyValue("--mh-asset-title_titlelogo_b")).toBe('url("/assets/image/fond.webp")');
     expect(overlay.style.getPropertyValue("--mh-asset-title_background")).toBe("");
+    ui.dispose();
+    expect(overlay.style.getPropertyValue("--mh-asset-title_titlelogo_b")).toBe("");
   });
 
   it("sans résolveur : aucune variable, repli CSS", () => {

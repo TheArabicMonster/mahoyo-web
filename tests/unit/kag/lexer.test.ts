@@ -6,8 +6,8 @@ const SAMPLE = `
 *page0|
 @bg time=100 rule=crossfade storage=black
 @invisibleframe
-\u3000その子の影になったのは８年前の冬のこと。[l][r]
-\u3000彼女がはじめて命に[ruby text=ふ]触れた、[ruby char=1 text=しず]厳かな朝の出来事だ。
+\u3000架空の町に灯りがともるのは五時のこと。[l][r]
+\u3000彼はそこで古い[ruby text=とき]時計の[ruby char=1 text=おと]音を聞いた、夕方の話だ。
 @pg
 `;
 
@@ -28,7 +28,7 @@ describe("lex", () => {
   });
 
   it("tokenizes text with inline tags", () => {
-    const tokens = lex("\u3000その子の影になったのは８年前の冬のこと。[l][r]");
+    const tokens = lex("\u3000架空の町に灯りがともるのは五時のこと。[l][r]");
     const [text1, l, r] = tokens;
     expect(text1.type).toBe("text");
     expect(l).toEqual({ type: "tag", name: "l", args: {} });
@@ -63,5 +63,35 @@ console.log("hello");
     const tokens = lex(source).filter((t) => t.type !== "linebreak");
     const commands = tokens.filter((t) => t.type === "command");
     expect(commands.map((c) => c.name)).toEqual(["iscript", "endscript", "bg"]);
+  });
+
+  it.each(["*", ";", "@"])("garde en texte une ligne U+3000 puis %s", (char) => {
+    expect(lex(`\t \u3000${char}tintement[l]`)).toEqual([
+      { type: "text", content: `\u3000${char}tintement` },
+      { type: "tag", name: "l", args: {} },
+      { type: "linebreak" },
+    ]);
+  });
+
+  it("reconnaît label, commentaire et commande indentés par tabulations et espaces", () => {
+    const tokens = lex("\t *porte|\n \t; note\n\t @wait time=10").filter((t) => t.type !== "linebreak");
+    expect(tokens).toEqual([
+      { type: "label", name: "porte" },
+      { type: "comment", content: "note" },
+      { type: "command", name: "wait", args: { time: "10" } },
+    ]);
+  });
+
+  it("n'ouvre pas de bloc script sur une ligne U+3000 puis @iscript", () => {
+    const tokens = lex("\u3000@iscript\n@wait time=10").filter((t) => t.type !== "linebreak");
+    expect(tokens).toEqual([
+      { type: "text", content: "\u3000@iscript" },
+      { type: "command", name: "wait", args: { time: "10" } },
+    ]);
+  });
+
+  it("conserve l'alinéa U+3000 d'une ligne de texte, pas les tabulations qui le précèdent", () => {
+    const [text] = lex("\t\u3000La cloche sonne.");
+    expect(text).toEqual({ type: "text", content: "\u3000La cloche sonne." });
   });
 });

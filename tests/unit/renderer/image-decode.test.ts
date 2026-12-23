@@ -88,6 +88,24 @@ describe("ensureDecoded (#362)", () => {
   });
 });
 
+describe("decodeImage : signalement des absences", () => {
+  it("appelle onError sur un échec réel, pas sur un délai dépassé", async () => {
+    vi.useFakeTimers();
+    const onError = vi.fn();
+    const slow = new FakeImage();
+    const late = decodeImage("/assets/slow.webp", undefined, { createImage: () => slow, onError, timeoutMs: 100 });
+    await vi.advanceTimersByTimeAsync(100);
+    await expect(late).resolves.toBeNull();
+    expect(onError).not.toHaveBeenCalled();
+
+    const broken = new FakeImage();
+    const failed = decodeImage("/assets/404.webp", undefined, { createImage: () => broken, onError });
+    broken.onerror?.();
+    await expect(failed).resolves.toBeNull();
+    expect(onError).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("ensureDecoded + cache décodé LRU (#368)", () => {
   it("sert un hit sans recréer ni re-décoder l'image", async () => {
     const cache = new DecodedImageCache({ limitBytes: 64 * 1024 * 1024 });

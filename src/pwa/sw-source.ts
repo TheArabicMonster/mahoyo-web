@@ -13,7 +13,7 @@
  *   `assets/asset-manifest.json` (`assetsVersion` écrite par le pipeline, #372) ;
  *   les anciens caches `mahoyo-assets-*` sont **purgés à l'activation** du SW,
  *   pas pendant les fetches : plus de vidage/remplissage en boucle ;
- * - **`asset-manifest.json` et `image-dimensions.json`** : stale-while-revalidate
+ * - **manifeste, dimensions, images de langue et index des voix** : stale-while-revalidate
  *   (servis immédiatement depuis le cache, mis à jour en arrière-plan) ;
  * - **trim différé** : le cache d'assets est borné (`MAX_ASSETS_ENTRIES = 2000`)
  *   mais `cache.keys()` n'est appelé qu'un `put` sur `TRIM_EVERY` (25), pas à
@@ -38,8 +38,13 @@ export const META_VERSION_KEY = "/__mahoyo-assets-version";
 export const MAX_ASSETS_ENTRIES = 2000;
 /** Fréquence (en puts) du trim différé : `cache.keys()` une fois sur N écritures. */
 export const TRIM_EVERY = 25;
-/** Assets servis en stale-while-revalidate (manifeste et dimensions). */
-export const SWR_ASSET_PATHS = ["/assets/asset-manifest.json", "/assets/image-dimensions.json"] as const;
+/** Assets servis en stale-while-revalidate : fichiers réécrits sans changer de nom. */
+export const SWR_ASSET_PATHS = [
+  "/assets/asset-manifest.json",
+  "/assets/image-dimensions.json",
+  "/assets/lang/fr/images.json",
+  "/assets/voices.json",
+] as const;
 /** Version de repli quand le manifeste n'a pas d'`assetsVersion` exploitable. */
 export const DEFAULT_ASSETS_VERSION = "unversioned";
 

@@ -2,23 +2,37 @@
  * CLI d'installation d'une traduction fan de scripts KAG.
  *
  * Usage:
- *   npm run translation -- <langue> <dossier source> [dossier d'assets] [--fetch]
+ *   npm run translation -- <langue> <dossier source> [dossier d'assets] [--fetch] [--images <dossier>]
  *
- * Le dossier source contient les scripts .ks traduits (par ex. Texte/Complete).
- * Avec --fetch, ils sont d'abord téléchargés depuis le dépôt public
- * IDerr/mahoyo-french.
+ * Le dossier source contient les scripts .ks traduits (par ex. Texte/Complete) et, dans `images/`
+ * (ou le dossier `--images`), les images de la traduction (Release/Patch/patch3).
+ * Avec --fetch, les scripts et les images qu'ils appellent sont d'abord téléchargés depuis le dépôt
+ * public IDerr/mahoyo-french ; les fichiers déjà à jour ne sont pas retéléchargés.
  */
-import { readFileSync, writeFileSync } from "fs";
+import { createHash } from "crypto";
+import { existsSync, readFileSync, writeFileSync } from "fs";
 import { mkdir, writeFile } from "fs/promises";
-import { dirname, join } from "path";
+import { basename, dirname, join } from "path";
 import { fileURLToPath } from "url";
 import { decodeTranslationScript, installTranslation } from "./translation-lib.js";
 import { listFiles } from "./pipeline-utils.js";
 import { auditScript } from "./audit-lib.js";
+import {
+  IMAGE_EXTENSIONS,
+  installLanguageImages,
+  readInstalledLanguageImages,
+  referencedKeys,
+  selectReferencedImages,
+  withLanguageImages,
+} from "./translation-images.js";
+import { detectWebpTooling } from "./webp.js";
 import type { AssetManifest } from "@/core/asset-manifest.js";
 
 const GITHUB_TREE_URL = "https://api.github.com/repos/IDerr/mahoyo-french/git/trees/master?recursive=1";
 const GITHUB_RAW_BASE = "https://raw.githubusercontent.com/IDerr/mahoyo-french/master";
+
+/** Images de la traduction : absentes du jeu d'origine ou variantes françaises. */
+const IMAGES_PREFIX = "Release/Patch/patch3/";
 
 const CREDITS =
   "Moon-Trad : traduction Naoyrig, relecture Naoyrig et Caster, technique IDerr, portage Steam RequinDr et loicfr. Dépôt : https://github.com/IDerr/mahoyo-french";
@@ -28,13 +42,15 @@ function toFileName(storage: string): string {
   return base.toLowerCase().endsWith(".ks") ? base : `${base}.ks`;
 }
 
-async function fetchTree(timeoutMs: number): Promise<{ path: string }[]> {
+type TreeEntry = { path: string; sha: string };
+
+async function fetchTree(timeoutMs: number): Promise<TreeEntry[]> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(GITHUB_TREE_URL, { signal: controller.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = (await res.json()) as { tree: { path: string }[] };
+    const data = (await res.json()) as { tree: TreeEntry[] };
     return data.tree;
   } finally {
     clearTimeout(timeout);
@@ -45,7 +61,7 @@ async function fetchRaw(path: string, timeoutMs: number): Promise<Buffer> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(`${GITHUB_RAW_BASE}/${path}`, { signal: controller.signal });
+    const res = await fetch(`${GITHUB_RAW_BASE}/${path.split("/").map(encodeURIComponent).join("/")}`, { signal: controller.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return Buffer.from(await res.arrayBuffer());
   } finally {
@@ -53,21 +69,23 @@ async function fetchRaw(path: string, timeoutMs: number): Promise<Buffer> {
   }
 }
 
-async function downloadTranslations(sourceDir: string): Promise<void> {
-  console.log(`Téléchargement de l'index depuis ${GITHUB_TREE_URL}...`);
-  const tree = await fetchTree(60_000);
-  const files = tree
-    .map((e) => e.path)
-    .filter((p) => p.startsWith("Texte/Complete/") && p.endsWith(".ks"));
+/** Le fichier local a-t-il déjà le contenu du dépôt (empreinte de blob git) ? */
+function isUpToDate(path: string, sha: string): boolean {
+  if (!existsSync(path)) return false;
+  const data = readFileSync(path);
+  return createHash("sha1").update(`blob ${data.length}\0`).update(data).digest("hex") === sha;
+}
 
-  console.log(`${files.length} script(s) trouvé(s) dans Texte/Complete.`);
-
+async function downloadAll(entries: readonly TreeEntry[], destination: (path: string) => string): Promise<void> {
   let i = 0;
-  for (const path of files) {
+  for (const { path, sha } of entries) {
     i++;
-    const fileName = toFileName(path);
-    const outPath = join(sourceDir, fileName);
-    process.stdout.write(`[${i}/${files.length}] ${fileName}... `);
+    const outPath = destination(path);
+    process.stdout.write(`[${i}/${entries.length}] ${basename(outPath)}... `);
+    if (isUpToDate(outPath, sha)) {
+      console.log("à jour");
+      continue;
+    }
     try {
       const buffer = await fetchRaw(path, 60_000);
       await mkdir(dirname(outPath), { recursive: true });
@@ -79,33 +97,59 @@ async function downloadTranslations(sourceDir: string): Promise<void> {
   }
 }
 
+async function downloadTranslations(sourceDir: string, imagesDir: string): Promise<void> {
+  console.log(`Téléchargement de l'index depuis ${GITHUB_TREE_URL}...`);
+  const tree = await fetchTree(60_000);
+  const scripts = tree.filter(({ path }) => path.startsWith("Texte/Complete/") && path.endsWith(".ks"));
+  console.log(`${scripts.length} script(s) trouvé(s) dans Texte/Complete.`);
+  const scriptPath = (path: string): string => join(sourceDir, toFileName(path));
+  await downloadAll(scripts, scriptPath);
+
+  const texts = scripts
+    .map(({ path }) => scriptPath(path))
+    .filter((path) => existsSync(path))
+    .map((path) => decodeTranslationScript(readFileSync(path)).text);
+  const wanted = new Set(
+    selectReferencedImages(
+      tree.map(({ path }) => path).filter((path) => path.startsWith(IMAGES_PREFIX)),
+      referencedKeys(texts),
+    ),
+  );
+  console.log(`${wanted.size} image(s) appelée(s) par les scripts dans ${IMAGES_PREFIX}.`);
+  await downloadAll(tree.filter(({ path }) => wanted.has(path)), (path) => join(imagesDir, basename(path)));
+}
+
 function parseArgs(argv: string[]): {
   language: string;
   sourceDir: string;
   assetsDir: string;
+  imagesDir: string;
   fetch: boolean;
 } {
   const args = argv.slice(2);
   const fetch = args.includes("--fetch");
+  const imagesAt = args.indexOf("--images");
+  const explicitImages = imagesAt >= 0 ? args.splice(imagesAt, 2)[1] : undefined;
   const positional = args.filter((a) => a !== "--fetch");
 
   if (positional.length < 2) {
     console.error(
-      "Usage: npm run translation -- <langue> <dossier source> [dossier d'assets] [--fetch]",
+      "Usage: npm run translation -- <langue> <dossier source> [dossier d'assets] [--fetch] [--images <dossier>]",
     );
     process.exit(1);
   }
 
   const [language, sourceDir, explicitAssetsDir] = positional;
   const assetsDir = explicitAssetsDir ?? process.env.MAHOYO_ASSETS_DIR ?? "public/assets";
-  return { language: language!, sourceDir: sourceDir!, assetsDir, fetch };
+  const imagesDir = explicitImages ?? join(sourceDir!, "images");
+  return { language: language!, sourceDir: sourceDir!, assetsDir, imagesDir, fetch };
 }
 
 async function main(): Promise<void> {
-  const { language, sourceDir, assetsDir, fetch: shouldFetch } = parseArgs(process.argv);
+  const { language, sourceDir, assetsDir, imagesDir, fetch: shouldFetch } = parseArgs(process.argv);
 
   if (shouldFetch) {
-    await downloadTranslations(sourceDir);
+    await downloadTranslations(sourceDir, imagesDir);
   }
 
   const sourceFiles = listFiles(sourceDir, (p) => p.toLowerCase().endsWith(".ks"));
@@ -138,7 +182,7 @@ async function main(): Promise<void> {
     }
   }
 
-  const { index, reports, installed, neutralized } = installTranslation(originalTexts, translatedTexts, {
+  const { index, reports, installed, neutralized, voiceStops } = installTranslation(originalTexts, translatedTexts, {
     language,
     label: `Traduction ${language}`,
     credits: CREDITS,
@@ -158,6 +202,27 @@ async function main(): Promise<void> {
     manifest = JSON.parse(readFileSync(join(assetsDir, "asset-manifest.json"), "utf-8")) as AssetManifest;
   } catch {
     // Pas de manifest : on continue sans extra assets.
+  }
+
+  // Images de la traduction : seulement si elles sont fournies (sinon, l'installation précédente reste).
+  if (manifest) {
+    const files = existsSync(imagesDir) ? listFiles(imagesDir, (p) => IMAGE_EXTENSIONS.test(p)) : [];
+    if (files.length > 0) {
+      const { encoder } = await detectWebpTooling();
+      const report = await installLanguageImages({
+        language,
+        files: selectReferencedImages(files, referencedKeys(installed.values())),
+        outDir,
+        manifest,
+        encoder,
+      });
+      console.log(`\nImages de la traduction : ${report.added} ajoutée(s), ${report.replaced} variante(s) traduite(s).`);
+      for (const { file, reason } of report.failed) console.log(`  - échec ${file} : ${reason}`);
+    } else {
+      console.log(`\nAucune image de traduction dans ${imagesDir}.`);
+    }
+    const images = readInstalledLanguageImages(outDir);
+    if (images) manifest = withLanguageImages(manifest, images);
   }
 
   const originalScriptTexts = new Map<string, string>(originalTexts);
@@ -200,6 +265,8 @@ async function main(): Promise<void> {
   console.log(
     `  Pauses [l] vides retirées : ${neutralizedTotal} (dans ${neutralized.size} script(s))`,
   );
+
+  console.log(`  Arrêts de son limités à la voix précédente : ${voiceStops}`);
 
   if (index.skipped.length > 0) {
     console.log("\nScripts ignorés :");

@@ -72,17 +72,9 @@ describe("cg-mode.css : galerie CG (HUD-15)", () => {
     expect(ruleBody(css, ".mh-cg-tile {")).toMatch(/aspect-ratio:\s*20\s*\/\s*11/);
   });
 
-  it("sélection sans couleur seule : bord épais + marqueur non chromatique", () => {
-    expect(css).toMatch(/--mh-cg-select:\s*#c0f790/);
-    const selected = ruleBody(css, ".mh-cg-tile.is-selected {");
-    expect(selected).toMatch(/border:\s*3px\s+solid\s+var\(--mh-cg-select\)/);
-    const marker = ruleBody(css, ".mh-cg-tile.is-selected::after");
-    expect(marker).toMatch(/content:\s*"[^"]+"/); // marqueur (losange) en plus de la couleur
-    expect(marker).toMatch(/position:\s*absolute/);
-    // Focus clavier visible (contour 2 px) en plus du bord de sélection.
-    expect(ruleBody(css, ".mh-cg-tile:focus-visible")).toMatch(
-      /outline:\s*var\(--mh-focus-width, 2px\)\s+solid\s+var\(--mh-focus/,
-    );
+  it("sélection : lueur sur le texte ou la vignette, aucun cadre ni icône", () => {
+    expect(rules).not.toMatch(/--mh-leaf/);
+    expect(rules).toMatch(/\.mh-cg-tile\.is-selected \.mh-cg-thumb\s*\{[^}]*drop-shadow/);
   });
 
   it("CG verrouillée : repli hachuré, libellé lisible, pas d'image", () => {
@@ -126,11 +118,11 @@ describe("cg-mode.css : galerie CG (HUD-15)", () => {
   });
 
   it("libellés jamais en dur : les textes viennent du dictionnaire i18n", () => {
-    // La feuille ne doit contenir que les marqueurs décoratifs (losange, croix du verrou).
+    // Les marqueurs sont des formes : aucun texte dans la feuille.
     const contents = [...rules.matchAll(/content:\s*"([^"]*)"/g)].map((m) => m[1]);
     expect(contents.length).toBeGreaterThan(0);
     for (const content of contents) {
-      expect(content).toMatch(/^[◆×‹›‹›]+$/);
+      expect(content).toBe("");
     }
   });
 });

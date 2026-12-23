@@ -233,12 +233,15 @@ export type AppearanceArgs = {
   contrast?: number;
 };
 
+/** Calque visé par une commande de mouvement (`getTargetLayers`, tagex.tjs) ; vide = écran. */
+export type MotionTarget = { storage?: string; id?: string; page?: PageLayer };
+
 export type Instruction =
-  | ({ kind: "bg"; storage: string; time: number; rule?: string; page?: PageLayer; left?: number; top?: number; noclear?: boolean; nowait?: boolean; canskip?: boolean } & TransformArgs & AppearanceArgs)
+  | ({ kind: "bg"; storage: string; time: number; rule?: string; /** Netteté d'une transition à image de règle (0–255+, défaut moteur 256). */ vague?: number; /** Moteur (`dotrans`) : transition demandée avec `time=0` (instantanée). */ zeroTimeTrans?: boolean; /** Pas de backlay après la transition implicite (`noback=1`). */ noback?: boolean; page?: PageLayer; left?: number; top?: number; noclear?: boolean; nowait?: boolean; canskip?: boolean } & TransformArgs & AppearanceArgs)
   | ({ kind: "bgact"; storage: string; page?: PageLayer; keyframes: AnimKeyframe[] })
-  | ({ kind: "fg"; storage: string; parts?: string[]; center: number; vcenter: number; index: number; opacity?: number; page?: PageLayer; id?: string; partbgId?: string; time?: number; rule?: string; nowait?: boolean; canskip?: boolean } & TransformArgs & AppearanceArgs)
-  | ({ kind: "chgfg"; preback?: boolean; storage: string; parts?: string[]; id?: string; index?: number; page?: PageLayer; center?: number; vcenter?: number; time?: number; rule?: string; nowait?: boolean; canskip?: boolean } & TransformArgs & AppearanceArgs)
-  | ({ kind: "partbg"; storage: string; parts?: string[]; center: number; vcenter: number; index: number; opacity?: number; page?: PageLayer; id?: string; noclear?: boolean; bgstorage?: string; time?: number; rule?: string; nowait?: boolean; canskip?: boolean; crop: CropSpec } & AppearanceArgs)
+  | ({ kind: "fg"; storage: string; parts?: string[]; center: number; vcenter: number; index: number; opacity?: number; page?: PageLayer; id?: string; partbgId?: string; time?: number; rule?: string; preback?: boolean; /** Netteté d'une transition à image de règle (0–255+, défaut moteur 256). */ vague?: number; /** Moteur (`dotrans`) : transition demandée avec `time=0` (instantanée). */ zeroTimeTrans?: boolean; /** Pas de backlay après la transition implicite (`noback=1`). */ noback?: boolean; nowait?: boolean; canskip?: boolean } & TransformArgs & AppearanceArgs)
+  | ({ kind: "chgfg"; preback?: boolean; storage: string; parts?: string[]; id?: string; index?: number; page?: PageLayer; center?: number; vcenter?: number; time?: number; rule?: string; /** Netteté d'une transition à image de règle (0–255+, défaut moteur 256). */ vague?: number; /** Moteur (`dotrans`) : transition demandée avec `time=0` (instantanée). */ zeroTimeTrans?: boolean; /** Pas de backlay après la transition implicite (`noback=1`). */ noback?: boolean; nowait?: boolean; canskip?: boolean } & TransformArgs & AppearanceArgs)
+  | ({ kind: "partbg"; storage: string; parts?: string[]; center: number; vcenter: number; index: number; opacity?: number; page?: PageLayer; id?: string; noclear?: boolean; bgstorage?: string; time?: number; rule?: string; preback?: boolean; /** Netteté d'une transition à image de règle (0–255+, défaut moteur 256). */ vague?: number; /** Moteur (`dotrans`) : transition demandée avec `time=0` (instantanée). */ zeroTimeTrans?: boolean; /** Pas de backlay après la transition implicite (`noback=1`). */ noback?: boolean; nowait?: boolean; canskip?: boolean; crop: CropSpec } & AppearanceArgs)
   | { kind: "animate"; def: AnimationDef }
   | {
       kind: "infg";
@@ -285,12 +288,29 @@ export type Instruction =
   /** @cm4pg (tagex.tjs) : `cm` + copie des drapeaux de cache moteur (sans effet visible ici). */
   | { kind: "cm4pg" }
   | { kind: "clall"; page?: PageLayer }
-  | { kind: "clfg"; storage?: string; index?: number; id?: string; page?: PageLayer }
+  | {
+      kind: "clfg";
+      storage?: string;
+      index?: number;
+      id?: string;
+      page?: PageLayer;
+      /** Transition implicite (fgplugin/partbgplugin `doTrans`), comme `@fg`. */
+      time?: number;
+      rule?: string;
+      vague?: number;
+      zeroTimeTrans?: boolean;
+      noback?: boolean;
+      nowait?: boolean;
+      canskip?: boolean;
+      preback?: boolean;
+    }
   | { kind: "backlay"; storage?: string }
   | {
       kind: "trans";
       rule?: string;
       time: number;
+      /** Netteté de la transition à image de règle (`vague`, défaut moteur 256). */
+      vague?: number;
       nowait?: boolean;
       canskip?: boolean;
       cond?: string;
@@ -377,17 +397,17 @@ export type Instruction =
   | { kind: "position"; visible?: boolean; frame?: string }
   | { kind: "invisibleframe" }
   | { kind: "visibleframe" }
-  | { kind: "noise"; opacity: number; monocro?: boolean; page?: PageLayer }
+  | { kind: "noise"; opacity: number; monocro?: boolean; type?: number; page?: PageLayer }
   | { kind: "stopnoise" }
   | { kind: "stopaction"; page?: "fore" | "back" }
   | { kind: "stoptrans" }
   | { kind: "haze"; power: number; delta: number; omega: number; page?: PageLayer }
   | { kind: "stophaze"; page?: PageLayer }
   /** Secousse sinusoïdale (`@shake`, override tagex.tjs) : amplitude et période. `time` absent = continu. */
-  | { kind: "shake"; vmax: number; hmax: number; cycle: number; time?: number }
+  | ({ kind: "shake"; vmax: number; hmax: number; cycle: number; time?: number; intime?: number } & MotionTarget)
   /** Secousse aléatoire continue (`@swing`, tagex.tjs) : périodes et vibrations tirées au hasard. */
-  | { kind: "swing"; minCycle: number; maxCycle: number; minVibration: number; maxVibration: number; rate: number; time?: number }
-  | { kind: "stopswing" }
+  | ({ kind: "swing"; minCycle: number; maxCycle: number; minVibration: number; maxVibration: number; rate: number; time?: number } & MotionTarget)
+  | ({ kind: "stopswing" } & MotionTarget)
   /** Modification animée des propriétés du bruit (`@noiseact`, noiseplugin.tjs `kt.noiseact`). */
   | { kind: "noiseact"; keyframes: PluginKeyframe[] }
   /** Lignes de concentration (`@focusline`, focuslineplugin.tjs) : rendu dédié approximé. */
@@ -403,8 +423,10 @@ export type Instruction =
       color: string;
       opacity: number;
       status: string;
+      page?: PageLayer;
+      both?: boolean;
     }
-  | { kind: "stopfocusline" }
+  | { kind: "stopfocusline"; page?: PageLayer }
   | { kind: "clearfocusline" }
   | { kind: "beginploy" }
   | { kind: "endploy" }
@@ -421,7 +443,7 @@ export type Instruction =
   | { kind: "cancelskip" }
   | { kind: "effectskip"; enabled: boolean }
   /** `@chgpartbg` : change l'image/les paramètres d'un partbg existant (avec transition optionnelle). */
-  | ({ kind: "chgpartbg"; storage?: string; parts?: string[]; id?: string; page?: PageLayer; time?: number; rule?: string; nowait?: boolean; canskip?: boolean } & TransformArgs & AppearanceArgs)
+  | ({ kind: "chgpartbg"; storage?: string; parts?: string[]; id?: string; page?: PageLayer; time?: number; rule?: string; preback?: boolean; /** Netteté d'une transition à image de règle (0–255+, défaut moteur 256). */ vague?: number; /** Moteur (`dotrans`) : transition demandée avec `time=0` (instantanée). */ zeroTimeTrans?: boolean; /** Pas de backlay après la transition implicite (`noback=1`). */ noback?: boolean; nowait?: boolean; canskip?: boolean } & TransformArgs & AppearanceArgs)
   /** `@dispclock` : horloge in-game — fond + 4 aiguilles (plugin `macro.tjs`). */
   | { kind: "dispclock"; h: number; m: number; left: number; top: number; zoomx: number; zoomy: number; effect?: string; time?: number }
   /** `@tickclock` : avance les aiguilles de l'horloge (animations `fgact` de 300 ms). */

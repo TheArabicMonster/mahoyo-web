@@ -9,7 +9,7 @@ import { describe, it, expect } from "vitest";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { annotateSource, buildLineMap, readPngSize, visibleSourceRect } from "../../../tools/trace-visual.js";
+import { annotateSource, buildLineMap, readImageSize, visibleSourceRect } from "../../../tools/trace-visual.js";
 import { lex } from "../../../src/kag/lexer.js";
 import { parse } from "../../../src/kag/parser.js";
 
@@ -89,7 +89,7 @@ describe("visibleSourceRect", () => {
   });
 });
 
-describe("readPngSize", () => {
+describe("readImageSize", () => {
   it("lit les dimensions d'un PNG (IHDR) et rejette les fichiers illisibles", () => {
     // PNG 1×1 minimal (mêmes octets que les placeholders e2e).
     const png = Buffer.from(
@@ -100,10 +100,21 @@ describe("readPngSize", () => {
     const dir = mkdtempSync(join(tmpdir(), "trace-visual-"));
     const path = join(dir, "un.png");
     writeFileSync(path, png);
-    expect(readPngSize(path)).toEqual({ width: 1, height: 1 });
+    expect(readImageSize(path)).toEqual({ width: 1, height: 1 });
     const notPng = join(dir, "pas-un.png");
     writeFileSync(notPng, "pas une image");
-    expect(readPngSize(notPng)).toBeNull();
-    expect(readPngSize(join(dir, "absent.png"))).toBeNull();
+    expect(readImageSize(notPng)).toBeNull();
+    expect(readImageSize(join(dir, "absent.png"))).toBeNull();
+  });
+
+  it("lit les dimensions d'un WebP étendu (VP8X)", () => {
+    const buf = Buffer.alloc(30);
+    buf.write("RIFF", 0);
+    buf.write("WEBPVP8X", 8);
+    buf.writeUIntLE(1023, 24, 3);
+    buf.writeUIntLE(575, 27, 3);
+    const path = join(mkdtempSync(join(tmpdir(), "mh-webp-")), "a.webp");
+    writeFileSync(path, buf);
+    expect(readImageSize(path)).toEqual({ width: 1024, height: 576 });
   });
 });

@@ -1,110 +1,67 @@
 /* ── CG mode (HUD-15, #208) ───────────────────────────────────────────────────────────────────────────
-   Galerie plein cadre sur la « nuit bleue » (`mh-ui-night`, night.css). CSS pur : aucun asset, aucune
-   URL, aucune priorité forcée. Références : docs/ANALYSE_HUD_ORIGINAL.md §2.11 (grille 4×4, libellé
-   « image non affichée », sélection bord vert-jaune 3 px) et docs/DESIGN.md §2.4 (sélection `#c0f790` /
-   `#ace377`), §4 (grille et mesures), §8 (états) et §9.13 (CG mode : repli sans asset, aucun spoiler).
-
-   Repères : les mesures de l'analyse sont en 1920×1080 ; le HUD vit dans #viewport, en 1280×720 logique
-   (facteur ×2/3, PAS le repère 1024×576 de la scène, agrandi de 1,25). Conversions utilisées ici :
-     titre    x 31–37, y 40–95 @1080     -> x 21, y 27–63 @720      (comme l'historique et la config)
-     grille   x 357–1630 × y 148–910     -> x 238–1087 × y 99–607
-     tuile    300×165, pas 324×199       -> 200×110, pas 216×133 (DESIGN §4)
-     « Back » 1643–1741 × 999–1031       -> 1095–1161 × 666–687    (bord droit à 90,7 %)
-   La colonne « chapitre » de l'original n'existe pas dans le port : la grille est centrée et plafonnée
-   à 848 px (4 × 200 px + 3 × 16 px), ce qui redonne exactement des tuiles de 200×110 px à 1280×720. */
+   Galerie plein cadre sur le socle des menus (theme.css) : rayons 10 et 6 px, feuille au survol,
+   aucun cadre de focus. CSS pur : aucun asset, aucune priorité forcée. Références : docs/DESIGN.md §9.13
+   (repli sans asset, aucun spoiler). Repère logique 1280×720 ; tuiles de 200×110 px (4 colonnes). */
 
 .mh-cg-screen {
-  /* Teintes propres à l'écran (les couleurs de base restent les tokens --mh-*). */
-  --mh-cg-select: #c0f790; /* sélection mesurée, bord 3 px (ANALYSE §2.11, DESIGN §2.4) */
-  --mh-cg-select-hover: #ace377; /* sélection survolée (DESIGN §2.4) */
-  --mh-back-size: 1.8rem; /* « Back »/« Retour » : corps ≈ 29 px @720 (DESIGN §3) */
-
   position: absolute;
   inset: 0;
   z-index: 1;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  /* Le slot #ui-cg est un enfant de #ui-overlay : `.mh-ui-overlay > div { pointer-events: none }`
-     se propage aux descendants, l'écran doit donc réactiver les entrées. */
+  /* Le slot #ui-cg hérite de `pointer-events: none` : l'écran réactive les entrées. */
   pointer-events: auto;
-  color: var(--mh-text-ui, #eef4f5);
+  color: var(--mh-theme-ink, #eef4f5);
   font-family: var(--mh-font-ui, system-ui, sans-serif);
   font-size: 1rem;
   user-select: none;
-  /* Le dégradé nuit est peint par `mh-ui-night` (night.css) : on ne le redéfinit pas. Cette couleur de
-     repli garde l'écran opaque afin que le titre, dessous, ne transparaisse jamais. */
-  background-color: var(--mh-bg-night-mid, #132337);
+  /* Repli opaque : le titre, dessous, ne transparaît jamais. Le ciel vient de theme.css. */
+  background-color: var(--mh-theme-solid, #132337);
+  /* Voile : garde le texte à 4,5:1 au moins, même sur le haut clair du ciel. */
+  box-shadow: inset 0 0 0 100vmax rgb(19 35 55 / 0.55);
 }
 
-/* ── En-tête : titre à gauche, bascule Évènement / Arrière-plan à droite ── */
 .mh-cg-header {
   flex: none;
   display: flex;
   flex-wrap: wrap;
-  align-items: center; /* en-tête de 74 px : la grille commence vers y = 98 @720 (cible 99) */
+  align-items: center;
   justify-content: space-between;
   gap: 0.5rem 1.5rem;
-  padding: 1.5rem 1.64% 0.5rem; /* encre du titre en x = 21, y ≈ 27 @720 (DESIGN §4) */
+  padding: 1.875rem 3rem 0.5rem;
 }
 
 .mh-cg-title {
   margin: 0;
   font-family: var(--mh-font-title, Georgia, serif);
   font-weight: 400;
-  font-size: var(--mh-screen-title-size, 2.4rem);
+  font-size: 2.25rem;
   line-height: 1.1;
-  color: var(--mh-text-title, #f2fbff);
-  text-shadow: 0 0 12px rgba(0, 192, 192, 0.45);
 }
 
-.mh-cg-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 1.5rem;
-  margin: 0;
-  padding: 0;
-}
+/* Choix segmenté : l'onglet actif est rempli. */
+.mh-cg-tabs { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 
-/* Onglet : libellé sans-serif `--mh-control-size`, filet sarcelle quand il est actif. La sélection ne
-   repose jamais sur la couleur seule (DESIGN §10) : le filet passe de 2 à 3 px en plus de la couleur. */
 .mh-cg-tab {
   appearance: none;
-  box-sizing: border-box;
+  position: relative;
+  min-height: 2.625rem;
   margin: 0;
-  padding: 0.15rem 0.4rem 0.25rem;
+  padding: 0 1.5rem;
   border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: none;
-  color: var(--mh-text-menu, #a9c8cc);
-  font-family: var(--mh-font-ui, system-ui, sans-serif);
-  font-size: var(--mh-control-size, 1.2rem);
-  line-height: 1.25;
+  border-radius: var(--mh-radius-control, 6px);
+  background: var(--mh-theme-panel, rgb(21 31 43 / 0.8));
+  color: var(--mh-theme-ink, #eef4f5);
+  font: inherit;
+  font-size: 1.0625rem;
   white-space: nowrap;
   cursor: pointer;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
-  transition:
-    color var(--mh-dur-fast, 150ms) var(--mh-ease, linear),
-    border-color var(--mh-dur-fast, 150ms) var(--mh-ease, linear),
-    text-shadow var(--mh-dur-fast, 150ms) var(--mh-ease, linear);
-}
-
-.mh-cg-tab:hover {
-  color: var(--mh-text-menu-hover, #b1d6da);
-  text-shadow: 0 0 10px rgba(95, 207, 197, 0.5);
 }
 
 .mh-cg-tab[aria-selected="true"] {
-  color: #cfeff0;
-  border-bottom: 3px solid var(--mh-cyan-glint, #5fcfc5);
-  text-shadow: 0 0 10px rgba(95, 207, 197, 0.65);
-}
-
-.mh-cg-tab:focus-visible {
-  outline: var(--mh-focus-width, 2px) solid var(--mh-focus, #5fcfc5);
-  outline-offset: var(--mh-focus-offset, 2px);
+  color: var(--mh-theme-accent-ink, #04080e);
+  background: var(--mh-theme-accent-fill, #33a9a9);
 }
 
 /* ── Zone défilante : conteneur de requête pour la grille responsive (DESIGN §9.13) ── */
@@ -117,7 +74,7 @@
   container-type: inline-size;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: var(--mh-cyan-rail, #3f889c) transparent;
+  scrollbar-color: var(--mh-theme-line, rgb(89 143 149 / 0.24)) transparent;
 }
 
 /* ── Grille : 4 colonnes par défaut, 3 puis 2 selon la largeur du conteneur ──
@@ -141,8 +98,7 @@
   list-style: none;
 }
 
-/* Tuile : bouton pleine largeur au ratio 20:11 (200×110 @720). Le dégradé nuit est le repli pendant
-   le chargement de la vignette ; l'image le recouvre entièrement une fois disponible. */
+/* Tuile : bouton au ratio 20:11, repli uni pendant le chargement de la vignette. */
 .mh-cg-tile {
   position: relative;
   display: block;
@@ -152,61 +108,13 @@
   margin: 0;
   padding: 0;
   overflow: hidden;
-  border: 2px solid var(--mh-panel-border-light, #59616b);
-  border-radius: 2px;
-  background-color: var(--mh-bg-night-bottom, #07111b);
-  background-image: linear-gradient(
-    140deg,
-    var(--mh-bg-night-mid-right, #17273c) 0%,
-    var(--mh-bg-night-mid, #132337) 48%,
-    var(--mh-bg-night-bottom, #07111b) 100%
-  );
-  color: var(--mh-text-menu, #a9c8cc);
-  font-family: var(--mh-font-ui, system-ui, sans-serif);
-  font-size: var(--mh-control-size, 1.2rem);
+  border: 0;
+  border-radius: var(--mh-radius, 10px);
+  background: var(--mh-theme-panel, rgb(21 31 43 / 0.8));
+  color: var(--mh-theme-ink-soft, #a9c8cc);
+  font: inherit;
   cursor: pointer;
   appearance: none;
-  transition:
-    border-color var(--mh-dur-fast, 150ms) var(--mh-ease, linear),
-    box-shadow var(--mh-dur-fast, 150ms) var(--mh-ease, linear);
-}
-
-/* Survol : bord cyan + lueur (DESIGN §8), jamais sur une tuile verrouillée ni sur la sélection. */
-.mh-cg-tile:hover:not(.is-selected):not(.is-locked):not([data-locked="true"]) {
-  border-color: var(--mh-cyan-rail, #3f889c);
-  box-shadow: 0 0 10px rgba(95, 207, 197, 0.35);
-}
-
-/* Sélection = focus (aria-current) : bord 3 px `#c0f790` (ANALYSE §2.11, DESIGN §2.4) ET marqueur
-   « ◆ » en haut à droite, pour ne pas dépendre de la seule couleur (DESIGN §10). */
-.mh-cg-tile.is-selected {
-  border: 3px solid var(--mh-cg-select);
-}
-
-.mh-cg-tile.is-selected:hover {
-  border-color: var(--mh-cg-select-hover);
-  box-shadow: 0 0 10px rgba(192, 247, 144, 0.4);
-}
-
-.mh-cg-tile.is-selected::after {
-  content: "◆";
-  position: absolute;
-  top: 2px;
-  right: 5px;
-  color: var(--mh-cg-select);
-  font-size: 0.9rem;
-  line-height: 1;
-  pointer-events: none;
-  /* Ombre portée : le marqueur reste lisible sur une image claire. */
-  text-shadow:
-    0 1px 3px #000,
-    0 0 4px #000;
-}
-
-/* Focus clavier visible (DESIGN §10) ; le bord épais de sélection est conservé en plus. */
-.mh-cg-tile:focus-visible {
-  outline: var(--mh-focus-width, 2px) solid var(--mh-focus, #5fcfc5);
-  outline-offset: var(--mh-focus-offset, 2px);
 }
 
 .mh-cg-thumb {
@@ -214,22 +122,31 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+  transition: transform var(--mh-dur-fast, 150ms) var(--mh-ease, linear);
 }
 
-/* ── Tuile verrouillée : fond nuit + hachures diagonales, libellé « image non affichée » ──
-   Le bouton reste focusable (les flèches le traversent) : on ne touche pas à `pointer-events` et le
-   curseur seul indique qu'il n'y a pas d'action. */
+/* Sélection et survol : une feuille sur une pastille sombre (lisible sur une image claire), et la
+   vignette s'approche. La forme suffit : aucun cadre, pas la couleur seule (DESIGN §10). */
+.mh-cg-tile::before,
+.mh-cg-tile::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--mh-dur-fast, 150ms) var(--mh-ease, linear);
+}
+.mh-cg-tile.is-selected .mh-cg-thumb { filter: brightness(1.2) drop-shadow(0 0 6px #83e4ff); }
+.mh-cg-tile.is-selected .mh-cg-thumb,
+.mh-cg-tile:hover .mh-cg-thumb { transform: scale(1.06); }
+
+/* Tuile verrouillée : hachures discrètes et libellé « image non affichée ». Elle reste focusable. */
 .mh-cg-tile.is-locked,
 .mh-cg-tile[data-locked="true"] {
   cursor: default;
-  background-color: var(--mh-bg-night-bottom, #07111b);
-  background-image:
-    repeating-linear-gradient(
-      135deg,
-      rgba(169, 200, 204, 0.1) 0 2px,
-      transparent 2px 10px
-    ),
-    linear-gradient(140deg, var(--mh-bg-night-mid, #132337), var(--mh-bg-night-bottom, #07111b));
+  background:
+    repeating-linear-gradient(135deg, var(--mh-theme-panel-2, rgb(86 208 223 / 0.1)) 0 2px, transparent 2px 10px),
+    var(--mh-theme-panel, rgb(21 31 43 / 0.8));
 }
 
 .mh-cg-tile-locked {
@@ -240,32 +157,36 @@
   justify-content: center;
   box-sizing: border-box;
   padding: 8px;
-  color: var(--mh-text-menu, #a9c8cc);
   font-size: var(--mh-control-size, 1.2rem);
   line-height: 1.25;
   text-align: center;
   pointer-events: none;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
 }
 
 .mh-cg-tile-lock-marker {
   position: absolute;
-  top: 4px;
-  right: 6px;
-  color: var(--mh-text-menu, #a9c8cc);
-  font-family: var(--mh-font-ui, system-ui, sans-serif);
-  font-size: 1rem;
-  line-height: 1;
-  opacity: 0.6;
+  top: 8px;
+  left: 8px;
+  display: flex;
   pointer-events: none;
 }
 
-/* ── Message de grille vide ── */
+.mh-cg-icon {
+  flex: none;
+  width: 1.375rem;
+  height: 1.375rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .mh-cg-empty {
   margin: 1.5rem auto;
   padding: 0 1rem;
   max-width: 40ch;
-  color: var(--mh-text-menu, #a9c8cc);
+  color: var(--mh-theme-ink-soft, #a9c8cc);
   font-size: var(--mh-control-size, 1.2rem);
   line-height: 1.4;
   text-align: center;
@@ -281,56 +202,38 @@
   word-break: auto-phrase;
 }
 
-/* ── Pied : « Retour » en bas à droite (bord droit à 90,7 % -> encre jusqu'à x = 1161 @720) ── */
-.mh-cg-footer {
-  flex: none;
-  display: flex;
-  align-items: flex-end;
-  justify-content: flex-end;
-  gap: 0.5rem;
-  padding: 0 9% 1.75rem; /* 28 px : les pourcentages verticaux se résolvent sur la largeur, pas la hauteur */
-}
 
-.mh-cg-back {
-  appearance: none;
-  box-sizing: border-box;
+/* ── « Retour » en bas à droite, avec le rappel de la touche Échap ── */
+.mh-cg-screen .mh-cg-footer { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 1rem; }
+.mh-cg-screen .mh-cg-back {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  gap: 0.75rem;
+  min-height: 2.75rem;
   margin: 0;
-  padding: 0.125rem 0.25rem;
-  border: 0;
-  background: none;
-  color: #c7dfe1;
+  padding: 0.25rem 0.375rem;
   font-family: var(--mh-font-title, Georgia, serif);
-  font-size: var(--mh-back-size);
-  line-height: 1.1;
+  font-size: 1.5rem;
   white-space: nowrap;
+  color: var(--mh-theme-ink, #eef4f5);
+  background: none;
+  border: 0;
   cursor: pointer;
-  text-shadow: 0 1px 2px #000;
-  transition:
-    color var(--mh-dur-fast, 150ms) var(--mh-ease, linear),
-    text-shadow var(--mh-dur-fast, 150ms) var(--mh-ease, linear);
 }
-
-.mh-cg-back::before {
-  content: "‹‹";
-  margin-right: 0.45rem;
-  color: var(--mh-cyan-glint, #5fcfc5);
-  letter-spacing: -0.12em;
+.mh-cg-screen .mh-cg-esc {
+  padding: 0.25rem 0.45rem;
+  font: 0.875rem/1 var(--mh-font-ui, system-ui, sans-serif);
+  color: var(--mh-theme-ink-soft, #a9c8cc);
+  border: 1px solid var(--mh-theme-line, rgb(89 143 149 / 0.24));
+  border-radius: var(--mh-radius-control, 6px);
 }
-
-.mh-cg-back:hover {
-  color: #fff;
-  text-shadow: 0 0 14px rgba(95, 207, 197, 0.55);
+@media (hover: none) {
+  .mh-cg-screen .mh-cg-esc { display: none; }
 }
+.mh-cg-screen .mh-cg-footer { padding: 0.5rem 3rem 1.375rem; }
 
-.mh-cg-back:focus-visible {
-  outline: var(--mh-focus-width, 2px) solid var(--mh-focus, #5fcfc5);
-  outline-offset: var(--mh-focus-offset, 2px);
-}
-
-/* ── Visionneuse plein écran : image au-dessus, barre d'actions en bas ── */
+/* ── Visionneuse plein écran : image au-dessus, barre d'actions en bas, « Retour » à droite ── */
 .mh-cg-viewer {
   position: absolute;
   inset: 0;
@@ -339,7 +242,7 @@
   grid-template-rows: 1fr auto;
   min-width: 0;
   min-height: 0;
-  background: rgba(0, 0, 0, 0.94);
+  background: #04080e;
 }
 
 /* L'attribut `hidden` doit gagner sur `display: grid`. */
@@ -372,46 +275,30 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 12px;
-  /* Repli opaque puis version translucide (DESIGN §9) ; la visionneuse doit rester lisible. */
-  background: var(--mh-panel-fill, #151f2b);
-  background: color-mix(in srgb, var(--mh-panel-fill, #151f2b) 88%, transparent);
-  border-top: 1px solid var(--mh-panel-border, #444c56);
+  gap: 0.75rem;
+  padding: 0.75rem 3rem 1.375rem;
 }
 
-/* Boutons de la visionneuse : cible ≥ 44 px, dégradé sarcelle maison (DESIGN §2.3, §10). */
 .mh-cg-viewer-button {
   appearance: none;
+  position: relative;
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 44px;
-  min-height: 44px;
+  gap: 0.75rem;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
   margin: 0;
-  padding: 0.35rem 0.9rem;
-  border: 2px solid var(--mh-cyan-rail, #3f889c);
-  border-radius: 3px;
-  background: linear-gradient(180deg, var(--mh-teal-on-top, #3d746f), var(--mh-teal-on-bottom, #133c39));
-  color: var(--mh-text-ui, #eef4f5);
-  font-family: var(--mh-font-ui, system-ui, sans-serif);
-  font-size: var(--mh-control-size, 1.2rem);
-  line-height: 1;
+  padding: 0 0.875rem;
+  border: 0;
+  border-radius: var(--mh-radius-control, 6px);
+  background: var(--mh-theme-panel-2, rgb(86 208 223 / 0.1));
+  color: var(--mh-theme-ink, #eef4f5);
+  font: inherit;
+  font-size: 1.0625rem;
   white-space: nowrap;
   cursor: pointer;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
-  transition:
-    color var(--mh-dur-fast, 150ms) var(--mh-ease, linear),
-    border-color var(--mh-dur-fast, 150ms) var(--mh-ease, linear),
-    box-shadow var(--mh-dur-fast, 150ms) var(--mh-ease, linear);
-}
-
-.mh-cg-viewer-button:hover:not(:disabled) {
-  color: #fff;
-  border-color: var(--mh-cyan-glint, #5fcfc5);
-  box-shadow: 0 0 10px rgba(95, 207, 197, 0.5);
 }
 
 .mh-cg-viewer-button:disabled {
@@ -419,30 +306,59 @@
   cursor: default;
 }
 
-.mh-cg-viewer-button:focus-visible {
-  outline: var(--mh-focus-width, 2px) solid var(--mh-focus, #5fcfc5);
-  outline-offset: var(--mh-focus-offset, 2px);
-}
-
-.mh-cg-viewer-prev,
-.mh-cg-viewer-next {
-  padding: 0;
+.mh-cg-viewer-close {
+  margin-left: auto;
+  background: none;
+  font-family: var(--mh-font-title, Georgia, serif);
   font-size: 1.5rem;
 }
 
-.mh-cg-viewer-close {
-  padding: 0.35rem 1rem;
-}
-
-/* Compteur « 3 / 12 » : chasse fixe pour que la barre ne bouge pas d'une image à l'autre. */
 .mh-cg-viewer-caption {
   min-width: 5ch;
   margin: 0;
-  color: var(--mh-text-menu, #a9c8cc);
-  font-size: var(--mh-control-size, 1.2rem);
-  line-height: 1.2;
+  color: var(--mh-theme-ink-soft, #a9c8cc);
+  font-size: 1.0625rem;
   text-align: center;
   font-variant-numeric: tabular-nums;
+}
+
+
+/* ── Sélection et survol : une lueur sur le texte, jamais de cadre ──
+   Les classes répétées passent devant les lueurs communes de menu-light.css. */
+.mh-cg-screen.mh-cg-screen.mh-cg-screen.mh-cg-screen.mh-cg-screen.mh-cg-screen :is(button, input, [tabindex]):is(:hover, :focus, :focus-visible, [data-focus-ring="true"]) {
+  outline: none;
+  box-shadow: none;
+  filter: none;
+  scale: none;
+}
+html:not([data-mh-keyboard]) .mh-cg-screen.mh-cg-screen.mh-cg-screen.mh-cg-screen.mh-cg-screen.mh-cg-screen :is(.mh-cg-tab:not([aria-selected="true"]), .mh-cg-viewer-button, .mh-cg-tile):enabled:hover,
+.mh-cg-screen.mh-cg-screen.mh-cg-screen.mh-cg-screen.mh-cg-screen.mh-cg-screen :is(.mh-cg-tab:not([aria-selected="true"]), .mh-cg-viewer-button, .mh-cg-tile):focus { text-shadow: 0 0 0.6em rgb(95 207 197 / 0.55), 0 0 0.8em #239acb; }
+
+/* Contraste élevé du système : les lueurs disparaissent, le contour redevient le repère. */
+@media (forced-colors: active) {
+  .mh-cg-screen.mh-cg-screen.mh-cg-screen.mh-cg-screen.mh-cg-screen.mh-cg-screen :is(button, input, [tabindex]):focus-visible {
+    outline: var(--mh-focus-width, 2px) solid var(--mh-focus, #5fcfc5);
+    outline-offset: var(--mh-focus-offset, 2px);
+  }
+}
+.mh-cg-screen.mh-cg-screen.mh-cg-screen.mh-cg-screen.mh-cg-screen.mh-cg-screen .mh-cg-back:is(:hover, :focus) {
+  color: var(--mh-theme-accent, #5fcfc5);
+  background: none;
+  scale: none;
+  text-shadow: 0 0 0.6em rgb(95 207 197 / 0.4);
+}
+.mh-cg-screen.mh-cg-screen.mh-cg-screen.mh-cg-screen.mh-cg-screen.mh-cg-screen .mh-cg-viewer-close:is(:hover, :focus) {
+  color: var(--mh-theme-accent, #5fcfc5);
+  background: none;
+  scale: none;
+  text-shadow: 0 0 0.6em rgb(95 207 197 / 0.4);
+}
+.mh-cg-screen.mh-cg-screen.mh-cg-screen.mh-cg-screen.mh-cg-screen.mh-cg-screen .mh-cg-tab[aria-selected="true"]::before { background: var(--mh-theme-accent-ink, #04080e); }
+
+@media (orientation: portrait) {
+  .mh-cg-header { padding: calc(0.75rem + env(safe-area-inset-top, 0px)) 4% 0.5rem; }
+  .mh-cg-screen .mh-cg-footer { padding: 0.5rem 4% calc(0.75rem + env(safe-area-inset-bottom, 0px)); }
+  .mh-cg-viewer-bar { justify-content: center; padding: 0.75rem 4% calc(0.75rem + env(safe-area-inset-bottom, 0px)); }
 }
 
 /* ── Grille responsive : le conteneur est `.mh-cg-scroll` (inline-size) ── */
@@ -464,6 +380,7 @@
   .mh-cg-back,
   .mh-cg-viewer-button {
     min-height: 44px;
+    min-width: 44px;
   }
 
   .mh-cg-tab {
@@ -475,10 +392,15 @@
 /* ── Mouvement réduit : aucune transition dans cette feuille (DESIGN §7, §10) ── */
 @media (prefers-reduced-motion: reduce) {
   .mh-cg-tab,
-  .mh-cg-tile,
+  .mh-cg-tile::before,
+  .mh-cg-tile::after,
+  .mh-cg-thumb,
+  .mh-cg-screen *::before,
   .mh-cg-back,
   .mh-cg-viewer-button,
   .mh-cg-viewer-image {
     transition: none;
   }
 }
+
+.mh-cg-screen.mh-cg-screen.mh-cg-screen.mh-cg-screen.mh-cg-screen.mh-cg-screen .mh-cg-back:is(:hover, :focus) { text-shadow: var(--mh-glow); }

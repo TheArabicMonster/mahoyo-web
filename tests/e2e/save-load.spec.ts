@@ -29,6 +29,7 @@ test.describe("Écrans de sauvegarde et de chargement (#196)", () => {
 
     await openSaveScreen(page);
     const slot3 = page.locator("[data-slot='3']");
+    await slot3.locator(".mh-sl-row").click();
     await slot3.locator(".mh-sl-save").click();
     await expect(page.locator("#ui-toast")).toContainText("Sauvegardé");
     // L'écran se rafraîchit : la fiche est pleine, avec titre de scène et date au format de l'original.
@@ -46,6 +47,7 @@ test.describe("Écrans de sauvegarde et de chargement (#196)", () => {
     await page.reload();
     await page.locator("[data-entry='load']").click();
     const loaded = page.locator("[data-slot='3']");
+    await loaded.locator(".mh-sl-row").click();
     await expect(loaded.locator(".mh-sl-scene")).toHaveText(title);
     await expect(loaded.locator(".mh-sl-comment")).toHaveValue("Avant le choix");
     await expect(loaded.locator(".mh-sl-lock input")).toBeChecked();
@@ -64,6 +66,16 @@ test.describe("Écrans de sauvegarde et de chargement (#196)", () => {
     await expect(page.locator(".mh-stage-partbg")).toBeVisible();
   });
 
+  test("le survol ne déplace ni le focus ni l'aperçu", async ({ page }) => {
+    await page.goto("/");
+    await page.locator("[data-entry='load']").click();
+    const auto = page.locator("[data-slot='auto']");
+    await auto.focus();
+    await page.locator("[data-slot='2'] .mh-sl-row").hover();
+    await expect(auto).toBeFocused();
+    await expect(auto).toHaveAttribute("aria-current", "true");
+  });
+
   test("navigation entre pages, clavier, et géométrie à 1280×720 sans débordement", async ({ page }) => {
     await page.goto("/");
     await page.locator("[data-entry='load']").click();
@@ -77,13 +89,13 @@ test.describe("Écrans de sauvegarde et de chargement (#196)", () => {
     await page.keyboard.press("PageUp");
     await expect(page.locator(".mh-sl-page[aria-current='page']")).toHaveText("14");
 
-    // Flèches dans la grille puis Échap.
+    // Flèches dans la liste puis Échap.
     await page.locator(".mh-sl-page").nth(0).click();
     await page.locator("[data-slot='auto']").focus();
-    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowDown");
     await expect(page.locator("[data-slot='quick']")).toBeFocused();
     await page.keyboard.press("ArrowDown");
-    await expect(page.locator("[data-slot='2']")).toBeFocused();
+    await expect(page.locator("[data-slot='1']")).toBeFocused();
 
     const geo = await page.evaluate(() => {
       const vp = document.querySelector("#viewport")!.getBoundingClientRect();
@@ -91,7 +103,7 @@ test.describe("Écrans de sauvegarde et de chargement (#196)", () => {
         const b = el.getBoundingClientRect();
         return { l: b.left - vp.left, t: b.top - vp.top, r: b.right - vp.left, b: b.bottom - vp.top, w: b.width, h: b.height };
       };
-      const cards = [...document.querySelectorAll(".mh-sl-card")].map(rel);
+      const cards = [...document.querySelectorAll(".mh-sl-row")].map(rel);
       const screen = document.querySelector(".mh-sl") as HTMLElement;
       return {
         vp: { w: vp.width, h: vp.height },
@@ -105,17 +117,17 @@ test.describe("Écrans de sauvegarde et de chargement (#196)", () => {
     });
     expect(geo.night).toBe(true);
     expect(geo.cards).toHaveLength(8);
-    // Fiches de 497 × 135 px dans le repère logique 1280×720, 2 colonnes × 4 lignes.
+    // Lignes de 500 × 66 px dans le repère logique 1280×720, une colonne de 8.
     for (const c of geo.cards) {
-      expect(Math.abs(c.w - 497)).toBeLessThanOrEqual(2);
-      expect(Math.abs(c.h - 135)).toBeLessThanOrEqual(2);
+      expect(Math.abs(c.w - 500)).toBeLessThanOrEqual(2);
+      expect(Math.abs(c.h - 66)).toBeLessThanOrEqual(2);
       expect(c.l).toBeGreaterThanOrEqual(0);
       expect(c.r).toBeLessThanOrEqual(geo.vp.w);
       expect(c.t).toBeGreaterThanOrEqual(0);
       expect(c.b).toBeLessThanOrEqual(geo.vp.h);
     }
-    expect(new Set(geo.cards.map((c) => Math.round(c.l))).size).toBe(2);
-    expect(new Set(geo.cards.map((c) => Math.round(c.t))).size).toBe(4);
+    expect(new Set(geo.cards.map((c) => Math.round(c.l))).size).toBe(1);
+    expect(new Set(geo.cards.map((c) => Math.round(c.t))).size).toBe(8);
     expect(geo.pager.b).toBeLessThanOrEqual(geo.vp.h);
     expect(geo.back.b).toBeLessThanOrEqual(geo.vp.h);
     expect(geo.back.r).toBeLessThanOrEqual(geo.vp.w);
@@ -126,4 +138,34 @@ test.describe("Écrans de sauvegarde et de chargement (#196)", () => {
     await page.keyboard.press("Escape");
     await expect(page.locator(".mh-sl")).toHaveCount(0);
   });
+});
+
+test("en portrait, la pagination au clavier garde le numéro sélectionné à l’écran", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.locator('[data-entry="load"]').click();
+  await page.locator(".mh-sl-page").first().click();
+  for (let n = 1; n < 12; n++) await page.keyboard.press("ArrowRight");
+  const selected = page.locator('.mh-sl-page[aria-current="page"]');
+  await expect(selected).toHaveText("12");
+  await expect(selected).toBeFocused();
+  await expect(selected).toBeInViewport({ ratio: 0.9 });
+});
+
+test("en portrait, la vignette d’une fiche pleine ne recouvre pas ses informations", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/");
+  await page.locator(".mh-ui-new-game").click();
+  await expect(page.locator("#textbox-indicator")).toBeVisible({ timeout: 20000 });
+  await openSaveScreen(page);
+  const slot = page.locator("[data-slot='1']");
+  await slot.locator(".mh-sl-row").click();
+  await slot.locator(".mh-sl-save").click();
+  await expect(slot.locator("time")).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await slot.scrollIntoViewIfNeeded();
+  const thumb = await slot.locator(".mh-sl-thumb").boundingBox();
+  const info = await slot.locator(".mh-sl-info").boundingBox();
+  expect(thumb && info).toBeTruthy();
+  expect(thumb!.x + thumb!.width).toBeLessThanOrEqual(info!.x + 0.5);
 });

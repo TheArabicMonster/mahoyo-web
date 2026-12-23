@@ -50,7 +50,7 @@ describe("@shake — parse et runtime", () => {
 @shake
 @pg
     `);
-    expect(shake).toEqual({ kind: "shake", vmax: 1, hmax: 0, cycle: 150, time: 3000 });
+    expect(shake).toEqual({ kind: "shake", vmax: 1, hmax: 0, cycle: 150, time: 3000, storage: "有珠制服04b(近)" });
     // Défauts de `shakePropInfo` : vmax=10, hmax=0, cycle=300, time absent (= continu).
     expect(shakeDefaults).toEqual({ kind: "shake", vmax: 10, hmax: 0, cycle: 300 });
   });
@@ -77,6 +77,7 @@ describe("@swing / @stopswing — parse et runtime", () => {
     // `vmax`/`hmax`/`cycle` ne sont pas des paramètres de swing : ignorés, défauts du moteur.
     expect(corpus).toEqual({
       kind: "swing",
+      storage: "im18ハンプティ",
       minCycle: 1000,
       maxCycle: 2000,
       minVibration: 5,
@@ -85,6 +86,7 @@ describe("@swing / @stopswing — parse et runtime", () => {
     });
     expect(custom).toEqual({
       kind: "swing",
+      page: "back",
       minCycle: 150,
       maxCycle: 1000,
       minVibration: 0,
@@ -96,14 +98,14 @@ describe("@swing / @stopswing — parse et runtime", () => {
   it("émet screenShake puis l'arrêt (null) sur @stopswing", () => {
     const events = runPage(`
 *page0|
-@swing page=back minCycle=150 maxCycle=1000 minVibration=0 maxVibration=1
+@swing minCycle=150 maxCycle=1000 minVibration=0 maxVibration=1
 @stopswing
 @pg
     `);
     const shakes = events.filter((event) => event.kind === "screenShake");
     expect(shakes).toHaveLength(2);
     expect(shakes[0]).toMatchObject({ kind: "screenShake", shake: { mode: "swing", time: null } });
-    expect(shakes[1]).toEqual({ kind: "screenShake", shake: null });
+    expect(shakes[1]).toEqual({ kind: "screenShake", shake: null, mode: "swing" });
   });
 });
 
@@ -188,35 +190,93 @@ describe("@focusline / @stopfocusline / @clearfocusline — parse et runtime", (
       color: "#ffffff",
       opacity: 80 / 255,
       status: "play",
+      page: "back",
     });
   });
 
-  it("émet un effet focusline persistant, puis stop/clear retirent l'effet", () => {
-    const start = runPage(`
+  const kinds = <T extends RenderEvent["kind"]>(events: readonly RenderEvent[], kind: T) =>
+    events.filter((event): event is Extract<RenderEvent, { kind: T }> => event.kind === kind);
+
+  it("émet les lignes persistantes, puis @stopfocusline les retire", () => {
+    const events = runPage(`
 *page0|
 @focusline cmin=200 cmax=421 emax=1800 color=16777215 opacity=80 status=play
+@stopfocusline
 @pg
     `);
-    const effect = findEvent(start, "effect");
-    expect(effect?.effect?.kind).toBe("focusline");
-    if (effect?.effect?.kind !== "focusline") return;
-    expect(effect.effect).toMatchObject({ cx: 512, cy: 288, minLength: 200, maxLength: 421, opacity: 80 / 255 });
-    expect(effect.effect.appear).toBe(2000);
+    const [start, stop] = kinds(events, "focusline");
+    expect(start?.focusline).toMatchObject({ cx: 512, cy: 288, minLength: 200, maxLength: 421, appear: 2000 });
+    expect(stop).toEqual({ kind: "focusline", focusline: null });
+  });
 
-    const runtime = new Runtime(parse(lex(`*page0|
-@focusline status=play
-@stopfocusline
-@clearfocusline
+  it("@stopfocusline et @clearfocusline laissent le bruit actif", () => {
+    for (const command of ["@stopfocusline", "@clearfocusline", "@focusline status=stop"]) {
+      const events = runPage(`*page0|
+@noise opacity=40
+@focusline
+${command}
 @pg
-    `)));
-    const events: RenderEvent[] = [];
-    for (let i = 0; i < 10; i++) {
-      const step = runtime.step();
-      events.push(...step.events);
-      if (step.stop.kind === "end" || step.stop.kind === "click") break;
+      `);
+      expect(kinds(events, "effect")).toHaveLength(1);
+      expect(kinds(events, "focusline").at(-1)).toEqual({ kind: "focusline", focusline: null });
     }
-    const effectEvents = events.filter((event) => event.kind === "effect");
-    expect(effectEvents[0]).toMatchObject({ kind: "effect", effect: { kind: "focusline" } });
-    expect(effectEvents.at(-1)).toEqual({ kind: "effect", effect: null });
+  });
+
+  it("page=back : invisible jusqu'à l'échange des pages, sans recopie par backlay", () => {
+    const events = runPage(`*page0|
+@focusline page=back
+@backlay
+@trans time=100 method=crossfade
+@pg
+    `);
+    expect(kinds(events, "focusline")).toHaveLength(0);
+    expect(kinds(events, "scene").at(-1)?.scene.focusline).toBeDefined();
+  });
+});
+
+describe("secousses d'un calque (getTargetLayers)", () => {
+  const run = (body: string) =>
+    runPage(`*page0|
+@fg page=fore storage=a(近)|x center=100 vcenter=100
+${body}
+@pg
+    `).filter((event) => event.kind === "screenShake");
+
+  it("vise le sprite par storage, expression ignorée ; cible absente = rien", () => {
+    const [shake, swing] = run("@shake storage=a(近)|x time=100 intime=50\n@swing storage=a(近)|y");
+    expect(shake).toMatchObject({ target: expect.any(String), shake: { mode: "shake", intime: 50 } });
+    expect(swing).toMatchObject({ target: (shake as { target?: string }).target, shake: { mode: "swing" } });
+    expect(run("@shake storage=absent")).toEqual([]);
+  });
+
+  it("@removeaction : liste de storages, arrêt des secousses ; sans cible, rien n'est annulé", () => {
+    const events = runPage(`*page0|
+@fg page=fore storage=a center=100 vcenter=100
+@fg page=fore storage=b center=200 vcenter=100
+@removeaction
+@removeaction pege=fore storage=a,b
+@pg
+    `);
+    const stops = events.filter((event) => event.kind === "stopAnimation");
+    expect(stops).toHaveLength(2);
+    expect(stops.every((event) => event.kind === "stopAnimation" && event.target !== undefined)).toBe(true);
+    expect(events.filter((event) => event.kind === "screenShake")).toHaveLength(2);
+  });
+});
+
+describe("@action accel", () => {
+  it("accel négatif = décélération, positif = accélération, sur le segment en mouvement", () => {
+    const run = (accel: string) => {
+      const events = runPage(`*page0|
+@fg page=fore storage=a center=100 vcenter=100
+@action storage=a startx=0 x=50 time=700 delay=10 ${accel}
+@pg
+      `);
+      const animate = events.find((event) => event.kind === "animate");
+      return animate?.kind === "animate" ? animate.def.keyframes.map((k) => k.accel) : [];
+    };
+    expect(run("accel=-2")).toEqual([0, 3, 0]);
+    expect(run("accel=5")).toEqual([0, 2, 0]);
+    expect(run("")).toEqual([0, 0, 0]);
   });
 });

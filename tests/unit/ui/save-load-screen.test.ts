@@ -114,22 +114,23 @@ describe("SaveLoadScreen", () => {
       expect(card.querySelector(".mh-sl-scene")!.textContent).toBe("Scène locale");
       expect(card.querySelector("time")!.textContent).toBe("2025/03/09 14:05:07");
       expect((card.querySelector(".mh-sl-comment") as HTMLInputElement).value).toBe("mon note");
-      expect(card.querySelector(".mh-sl-lock")!.textContent).toContain("Verr.");
+      expect(card.querySelector(".mh-sl-lock")!.textContent).toContain("Verrouiller");
       expect(card.querySelector(".mh-sl-delete")!.getAttribute("aria-label")).toBe("Supprimer : Slot 1");
       expect(card.querySelector(".mh-sl-load")!.getAttribute("aria-label")).toBe("Charger : Slot 1");
     });
 
-    it("sans titre de scène, retombe sur le nom du fichier", () => {
+    it("sans titre de scène, n'affiche aucun nom de fichier", () => {
       const { q } = setup("load", [full(1, { sceneTitle: undefined })]);
-      expect(q("[data-slot='1'] .mh-sl-scene")!.textContent).toBe("a.ks");
+      expect(q("[data-slot='1'] .mh-sl-scene")!.textContent).toBe("Scène sans titre");
+      expect(q("[data-slot='1']")!.textContent).not.toContain("a.ks");
     });
 
-    it("emplacement vide en chargement : cadre sans contenu ni bouton", () => {
+    it("emplacement vide en chargement : repère lisible sans action", () => {
       const { q } = setup("load", []);
       const card = q("[data-slot='3']")!;
       expect(card.classList.contains("mh-sl-card--empty")).toBe(true);
       expect(card.querySelector("button, input, img, time")).toBeNull();
-      expect(card.textContent).toBe("");
+      expect(card.textContent).toBe("Slot 3 : vide");
       expect(card.getAttribute("aria-label")).toBe("Slot 3 : vide");
     });
 
@@ -153,7 +154,7 @@ describe("SaveLoadScreen", () => {
       expect(q(".mh-sl-title")!.textContent).toBe("Load");
       expect(q("[data-slot='1'] .mh-sl-load")!.textContent).toBe("Load");
       expect(q(".mh-sl-back")!.textContent).toBe("Back");
-      expect(q(".mh-sl-subtitle")!.getAttribute("aria-hidden")).toBe("true");
+      expect(q(".mh-sl-subtitle")).toBeNull();
     });
   });
 
@@ -214,6 +215,7 @@ describe("SaveLoadScreen", () => {
       box.dispatchEvent(new Event("change", { bubbles: true }));
       expect(commands.updateSave).toHaveBeenCalledWith(2, { locked: true });
       expect((q("[data-slot='2'] .mh-sl-delete") as HTMLButtonElement).disabled).toBe(true);
+      expect(q("[data-slot='2'] .mh-sl-lock-text")!.textContent).toBe("Verrouillé");
       box.checked = false;
       box.dispatchEvent(new Event("change", { bubbles: true }));
       expect(commands.updateSave).toHaveBeenLastCalledWith(2, { locked: false });
@@ -255,21 +257,30 @@ describe("SaveLoadScreen", () => {
       expect(qa("article").map((c) => c.tabIndex)).toEqual([0, -1, -1, -1, -1, -1, -1, -1]);
     });
 
-    it("les flèches déplacent le focus dans la grille 2 × 4", () => {
-      const { qa, key } = setup("load", []);
+    it("haut / bas parcourent la liste, droite et gauche vont à l'action principale et reviennent", () => {
+      const { qa, key } = setup("save", []);
       const cards = () => qa("article");
       cards()[0]!.focus();
+      for (let i = 0; i < 10; i++) key(document.activeElement!, "ArrowDown");
+      expect(document.activeElement).toBe(cards()[7]);
+      key(document.activeElement!, "ArrowUp");
+      expect(document.activeElement).toBe(cards()[6]);
       key(document.activeElement!, "ArrowRight");
-      expect(document.activeElement).toBe(cards()[1]);
-      key(document.activeElement!, "ArrowDown");
-      expect(document.activeElement).toBe(cards()[3]);
+      expect(document.activeElement).toBe(cards()[6]!.querySelector(".mh-sl-save"));
       key(document.activeElement!, "ArrowLeft");
-      expect(document.activeElement).toBe(cards()[2]);
-      key(document.activeElement!, "ArrowUp");
-      expect(document.activeElement).toBe(cards()[0]);
-      key(document.activeElement!, "ArrowUp");
-      expect(document.activeElement).toBe(cards()[0]);
-      expect(cards().map((c) => c.tabIndex)).toEqual([0, -1, -1, -1, -1, -1, -1, -1]);
+      expect(document.activeElement).toBe(cards()[6]);
+      expect(cards().map((c) => c.tabIndex)).toEqual([-1, -1, -1, -1, -1, -1, 0, -1]);
+    });
+
+    it("un clic choisit l'emplacement dont le détail est affiché, un double clic l'ouvre", async () => {
+      const { q, qa, commands } = setup("load", [full(1), full(2, { timestamp: TS + 1000 })]);
+      const selected = () => qa(".mh-sl-card--selected").map((c) => c.dataset.slot);
+      expect(selected()).toEqual(["2"]); // la plus récente à l'ouverture
+      q("[data-slot='1'] .mh-sl-row")!.click();
+      expect(selected()).toEqual(["1"]);
+      expect(q("[data-slot='1']")!.getAttribute("aria-current")).toBe("true");
+      q("[data-slot='1'] .mh-sl-row")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      await vi.waitFor(() => expect(commands.load).toHaveBeenCalledWith(1));
     });
 
     it("Entrée sur une fiche pleine la charge (après confirmation)", async () => {

@@ -4,8 +4,8 @@
  * Écran de galerie ouvert depuis le sous-menu Extra du titre : grille responsive (2 à 4 colonnes),
  * vignettes calculées **à l'exécution** depuis les assets de l'utilisateur (aucune miniature
  * commitée), libellé « image non affichée » pour une CG verrouillée, visionneuse plein écran avec
- * zoom et navigation précédent/suivant, navigation clavier et sélection sans couleur seule (bord
- * épais + marqueur).
+ * zoom et navigation précédent/suivant, navigation clavier et sélection marquée par la feuille
+ * (forme, pas seulement la couleur ; aucun cadre).
  *
  * Module autonome : il ne connaît ni le gestionnaire d'UI ni le player. L'appelant fournit le
  * catalogue (dérivé du manifeste d'assets, voir `buildCgCatalog`), l'ensemble des clés déjà vues
@@ -143,6 +143,25 @@ function h<K extends keyof HTMLElementTagNameMap>(
   return el;
 }
 
+function icon(path: string): SVGSVGElement {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("class", "mh-cg-icon");
+  const shape = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  shape.setAttribute("d", path);
+  svg.appendChild(shape);
+  return svg;
+}
+
+const ICONS = {
+  back: "M14 6l-6 6 6 6",
+  next: "M10 6l6 6-6 6",
+  zoomOut: "M5 12h14",
+  zoomIn: "M5 12h14M12 5v14",
+  lock: "M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3",
+};
+
 function button(cls: string, label: string, ariaLabel?: string): HTMLButtonElement {
   const btn = h("button", cls, label);
   btn.type = "button";
@@ -219,7 +238,8 @@ export function createCgMode(options: CgModeOptions): CgMode {
   const footer = h("footer", "mh-cg-footer");
   const back = button("mh-cg-back", t("common.back"));
   back.addEventListener("click", () => onClose());
-  footer.appendChild(back);
+  back.prepend(icon(ICONS.back));
+  footer.append(back, h("kbd", "mh-cg-esc", t("slot.escKey")));
   screen.appendChild(footer);
 
   // ── Visionneuse plein écran ──
@@ -236,12 +256,12 @@ export function createCgMode(options: CgModeOptions): CgMode {
   const viewerFrame = h("div", "mh-cg-viewer-frame");
   viewerFrame.appendChild(viewerImage);
   const viewerBar = h("div", "mh-cg-viewer-bar");
-  const prev = button("mh-cg-viewer-button mh-cg-viewer-prev", "‹", t("cg.viewer.prev"));
-  const zoomOut = button("mh-cg-viewer-button", "−", t("cg.viewer.zoomOut"));
+  const prev = button("mh-cg-viewer-button mh-cg-viewer-prev", "", t("cg.viewer.prev"));
+  const zoomOut = button("mh-cg-viewer-button", "", t("cg.viewer.zoomOut"));
   // Le nom accessible contient le texte visible (axe `label-content-name-mismatch`, WCAG SC 2.5.3).
   const zoomReset = button("mh-cg-viewer-button", "1:1", `1:1 — ${t("cg.viewer.zoomReset")}`);
-  const zoomIn = button("mh-cg-viewer-button", "+", t("cg.viewer.zoomIn"));
-  const next = button("mh-cg-viewer-button mh-cg-viewer-next", "›", t("cg.viewer.next"));
+  const zoomIn = button("mh-cg-viewer-button", "", t("cg.viewer.zoomIn"));
+  const next = button("mh-cg-viewer-button mh-cg-viewer-next", "", t("cg.viewer.next"));
   const close = button(
     "mh-cg-viewer-button mh-cg-viewer-close",
     t("common.back"),
@@ -249,7 +269,12 @@ export function createCgMode(options: CgModeOptions): CgMode {
   );
   const caption = h("p", "mh-cg-viewer-caption");
   caption.setAttribute("aria-live", "polite");
-  viewerBar.append(prev, zoomOut, zoomReset, zoomIn, next, caption, close);
+  prev.append(icon(ICONS.back));
+  next.append(icon(ICONS.next));
+  zoomOut.append(icon(ICONS.zoomOut));
+  zoomIn.append(icon(ICONS.zoomIn));
+  close.prepend(icon(ICONS.back));
+  viewerBar.append(prev, zoomOut, zoomReset, zoomIn, next, caption, close, h("kbd", "mh-cg-esc", t("slot.escKey")));
   viewer.append(viewerFrame, viewerBar);
   screen.appendChild(viewer);
 
@@ -389,7 +414,7 @@ export function createCgMode(options: CgModeOptions): CgMode {
         tile.appendChild(label);
         const mark = h("span", "mh-cg-tile-lock-marker");
         mark.setAttribute("aria-hidden", "true");
-        mark.textContent = "×";
+        mark.append(icon(ICONS.lock));
         tile.appendChild(mark);
       }
       tile.addEventListener("click", () => {

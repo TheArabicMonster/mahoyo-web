@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openConfirmDialog, type ConfirmDialog, type ConfirmDialogOptions } from "@/ui/confirm-dialog.js";
+import { t } from "@/ui/i18n.js";
 
 /** HUD-05 (#190) : boîte de confirmation autonome (jsdom : comportement et sémantique, pas la mise en page). */
 
@@ -47,14 +48,16 @@ describe("openConfirmDialog", () => {
       b.close(false);
     });
 
-    it("les boutons sont natifs, Oui à gauche puis Non à droite, et les volutes sont décoratives", () => {
+    it("les boutons sont natifs, Oui à gauche puis Non à droite, icônes et rappel Échap décoratifs", () => {
       open();
       const buttons = [...parent.querySelectorAll("button")];
       expect(buttons.map((b) => b.textContent)).toEqual(["Oui", "Non"]);
       expect(buttons.every((b) => b.type === "button")).toBe(true);
-      const corners = [...parent.querySelectorAll(".mh-ui-confirm-corner")];
-      expect(corners).toHaveLength(4);
-      expect(corners.every((c) => c.getAttribute("aria-hidden") === "true")).toBe(true);
+      expect(buttons.every((b) => b.querySelector("svg")!.getAttribute("aria-hidden") === "true")).toBe(true);
+      expect(q(".mh-ui-confirm-no").getAttribute("aria-keyshortcuts")).toBe("Escape");
+      const esc = q(".mh-ui-confirm-kbd");
+      expect(esc.textContent).toBe("Échap");
+      expect(esc.getAttribute("aria-hidden")).toBe("true");
     });
 
     it("se monte dans le parent et se retire à la fermeture", () => {
@@ -62,6 +65,39 @@ describe("openConfirmDialog", () => {
       expect(parent.contains(d.element)).toBe(true);
       d.close(true);
       expect(parent.contains(d.element)).toBe(false);
+    });
+  });
+
+  describe("libellés d'action", () => {
+    const labels = () => [...parent.querySelectorAll("button")].map((b) => b.textContent);
+
+    it.each([
+      ["returnToTitle", ["Quitter", "Rester"]],
+      ["overwriteSave", ["Écraser", "Retour"]],
+      ["deleteSave", ["Supprimer", "Retour"]],
+      ["load", ["Charger", "Retour"]],
+      ["skipRead", ["Passer", "Lire normalement"]],
+      ["reset", ["Réinitialiser", "Retour"]],
+      ["replay", ["Rejouer", "Retour"]],
+    ] as const)("tire les libellés de l'action : %s", (action, expected) => {
+      open({ action, yesLabel: undefined, noLabel: undefined });
+      expect(labels()).toEqual(expected);
+    });
+
+    it("sans action, reste sur Oui / Non quelle que soit la question", () => {
+      open({ message: t("confirm.deleteSave"), yesLabel: undefined, noLabel: undefined });
+      expect(labels()).toEqual(["Oui", "Non"]);
+    });
+
+    it("respecte des libellés propres à l'appelant", () => {
+      open({ action: "deleteSave", yesLabel: "Effacer", noLabel: "Garder" });
+      expect(labels()).toEqual(["Effacer", "Garder"]);
+    });
+
+    it("distingue l'action sans perte de l'action destructrice", () => {
+      open({ defaultButton: "yes" }).close(false);
+      open({ defaultButton: "no" });
+      expect(q(".mh-ui-confirm-yes").classList.contains("is-danger")).toBe(true);
     });
   });
 
@@ -233,23 +269,15 @@ describe("confirm-dialog.css", () => {
     expect(css).not.toMatch(/^\s*--mh-[a-z0-9-]+\s*:/m);
   });
 
-  it("lit les couleurs du design dans les tokens", () => {
-    for (const token of [
-      "--mh-dialog-top",
-      "--mh-dialog-bottom",
-      "--mh-dialog-border",
-      "--mh-dialog-ornament",
-      "--mh-pill-on",
-      "--mh-pill-off",
-    ]) {
+  it("lit les couleurs et les rayons dans les tokens du socle", () => {
+    for (const token of ["--mh-theme-ink", "--mh-theme-solid", "--mh-theme-accent", "--mh-theme-danger", "--mh-radius-control"]) {
       expect(css).toContain(`var(${token})`);
     }
   });
 
-  it("dimensionne la boîte à 390x164 (585x246 @1080 converti en @720) avec un bord de 2 px", () => {
-    expect(css).toMatch(/width:\s*390px/);
-    expect(css).toMatch(/min-height:\s*164px/);
-    expect(css).toMatch(/border:\s*2px solid var\(--mh-dialog-border\)/);
+  it("est un bandeau collé en bas, sur toute la largeur", () => {
+    expect(css).toMatch(/align-items:\s*flex-end/);
+    expect(css).toMatch(/\.mh-ui-confirm-box\s*\{[^}]*width:\s*100%/);
   });
 
   it("la durée d'ouverture vient de --mh-dur-fast, qui tombe à 0 sous prefers-reduced-motion", () => {
@@ -260,12 +288,12 @@ describe("confirm-dialog.css", () => {
   });
 
   it("garantit des cibles de 44 px sur écran tactile", () => {
-    const coarse = css.slice(css.indexOf("@media (pointer: coarse)", css.indexOf(".mh-ui-confirm-pill:focus-visible")));
-    expect(coarse).toMatch(/height:\s*44px/);
+    expect(css).toMatch(/@media \(pointer: coarse\)[\s\S]*min-height:\s*44px/);
   });
 
-  it("garde un contour de focus visible", () => {
-    expect(css).toMatch(/:focus-visible\s*\{[^}]*outline:\s*var\(--mh-focus-width, 2px\) solid var\(--mh-focus\)/);
+  it("marque le focus par la surbrillance, sans cadre (contour réservé aux couleurs forcées)", () => {
+    expect(css).toMatch(/:enabled:is\(:hover, :focus\)\s*\{[^}]*var\(--mh-glow\)/);
+    expect(css).toMatch(/@media \(forced-colors: active\)[\s\S]*solid Highlight/);
   });
 });
 

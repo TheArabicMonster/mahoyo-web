@@ -84,10 +84,10 @@
   /* Mouvement */
   --mh-dur-fast: 150ms;
   --mh-dur-menu: 270ms;
-  --mh-dur-fade-out: 150ms;
-  --mh-dur-fade-in: 250ms;
-  --mh-dur-scene-out: 300ms;
-  --mh-dur-scene-in: 200ms;
+  --mh-dur-fade-out: 400ms;
+  --mh-dur-fade-in: 800ms;
+  --mh-dur-scene-out: 1200ms;
+  --mh-dur-scene-in: 850ms;
   --mh-ease: linear;
   /* Courbes et durées des animations d'interface (#99) : fondu/entrée des écrans et listes.
      Les transitions d'histoire (scène, dialogue) gardent --mh-ease et leurs durées mesurées. */

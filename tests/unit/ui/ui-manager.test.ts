@@ -278,7 +278,7 @@ describe("DomUIManager", () => {
       { screen: "save", slots: [{ id: 1, data: slotData }, { id: 2, data: null }] },
       { screen: "load", slots: [{ id: 1, data: slotData }] },
       { screen: "settings", settings, availableLanguages: ["ja", "fr"] },
-      { screen: "backlog", entries: [{ text: "t1" }, { text: "t2", voice: "v" }] },
+      { screen: "backlog", entries: [{ text: "t1" }, { text: "t2", voices: ["v"] }] },
       {
         screen: "flowchart",
         scripts,
@@ -389,16 +389,13 @@ describe("DomUIManager", () => {
     });
     it("settings : le sélecteur de langue ne propose que les langues disponibles", () => {
       ui.show({ screen: "settings", settings, availableLanguages: ["ja", "fr"] });
-      (q('[data-tab="message"]') as HTMLButtonElement).click();
-      const options = [...root.querySelectorAll<HTMLOptionElement>('select[name="language"] option')].map(
-        (o) => o.value,
-      );
+      const options = [...root.querySelectorAll<HTMLButtonElement>('button[name="language"]')].map((o) => o.value || o.dataset.value);
       expect(options).toEqual(["ja", "fr"]);
       expect(options).not.toContain("en");
     });
-    it("settings : quatre onglets et leurs contrôles (#177)", () => {
+    it("settings : cinq catégories et leurs contrôles (#177)", () => {
       ui.show({ screen: "settings", settings, availableLanguages: ["ja", "fr"] });
-      expect(qa(".mh-ui-tab")).toHaveLength(4);
+      expect(qa(".mh-ui-tab")).toHaveLength(5);
       (q('[data-tab="message"]') as HTMLButtonElement).click();
       expect(root.textContent).toContain("Vitesse des scènes non lues");
       (q('[data-tab="shortcuts"]') as HTMLButtonElement).click();
@@ -591,11 +588,12 @@ describe("DomUIManager", () => {
     it("par défaut, les écrans sont en français", () => {
       ui.show({ screen: "pause" });
       expect(qa(".mh-sysmenu-entry").map((b) => b.textContent)).toEqual([
-        "Sauvegarder", "Charger", "Config", "Auto", "Skip", "Historique", "Flowchart", "Masquer", "Plein écran", "Titre",
+        "Reprendre", "Sauvegarder", "Charger", "Historique", "Flowchart", "Réglages", "Lecture auto", "Avance rapide",
+        "Masquer le texte", "Plein écran", "Écran titre",
       ]);
-      expect(q(".mh-sysmenu-back")!.textContent).toBe("Retour");
+      expect(q(".mh-sysmenu-back")!.textContent).toBe("Reprendre");
       ui.show({ screen: "title", scripts, hasContinue: true });
-      expect(q(".mh-ui-new-game")!.textContent).toBe("Start");
+      expect(q(".mh-ui-new-game")!.textContent).toBe("Nouvelle partie");
       expect(q(".mh-ui-continue")!.textContent).toBe("Continuer");
     });
 
@@ -604,18 +602,18 @@ describe("DomUIManager", () => {
       setUiLanguage("en");
       expect(q("#ui-overlay")!.lang).toBe("en");
       expect(document.documentElement.lang).toBe("en");
-      expect(q(".mh-sysmenu-back")!.textContent).toBe("Back");
+      expect(q(".mh-sysmenu-back")!.textContent).toBe("Resume");
       expect(q('[data-entry="backlog"]')!.textContent).toBe("History");
       setUiLanguage("ja");
       expect(q("#ui-overlay")!.lang).toBe("ja");
-      expect(q(".mh-sysmenu-back")!.textContent).toBe("戻る");
+      expect(q(".mh-sysmenu-back")!.textContent).toBe("再開");
       expect(q('[data-entry="backlog"]')!.textContent).toBe("履歴");
     });
 
     it("l'écran de configuration, les emplacements et la confirmation suivent la langue", async () => {
       setUiLanguage("en");
       ui.show({ screen: "settings", settings, availableLanguages: ["ja", "en", "fr"] });
-      expect(q(".mh-ui-tab[data-tab='system']")!.textContent).toBe("System");
+      expect(q(".mh-ui-tab[data-tab='system']")!.textContent).toBe("Text");
       expect(q(".mh-ui-reset")!.textContent).toBe("Restore defaults");
       ui.show({ screen: "save", slots: [{ id: 3, data: slotData }, { id: "quick", data: null }] });
       expect(q(".mh-sl-title")!.textContent).toBe("Save");
@@ -625,14 +623,13 @@ describe("DomUIManager", () => {
       q("[data-slot='3'] .mh-sl-load")!.click();
       await vi.waitFor(() => expect(q(".mh-ui-confirm-message")).not.toBeNull());
       expect(q(".mh-ui-confirm-message")!.textContent).toBe("Load “Slot 3”?");
-      expect(q(".mh-ui-confirm-yes")!.textContent).toBe("Yes");
+      expect(q(".mh-ui-confirm-yes")!.textContent).toBe("Load");
     });
 
     it("les noms de langue restent dans leur propre langue", () => {
       setUiLanguage("en");
       ui.show({ screen: "settings", settings, availableLanguages: ["ja", "en", "fr"] });
-      q(".mh-ui-tab[data-tab='message']")!.click();
-      expect(qa("select[name='language'] option").map((o) => o.textContent)).toEqual(["日本語", "English", "Français"]);
+      expect(qa("button[name='language']").map((o) => o.textContent)).toEqual(["日本語", "English", "Français"]);
     });
 
     it("dispose restaure lang du document", () => {

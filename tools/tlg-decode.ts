@@ -6,8 +6,8 @@
  *    (u32 LE), image TLG interne, puis tags éventuels (ignorés) ;
  *  - `TLG5.0` (« raw ») : image découpée en bandes de `blockHeight` lignes, chaque
  *    composante (B, G, R, [A]) compressée par LZSS (fenêtre de 4096 octets) ;
- *  - `TLG6.0` : reconnu mais non décodé (Golomb-Rice + prédicteurs), voir
- *    `TlgUnsupportedError`. Utiliser `--tlg-cmd` avec un convertisseur externe.
+ *  - `TLG6.0` (« raw ») : blocs de 8×8 pixels, résidus codés en Golomb-Rice, prédicteur MED ou
+ *    moyenne et décorrélation des couleurs par bloc.
  *
  * Le décodeur ne produit que des pixels RGBA 8 bits ; `encodePng` les écrit en PNG
  * avec le zlib de Node (aucune dépendance lourde).
@@ -23,7 +23,7 @@ export type TlgImage = {
   rgba: Uint8Array;
 };
 
-/** Format reconnu mais non pris en charge par ce décodeur (ex. TLG6). */
+/** Format reconnu mais non pris en charge par ce décodeur (ex. TLG6 à table de Golomb externe). */
 export class TlgUnsupportedError extends Error {
   constructor(message: string) {
     super(message);
@@ -208,7 +208,219 @@ function decodeTlg5(buf: Uint8Array, offset: number): TlgImage {
   return { width, height, channels, rgba };
 }
 
-/** Décode un fichier TLG (TLG0.0 enveloppant du TLG5, ou TLG5 direct). */
+// ── TLG6 ──
+
+/** Longueurs de plages de la table Golomb (4 contextes, 9 paramètres `k`, somme 1024). */
+const TLG6_GOLOMB_RUNS: readonly (readonly number[])[] = [
+  [3, 7, 15, 27, 63, 108, 223, 448, 130],
+  [3, 5, 13, 24, 51, 95, 192, 384, 257],
+  [2, 5, 12, 21, 39, 86, 155, 320, 384],
+  [2, 3, 9, 18, 33, 61, 129, 258, 511],
+];
+const TLG6_GOLOMB_N = 4;
+const TLG6_BLOCK = 8;
+
+/** `table[n * 1024 + a]` = nombre de bits bas `k` du code de Golomb-Rice. */
+const TLG6_GOLOMB_K: Uint8Array = (() => {
+  const table = new Uint8Array(TLG6_GOLOMB_N * 1024);
+  TLG6_GOLOMB_RUNS.forEach((runs, n) => {
+    let a = 0;
+    runs.forEach((run, k) => {
+      table.fill(k, n * 1024 + a, n * 1024 + a + run);
+      a += run;
+    });
+  });
+  return table;
+})();
+
+/** Décode les résidus d'une composante (alternance de plages nulles et non nulles) dans `out[c::4]`. */
+function decodeTlg6Residuals(data: Uint8Array, out: Uint8Array, component: number, count: number): void {
+  let bit = 0;
+  /** 32 bits petit-boutistes à l'octet courant, décalés de la position de bit (comme le moteur). */
+  const peek = (): number => {
+    const p = bit >>> 3;
+    const word = (data[p]! | (data[p + 1]! << 8) | (data[p + 2]! << 16) | (data[p + 3]! << 24)) >>> 0;
+    return word >>> (bit & 7);
+  };
+  const limit = data.length * 8;
+  /** Zéros consécutifs avant le prochain bit à 1, ce dernier consommé. */
+  const unary = (): number => {
+    let zeros = 0;
+    while (((data[bit >>> 3]! >>> (bit & 7)) & 1) === 0) {
+      zeros++;
+      if (++bit >= limit) throw new TlgFormatError("TLG6 : flux de résidus tronqué");
+    }
+    bit++;
+    return zeros;
+  };
+
+  let zeroRun = (data[0]! & 1) === 0;
+  bit = 1;
+  let n = TLG6_GOLOMB_N - 1;
+  let a = 0;
+  let at = 0;
+  while (at < count) {
+    const bits = unary();
+    let run = 1 << bits;
+    for (let i = 0; i < bits; i++, bit++) run += ((data[bit >>> 3]! >>> (bit & 7)) & 1) << i;
+    if (at + run > count) throw new TlgFormatError("TLG6 : dépassement de la bande");
+    if (zeroRun) {
+      at += run;
+    } else {
+      for (const end = at + run; at < end; at++) {
+        const k = TLG6_GOLOMB_K[n * 1024 + a]!;
+        let high: number;
+        if (peek() !== 0) {
+          high = unary();
+        } else {
+          // Échappement : le préfixe unaire trop long est écrit en clair dans le 5e octet.
+          const p = (bit >>> 3) + 5;
+          high = data[p - 1]!;
+          bit = p * 8;
+        }
+        let v = (high << k) + (peek() & ((1 << k) - 1));
+        bit += k;
+        const sign = (v & 1) - 1;
+        v >>= 1;
+        a += v;
+        out[at * 4 + component] = (v ^ sign) + sign + 1;
+        if (--n < 0) {
+          a >>= 1;
+          n = TLG6_GOLOMB_N - 1;
+        }
+      }
+    }
+    zeroRun = !zeroRun;
+  }
+}
+
+/** Décode une image TLG6.0 « raw » commençant à `offset`. */
+function decodeTlg6(buf: Uint8Array, offset: number): TlgImage {
+  const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  let p = offset + MAGIC_LEN;
+  if (p + 20 > buf.length) throw new TlgFormatError("TLG6 : en-tête tronqué");
+  const channels = buf[p]!;
+  if (channels !== 3 && channels !== 4) {
+    throw new TlgUnsupportedError(`TLG6 : nombre de composantes non pris en charge (${channels})`);
+  }
+  if (buf[p + 1] !== 0 || buf[p + 2] !== 0 || buf[p + 3] !== 0) {
+    throw new TlgUnsupportedError("TLG6 : variante (indicateurs, type de couleur ou table externe) non prise en charge");
+  }
+  const width = view.getUint32(p + 4, true);
+  const height = view.getUint32(p + 8, true);
+  p += 16; // la longueur maximale en bits ne sert qu'à dimensionner un tampon
+  if (width === 0 || height === 0) throw new TlgFormatError("TLG6 : dimensions nulles");
+  if (width * height > 1 << 28) throw new TlgFormatError("TLG6 : image démesurée");
+
+  const xBlocks = Math.ceil(width / TLG6_BLOCK);
+  const yBlocks = Math.ceil(height / TLG6_BLOCK);
+
+  // Type de filtre de chaque bloc, en LZSS avec une fenêtre préremplie.
+  const window = new Uint8Array(WINDOW_SIZE);
+  for (let i = 0, w = 0; i < 32; i++) {
+    for (let j = 0; j < 16; j++, w += 8) {
+      window.fill(i, w, w + 4);
+      window.fill(j, w + 4, w + 8);
+    }
+  }
+  const filterLen = view.getUint32(p, true);
+  p += 4;
+  if (p + filterLen > buf.length) throw new TlgFormatError("TLG6 : types de filtres tronqués");
+  const filters = new Uint8Array(xBlocks * yBlocks);
+  lzssDecompress(buf.subarray(p, p + filterLen), filters, window, 0);
+  p += filterLen;
+
+  // Pixels en B, G, R, A ; convertis en RGBA à la fin.
+  const px = new Uint8Array(width * height * 4);
+  const top = new Uint8Array(width * 4);
+  if (channels === 3) for (let i = 3; i < top.length; i += 4) top[i] = 0xff;
+
+  for (let y0 = 0; y0 < height; y0 += TLG6_BLOCK) {
+    const rows = Math.min(TLG6_BLOCK, height - y0);
+    const residuals = new Uint8Array(rows * width * 4);
+    for (let c = 0; c < channels; c++) {
+      if (p + 4 > buf.length) throw new TlgFormatError("TLG6 : bande tronquée");
+      const head = view.getUint32(p, true);
+      p += 4;
+      if (head >>> 30 !== 0) throw new TlgUnsupportedError("TLG6 : codage entropique non pris en charge");
+      const bytes = Math.ceil((head & 0x3fffffff) / 8);
+      if (p + bytes > buf.length) throw new TlgFormatError("TLG6 : données de bande tronquées");
+      // Quelques octets nuls en fin : le décodage lit 32 bits à la fois.
+      const data = new Uint8Array(bytes + 8);
+      data.set(buf.subarray(p, p + bytes));
+      p += bytes;
+      decodeTlg6Residuals(data, residuals, c, rows * width);
+    }
+
+    for (let row = 0; row < rows; row++) {
+      const y = y0 + row;
+      const line = y * width * 4;
+      const up = y === 0 ? top : px.subarray(line - width * 4, line);
+      const forward = (y & 1) === 0;
+      for (let bx = 0; bx < xBlocks; bx++) {
+        const x0 = bx * TLG6_BLOCK;
+        const w = Math.min(TLG6_BLOCK, width - x0);
+        // Dans la bande, les résidus sont rangés bloc par bloc ; un bloc impair est parcouru de bas
+        // en haut, et une ligne impaire de droite à gauche.
+        const blockRow = bx & 1 ? rows - 1 - row : row;
+        const start = (x0 * rows + blockRow * w) * 4;
+        const type = filters[(y0 / TLG6_BLOCK) * xBlocks + bx]!;
+        const average = (type & 1) === 1;
+        for (let i = 0; i < w; i++) {
+          const src = start + (forward ? i : w - 1 - i) * 4;
+          let b = residuals[src]!;
+          let g = residuals[src + 1]!;
+          let r = residuals[src + 2]!;
+          switch (type >> 1) {
+            case 0: break;
+            case 1: b += g; r += g; break;
+            case 2: g += b; r += g; break;
+            case 3: g += r; b += g; break;
+            case 4: b += r; g += b; r += g; break;
+            case 5: b += r; g += b; break;
+            case 6: b += g; break;
+            case 7: g += b; break;
+            case 8: r += g; break;
+            case 9: r += b; g += r; b += g; break;
+            case 10: b += r; g += r; break;
+            case 11: g += b; r += b; break;
+            case 12: r += b; g += r; break;
+            case 13: b += g; r += b; g += r; break;
+            case 14: g += r; b += g; r += b; break;
+            case 15: g += b << 1; r += b << 1; break;
+            default: throw new TlgFormatError(`TLG6 : filtre inconnu (${type})`);
+          }
+          const residual = [b, g, r, residuals[src + 3]!];
+          const o = (x0 + i) * 4;
+          for (let c = 0; c < 4; c++) {
+            const left = x0 + i > 0 ? px[line + o - 4 + c]! : top[c]!;
+            const above = up[o + c]!;
+            let predicted: number;
+            if (average) {
+              predicted = (left + above + 1) >> 1;
+            } else {
+              const corner = x0 + i > 0 ? up[o - 4 + c]! : top[c]!;
+              const lo = Math.min(left, above);
+              const hi = Math.max(left, above);
+              predicted = corner >= hi ? lo : corner <= lo ? hi : left + above - corner;
+            }
+            px[line + o + c] = predicted + residual[c]!;
+          }
+        }
+      }
+    }
+  }
+
+  for (let i = 0; i < px.length; i += 4) {
+    const b = px[i]!;
+    px[i] = px[i + 2]!;
+    px[i + 2] = b;
+    if (channels === 3) px[i + 3] = 0xff;
+  }
+  return { width, height, channels, rgba: px };
+}
+
+/** Décode un fichier TLG5 ou TLG6, direct ou enveloppé dans un conteneur TLG0.0. */
 export function decodeTlg(buf: Uint8Array): TlgImage {
   const magic = magicOf(buf);
   if (magic === TLG0_SDS_MAGIC) {
@@ -217,11 +429,11 @@ export function decodeTlg(buf: Uint8Array): TlgImage {
     if (buf.length < inner + MAGIC_LEN) throw new TlgFormatError("TLG0.0 : conteneur tronqué");
     const innerMagic = magicOf(buf, inner);
     if (innerMagic === TLG5_MAGIC) return decodeTlg5(buf, inner);
-    if (innerMagic === TLG6_MAGIC) throw new TlgUnsupportedError("TLG6.0 (dans TLG0.0) non pris en charge");
+    if (innerMagic === TLG6_MAGIC) return decodeTlg6(buf, inner);
     throw new TlgFormatError(`TLG0.0 : image interne inconnue (${JSON.stringify(innerMagic)})`);
   }
   if (magic === TLG5_MAGIC) return decodeTlg5(buf, 0);
-  if (magic === TLG6_MAGIC) throw new TlgUnsupportedError("TLG6.0 non pris en charge");
+  if (magic === TLG6_MAGIC) return decodeTlg6(buf, 0);
   throw new TlgFormatError("signature TLG inconnue (fichier chiffré ou autre format)");
 }
 

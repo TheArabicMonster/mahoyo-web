@@ -267,3 +267,31 @@ sont ignorés.
 Le défaut rapporté « fond noir et fragments mal placés juste après l'ouverture » n'était pas dans la
 timeline : elle se termine proprement (0 calque, fond d'école) ; il venait du zoom ignoré sur `@bg` / `@fg`
 (voir `KAG_MAHOYO_SEMANTICS.md` et B17 dans `BUGS_PROLOGUE.md`).
+
+## Vérifications dans le moteur d'origine (#424)
+
+| Question | Réponse | Source (TJS local, hors dépôt) |
+|---|---|---|
+| Cadence | `[2]` de la scène (20 pour l'ouverture et le logo), soit 50 ms par unité | `timelineplugin.tjs` : `frames * 1000 / data.frameRate` |
+| `accel` | Numéro de courbe, pas une puissance (voir `KAG_MAHOYO_SEMANTICS.md`) | `keyframeactionhandler.tjs`, `timelinedata.tjs` : `equations.calc` |
+| `~` | Valeur interpolée entre les clés réelles | `timelinedata.tjs` : `meansMiddle` |
+| Calques enfants | Calques indépendants, en repère écran, sur la page du `BGObject` ancêtre ; ils ne suivent pas le panoramique du fond | `tlobjectdata.tjs` : `createAction` |
+
+Le port ne regarde que le parent direct pour la page ; l'ouverture et le logo n'ont aucun calque
+imbriqué plus profondément sous une page autre que 0. 
+Les 4 indicateurs d'une ligne sont, dans l'ordre, `blank`, `tween`, `accel`, `interpolate`
+(`timelinedata.tjs` : `KeyDataBasicKeys` ; 0 `none`, 1 `linear`, 2 `spline`). Le port ignore le 4ᵉ :
+dans l'ouverture, `none` tombe toujours sur un segment sans `tween`, et `spline` n'apparaît pas.
+`earth` vaut `void` sur les 39 objets de l'ouverture : sans effet.
+
+## Écart connu : fondus de page avec calques (#425, B1)
+
+L'extracteur multiplie l'opacité de chaque calque par le poids `p` de sa page, alors qu'une page se
+compose d'abord (fond et calques) puis se fond d'un bloc. Là où un calque opaque de la page entrante
+couvre son fond, l'erreur vaut `p(1−p) × (fond entrant − page sortante)`, soit jusqu'à 25 % de cet
+écart à mi-fondu. Dans la scène 4 de l'ouverture, des calques sont à demi opaques au milieu des
+fondus de 4, 40, 57, 74, 92,5, 111,75, 130,35 et 153,5 s. **Par défaut depuis le 22/12/2026** : chaque page (fond et calques) est composée puis la page 1 est
+fondue d'un bloc, à partir du champ optionnel `pages` de `timelines.json` (`npx tsx tools/timelines.ts` à
+relancer). `?tlpages=0` rend l'ancienne composition, qui posait l'ancien fond et ses calques clonés
+au-dessus de la scène à chacun des 10 fondus de page (#423). Vérifié en captures à instants égaux :
+identique hors des fondus ; aucune surimpression sur toute l'ouverture. Non comparé au moteur PC.

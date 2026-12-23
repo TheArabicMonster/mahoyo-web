@@ -5,6 +5,7 @@ import {
   parseTranslationScript,
   decodeTranslationScript,
   neutralizeEmptyPauses,
+  targetVoiceStops,
 } from "../../../tools/translation-lib.js";
 
 function makeOriginal(text: string) {
@@ -250,6 +251,17 @@ describe("translation-lib", () => {
       expect(installed.get("b.ks")).toBe("*start|\nUn bis.[p]\n");
       expect(neutralized.get("a.ks")).toBe(1);
       expect(neutralized.has("b.ks")).toBe(false);
+    });
+  });
+
+  describe("arrêt ciblé des voix", () => {
+    it("limite chaque @sestop à la voix précédente et garde les autres", () => {
+      const text = "@seloop storage=rain\r\n@sestop\r\n@se storage=V1.opus\r\nUn.[p]\r\n@sestop\r\n@se storage=V2.opus\r\nDeux.[p]\r\n@sestop\r\n@se storage=se01\r\n";
+      const result = targetVoiceStops(text);
+      expect(result.targeted).toBe(2);
+      expect(result.text).toBe(
+        "@seloop storage=rain\r\n\r\n@se storage=V1.opus\r\nUn.[p]\r\n@sestop storage=V1.opus nowait=1\r\n@se storage=V2.opus\r\nDeux.[p]\r\n@sestop\r\n@se storage=se01\r\n",
+      );
     });
   });
 });

@@ -13,82 +13,46 @@ test.describe("Écran titre", () => {
     await page.locator(".mh-ui-title-screen").waitFor({ timeout: 15000 });
   });
 
-  test("positions du logo et du menu conformes à l'original (±2 %)", async ({ page }) => {
-    const m = await page.evaluate(() => {
-      const vp = document.querySelector("#viewport")!.getBoundingClientRect();
-      const rel = (el: Element) => {
-        const r = el.getBoundingClientRect();
-        return {
-          left: (r.left - vp.left) / vp.width,
-          right: (r.right - vp.left) / vp.width,
-          top: (r.top - vp.top) / vp.height,
-          bottom: (r.bottom - vp.top) / vp.height,
-          cx: (r.left - vp.left + r.width / 2) / vp.width,
-          cy: (r.top - vp.top + r.height / 2) / vp.height,
-        };
-      };
-      return {
-        logo: rel(document.querySelector(".mh-ui-title-logo")!),
-        entries: [...document.querySelectorAll(".mh-ui-title-menu .mh-ui-title-entry")].map((e) => rel(e)),
-        legal: rel(document.querySelector(".mh-ui-title-legal")!),
-      };
-    });
-    const tol = 0.02;
-    // Logo : x 334-941, y 123-295 @1280×720.
-    expect(Math.abs(m.logo.left - 334 / 1280)).toBeLessThan(tol);
-    expect(Math.abs(m.logo.right - 941 / 1280)).toBeLessThan(tol);
-    expect(Math.abs(m.logo.top - 123 / 720)).toBeLessThan(tol);
-    expect(Math.abs(m.logo.bottom - 295 / 720)).toBeLessThan(tol);
-    // Menu : centré en x ; centres y = 415 puis pas de 49 px (Start, Load, [Continuer], Flowchart, Config, Extra).
-    m.entries.forEach((e, i) => {
-      expect(Math.abs(e.cx - 0.5)).toBeLessThan(tol);
-      expect(Math.abs(e.cy - (415 + 49 * i) / 720)).toBeLessThan(tol);
-    });
-    // Mention de droits : centrée, y 684-693 @720.
-    expect(Math.abs(m.legal.cx - 0.5)).toBeLessThan(tol);
-    expect(Math.abs((m.legal.top + m.legal.bottom) / 2 - 688.5 / 720)).toBeLessThan(tol);
+  test("logo en haut à gauche, menu sur une ligne en bas, son et langue en haut à droite", async ({ page }) => {
+    const box = async (sel: string) => (await page.locator(sel).first().boundingBox())!;
+    const vp = await box("#viewport");
+    const logo = await box(".mh-ui-title-logo");
+    const quick = await box(".mh-ui-title-quick");
+    const tops = await page
+      .locator(".mh-ui-title-menu > .mh-ui-title-entry")
+      .evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+    expect(logo.x + logo.width / 2).toBeLessThan(vp.x + vp.width / 2);
+    expect(quick.x).toBeGreaterThan(vp.x + vp.width / 2);
+    expect(new Set(tops).size).toBe(1);
+    expect(tops[0]!).toBeGreaterThan(vp.y + vp.height * 0.75);
   });
 
   test("entrées dans l'ordre, sans Exit", async ({ page }) => {
     const labels = await page.locator(".mh-ui-title-menu button").allTextContents();
-    expect(labels.slice(0, 2)).toEqual(["Start", "Charger"]);
-    expect(labels.slice(-3)).toEqual(["Flowchart", "Config", "Extra"]);
-    expect(labels.join(" ")).not.toMatch(/exit|quit|quitter/i);
+    expect(labels).toEqual(["Nouvelle partie", "Charger", "Flowchart", "Réglages", "Bonus"]);
     expect(await page.locator(".mh-ui-title-menu").evaluate((n) => n.tagName)).toBe("NAV");
   });
 
-  test("survol bleu, repos brun, focus visible au clavier", async ({ page }) => {
-    const color = (sel: string) => page.locator(sel).evaluate((n) => getComputedStyle(n).color);
-    expect(await color('[data-entry="load"]')).toBe("rgb(31, 24, 22)");
-    await page.hover('[data-entry="load"]');
-    await expect.poll(() => color('[data-entry="load"]')).toBe("rgb(40, 67, 172)");
+  test("halo au survol, focus clavier sans anneau", async ({ page }) => {
+    const entry = page.locator('[data-entry="load"]');
+    await entry.hover();
+    await expect(entry).not.toHaveCSS("text-shadow", "none");
     await page.mouse.move(2, 2);
-    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowUp");
     await page.keyboard.press("ArrowDown");
     const focused = page.locator(".mh-ui-title-menu .mh-ui-title-entry:focus-visible");
     await expect(focused).toHaveText("Charger");
-    expect(await focused.evaluate((n) => getComputedStyle(n).outlineStyle)).toBe("solid");
+    expect(await focused.evaluate((n) => getComputedStyle(n).outlineStyle)).toBe("none");
+    await expect(focused).not.toHaveCSS("text-shadow", "none");
   });
 
-  test("Extra remplace les entrées sur place : Archive, Cgmode, Soundmode, Back, aux mêmes positions, sans Flowchart", async ({ page }) => {
+  test("Bonus remplace les entrées sur place : Archive, Cgmode, Soundmode, Back", async ({ page }) => {
     await page.locator('[data-entry="extra"]').click();
     const sub = page.locator(".mh-ui-title-extra-menu");
     await expect(sub).toBeVisible();
     await expect(sub.locator("button")).toHaveText(["Archive", "Cgmode", "Soundmode", "Back"]);
     await expect(page.locator(".mh-ui-title-menu")).toBeHidden(); // une fois le fondu terminé
     await expect(page.locator(".mh-ui-title-logo")).toBeVisible();
-    expect(await sub.textContent()).not.toMatch(/flowchart|exit|quit/i);
-    const cy = await sub.locator("button").evaluateAll((els) => {
-      const vp = document.querySelector("#viewport")!.getBoundingClientRect();
-      return els.map((e) => {
-        const r = e.getBoundingClientRect();
-        return { cx: (r.left - vp.left + r.width / 2) / vp.width, cy: (r.top - vp.top + r.height / 2 - 0) / vp.height };
-      });
-    });
-    cy.forEach((e, i) => {
-      expect(Math.abs(e.cx - 0.5)).toBeLessThan(0.02);
-      expect(Math.abs(e.cy - (415 + 49 * i) / 720)).toBeLessThan(0.02);
-    });
   });
 
   test("fondu croisé d'environ 1 s, sans animation avec prefers-reduced-motion", async ({ page }) => {
@@ -110,9 +74,9 @@ test.describe("Écran titre", () => {
     for (const id of ["archive", "soundmode"]) {
       const entry = page.locator(`[data-entry="${id}"]`);
       await expect(entry).toHaveAttribute("aria-disabled", "true");
-      expect(await alpha(`[data-entry="${id}"]`)).toBeCloseTo(0.3, 2);
+      expect(await alpha(`[data-entry="${id}"]`)).toBeCloseTo(0.35, 2);
       await entry.hover();
-      expect(await alpha(`[data-entry="${id}"]`)).toBeCloseTo(0.3, 2);
+      expect(await alpha(`[data-entry="${id}"]`)).toBeCloseTo(0.35, 2);
       await entry.click({ force: true });
     }
     await expect(page.locator(".mh-ui-title-extra")).toHaveCount(0);
@@ -152,7 +116,7 @@ test.describe("Écran titre", () => {
       const archive = page.locator('[data-entry="archive"]');
       await expect(archive).toBeFocused();
       await expect(archive).not.toHaveAttribute("aria-disabled", "true");
-      await expect(archive).toHaveCSS("color", "rgb(40, 67, 172)"); // focus : bleu roi, texte plein
+      await expect(archive).toHaveCSS("color", "rgb(255, 255, 255)"); // focus : texte plein, clair
       await page.keyboard.press("Enter");
       await expect(page.locator(".mh-ui-title-extra")).toBeVisible();
       await expect(page.locator(".mh-ui-script").first()).toBeFocused();
@@ -172,4 +136,28 @@ test.describe("Écran titre", () => {
       await expect(page.locator('[data-entry="extra"]')).toBeFocused();
     });
   });
+});
+
+test("la souris reprend la sélection dès qu’elle bouge et le mouvement réduit est respecté", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  const load = page.locator('[data-entry="load"]');
+  const config = page.locator('[data-entry="config"]');
+  const halo = (button: typeof load) => button.evaluate(el => getComputedStyle(el, "::before").opacity);
+  await load.hover();
+  await expect.poll(() => halo(load)).toBe("1");
+  await page.keyboard.press("ArrowUp");
+  const start = page.locator(".mh-ui-new-game");
+  await expect(start).toBeFocused();
+  await expect.poll(() => halo(start)).toBe("1");
+  await expect(start).toHaveCSS("scale", "1");
+  await config.hover();
+  await expect(config).toBeFocused();
+  await expect.poll(() => halo(config)).toBe("1");
+  await expect.poll(() => halo(start)).toBe("0");
+  await config.click();
+  const tab = page.locator(".mh-cfg-tab").nth(1);
+  await tab.hover();
+  await expect.poll(() => halo(tab)).toBe("1");
+  await expect.poll(() => halo(page.locator(".mh-cfg-tab").first())).toBe("0");
 });

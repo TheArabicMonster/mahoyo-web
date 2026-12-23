@@ -1,3 +1,4 @@
+import type { RenderEvent } from "@/kag/events.js";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { createDomStageRenderer, STAGE_SCALE } from "@/renderer/stage-renderer.js";
 import { createAssetResolver } from "@/core/asset-resolver.js";
@@ -90,6 +91,59 @@ describe("DomStageRenderer — effets plugin (#281)", () => {
     expect(container().style.transform).toBe("");
   });
 
+  const scene = (ids: string[]): RenderEvent => ({
+    kind: "scene",
+    transition: { method: "none" },
+    scene: {
+      bg: null,
+      effect: null,
+      sprites: ids.map((id) => ({ id, storage: id, x: 100, y: 100, z: 1, opacity: 1 })),
+    },
+  });
+  const sprite = (id: string): HTMLElement => root.querySelector<HTMLElement>(`[data-sprite-id="${id}"]`)!;
+  const px = (value: string): number => Number.parseFloat(value || "0");
+
+  it("@shake time : décalage du seul calque visé, amplitude décroissante jusqu'à 0", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    await renderer.apply([scene(["a", "b"])], { instant: false, signal: sig() });
+    await renderer.apply(
+      [{ kind: "screenShake", target: "a", shake: { mode: "shake", vmax: 100, hmax: 0, cycle: 64, time: 1000 } }],
+      { instant: false, signal: sig() },
+    );
+    // Sommets de la sinusoïde (quart de période) : enveloppe 1 - t/time.
+    vi.advanceTimersByTime(16);
+    expect(px(sprite("a").style.marginTop)).toBeCloseTo(100 * (1 - 16 / 1000), 1);
+    vi.advanceTimersByTime(768);
+    expect(px(sprite("a").style.marginTop)).toBeCloseTo(100 * (1 - 784 / 1000), 1);
+    expect(sprite("b").style.marginTop).toBe("");
+    expect(container().style.transform).not.toContain("translate(");
+    vi.advanceTimersByTime(300);
+    expect(sprite("a").style.marginTop).toBe("");
+  });
+
+  it("@swing sur un calque : arrêté au retrait du sprite, ou par un arrêt ciblant swing", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    vi.spyOn(Math, "random").mockReturnValue(0.75);
+    const swing: RenderEvent = {
+      kind: "screenShake",
+      target: "a",
+      shake: { mode: "swing", minCycle: 64, maxCycle: 64, minVibration: 10, maxVibration: 10, rate: 2, time: null },
+    };
+    await renderer.apply([scene(["a"]), swing], { instant: false, signal: sig() });
+    vi.advanceTimersByTime(16);
+    // `rate` multiplie l'amplitude ; verticale réduite à 30 % (swingXYRate).
+    expect(px(sprite("a").style.marginLeft)).toBeCloseTo(-20, 1);
+    expect(px(sprite("a").style.marginTop)).toBeCloseTo(-6, 1);
+    const el = sprite("a");
+    await renderer.apply([{ kind: "screenShake", shake: null, mode: "swing" }], { instant: false, signal: sig() });
+    expect(el.style.marginLeft).toBe("");
+
+    await renderer.apply([swing], { instant: false, signal: sig() });
+    await renderer.apply([scene([])], { instant: false, signal: sig() });
+    vi.advanceTimersByTime(16);
+    expect((renderer as unknown as { shakes: Map<string, unknown> }).shakes.size).toBe(0);
+  });
+
   it("@noiseact : surcouche de bruit animée (fondu, monocro)", async () => {
     await renderer.apply([{ kind: "noiseAct", opacity: 50, monocro: true, from: 0, time: 250 }], {
       instant: false,
@@ -114,8 +168,7 @@ describe("DomStageRenderer — effets plugin (#281)", () => {
 
   it("@focusline : canvas de lignes radiales, apparition puis retrait", async () => {
     vi.useFakeTimers();
-    const effect = {
-      kind: "focusline" as const,
+    const focusline = {
       cx: 512,
       cy: 288,
       minLength: 200,
@@ -126,7 +179,7 @@ describe("DomStageRenderer — effets plugin (#281)", () => {
       color: "#ffffff",
       opacity: 80 / 255,
     };
-    await renderer.apply([{ kind: "effect", effect }], { instant: false, signal: sig() });
+    await renderer.apply([{ kind: "focusline", focusline }], { instant: false, signal: sig() });
     const canvas = root.querySelector<HTMLCanvasElement>(".mh-stage-focusline")!;
     expect(canvas).not.toBeNull();
     expect(canvas.dataset.effect).toBe("focusline");
@@ -134,14 +187,17 @@ describe("DomStageRenderer — effets plugin (#281)", () => {
     expect(Number(canvas.style.opacity)).toBe(0);
     vi.advanceTimersByTime(0);
     expect(Number(canvas.style.opacity)).toBeCloseTo(80 / 255, 3);
+    // Un autre effet ne retire ni ne retire au sort les lignes.
+    await renderer.apply([{ kind: "effect", effect: { kind: "noise", opacity: 128 } }], { instant: false, signal: sig() });
     await renderer.apply([{ kind: "effect", effect: null }], { instant: false, signal: sig() });
+    expect(root.querySelector(".mh-stage-focusline")).toBe(canvas);
+    await renderer.apply([{ kind: "focusline", focusline: null }], { instant: false, signal: sig() });
     expect(root.querySelector(".mh-stage-focusline")).toBeNull();
   });
 
   it("@focusline sous prefers-reduced-motion : lignes statiques, sans fondu", async () => {
     vi.stubGlobal("matchMedia", (query: string) => reducedMotion(query.includes("reduced-motion")));
-    const effect = {
-      kind: "focusline" as const,
+    const focusline = {
       cx: 100,
       cy: 200,
       minLength: 50,
@@ -152,7 +208,7 @@ describe("DomStageRenderer — effets plugin (#281)", () => {
       color: "#cfeff0",
       opacity: 0.5,
     };
-    await renderer.apply([{ kind: "effect", effect }], { instant: false, signal: sig() });
+    await renderer.apply([{ kind: "focusline", focusline }], { instant: false, signal: sig() });
     const canvas = root.querySelector<HTMLCanvasElement>(".mh-stage-focusline")!;
     expect(canvas.style.transition).toBe("none");
     expect(Number(canvas.style.opacity)).toBeCloseTo(0.5, 3);

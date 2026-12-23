@@ -114,6 +114,7 @@ test.describe("Parcours complet (#94)", () => {
     await page.mouse.click(640, 360, { button: "right" });
     await page.locator("[data-quick-menu='save']").click();
     const slot = page.locator("[data-slot='3']");
+    await slot.locator(".mh-sl-row").click();
     await expect(slot.locator(".mh-sl-save")).toBeVisible();
     await slot.locator(".mh-sl-save").click();
     await expect(page.locator("#ui-toast")).toContainText("Sauvegardé");
@@ -125,6 +126,7 @@ test.describe("Parcours complet (#94)", () => {
     await expect(page.locator(".mh-ui-title-screen")).toBeVisible({ timeout: 15000 });
     await page.locator("[data-entry='load']").click();
     const loaded = page.locator("[data-slot='3']");
+    await loaded.locator(".mh-sl-row").click();
     await expect(loaded.locator(".mh-sl-scene")).toContainText("Voie A");
     await loaded.locator(".mh-sl-load").click();
     await expect(page.locator(".mh-ui-confirm-yes")).toBeFocused();

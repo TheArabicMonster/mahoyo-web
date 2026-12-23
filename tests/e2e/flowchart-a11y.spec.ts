@@ -243,11 +243,11 @@ test.describe("Flowchart : accessibilité (FLOW-07)", () => {
     await expect(page.locator('.mh-flow-node[data-id="1-0"]')).toHaveAttribute("aria-current", "location");
     await expect(live).toHaveText(active.label!);
 
-    // Flèche bas : le focus passe à un voisin par arête, annoncé dans `aria-live`.
+    // Flèche droite : le focus passe à un voisin par arête, annoncé dans `aria-live`.
     const startIndex = active.index;
-    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowRight");
     const down = await activeNode(page);
-    expect(down.index, "ArrowDown doit déplacer le focus").not.toBe(startIndex);
+    expect(down.index, "ArrowRight doit déplacer le focus").not.toBe(startIndex);
     expect(
       adjacent(nodeId(startIndex), nodeId(down.index)),
       `${nodeId(startIndex)} n'est pas voisin de ${nodeId(down.index)}`,
@@ -256,9 +256,9 @@ test.describe("Flowchart : accessibilité (FLOW-07)", () => {
     await expect(page.locator('.mh-flow-stage .mh-flow-node[tabindex="0"]')).toHaveCount(1);
     await expect(live).toHaveText(down.label!);
 
-    // Flèche haut : autre voisin par arête, jamais le nœud déjà focalisé.
+    // Flèche gauche : autre voisin par arête, jamais le nœud déjà focalisé.
     const beforeUp = down.index;
-    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("ArrowLeft");
     const up = await activeNode(page);
     expect(up.index).not.toBe(beforeUp);
     expect(adjacent(nodeId(beforeUp), nodeId(up.index))).toBe(true);
@@ -350,10 +350,10 @@ test.describe("Flowchart : accessibilité (FLOW-07)", () => {
     await expect(page.locator(".mh-flow-a11y-chapter-title").first()).toHaveText("CHAPITRE-UN");
   });
 
-  test("portrait : aside masqué, aimantation verticale par chapitre, zoom ajusté à la largeur", async ({ page }) => {
+  test("portrait : aide masquée, aimantation verticale par chapitre, zoom réduit", async ({ page }) => {
     await setup(page, { width: 720, height: 1280 });
 
-    expect(await page.locator(".mh-flow-aside").evaluate((el) => getComputedStyle(el).display)).toBe("none");
+    expect(await page.locator(".mh-flow-hint").evaluate((el) => getComputedStyle(el).display)).toBe("none");
     expect(await page.locator(".mh-flow-scroll").evaluate((el) => getComputedStyle(el).scrollSnapType)).toContain("y");
     const alignments = await page
       .locator(".mh-flow-group")
@@ -361,27 +361,21 @@ test.describe("Flowchart : accessibilité (FLOW-07)", () => {
     expect(alignments.length).toBeGreaterThan(0);
     for (const align of alignments) expect(align).toBe("start");
 
-    // Le zoom initial tient la largeur : le contenu mis à l'échelle ne dépasse pas la zone visible.
+    // Le zoom initial est réduit pour montrer plusieurs scènes, sans descendre sous 60 %.
     const fit = await page.evaluate(() => {
       const scroller = document.querySelector<HTMLElement>(".mh-flow-scroll")!;
-      const sizer = document.querySelector<HTMLElement>(".mh-flow-sizer")!;
       return {
         zoom: Number(scroller.dataset.zoom),
-        clientWidth: scroller.clientWidth,
-        sizerWidth: Number.parseFloat(getComputedStyle(sizer).width),
         output: document.querySelector(".mh-flow-zoom-value")?.textContent ?? "",
       };
     });
-    expect(fit.zoom).toBeGreaterThan(0);
+    expect(fit.zoom).toBeGreaterThanOrEqual(60);
     expect(fit.zoom).toBeLessThanOrEqual(100);
-    expect(fit.sizerWidth).toBeLessThanOrEqual(fit.clientWidth + 1);
     expect(fit.output).toContain(`${fit.zoom} %`);
 
-    // On peut passer d'un chapitre à l'autre par défilement.
-    const scroller = page.locator(".mh-flow-scroll");
-    const before = await scroller.evaluate((el) => el.scrollTop);
-    await page.locator(".mh-flow-group").last().evaluate((el) => el.scrollIntoView({ block: "start" }));
-    await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(before + 10);
+    // Un chapitre par ligne : les lignes se suivent de haut en bas.
+    const tops = await page.locator(".mh-flow-group").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
+    expect(tops[1]!).toBeGreaterThan(tops[0]!);
 
     // La liste équivalente reste dans l'arbre d'accessibilité en portrait (pas `display: none`).
     expect(await page.locator(".mh-flow-a11y").evaluate((el) => getComputedStyle(el).display)).not.toBe("none");

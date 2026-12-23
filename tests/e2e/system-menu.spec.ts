@@ -36,22 +36,23 @@ test.describe("Menu système (HUD-06)", () => {
     await expect(menu(page)).toHaveCount(0);
   });
 
-  test("10 entrées dans l'ordre attendu, sans exitgame ; le focus clavier est visible et piégé", async ({ page }) => {
+  test("« Reprendre » puis les entrées dans l'ordre attendu, sans exitgame ; le focus clavier est visible et piégé", async ({ page }) => {
     await startGame(page);
     await page.keyboard.press("Escape");
     const ids = await page.locator(".mh-sysmenu-entry").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.entry));
-    expect(ids).toEqual(["save", "load", "config", "auto", "skip", "backlog", "flowchart", "graphic", "fullscreen", "title"]);
+    expect(ids).toEqual(["resume", "save", "load", "backlog", "flowchart", "config", "auto", "skip", "graphic", "fullscreen", "title"]);
 
-    // Focus initial sur la première entrée, anneau visible (clavier).
-    await expect(page.locator('[data-entry="save"]')).toBeFocused();
-    const outline = await page.locator('[data-entry="save"]').evaluate((e) => getComputedStyle(e).outlineStyle);
-    expect(outline).toBe("solid");
+    // Focus initial sur la première entrée : lumière, sans cadre.
+    await expect(page.locator('[data-entry="resume"]')).toBeFocused();
+    const outline = await page.locator('[data-entry="resume"]').evaluate((e) => getComputedStyle(e).outlineStyle);
+    expect(outline).toBe("none");
+    await expect(page.locator('[data-entry="resume"]')).not.toHaveCSS("text-shadow", "none");
 
     // Maj+Tab depuis la première entrée boucle sur « Back » ; Tab depuis « Back » revient à la première.
     await page.keyboard.press("Shift+Tab");
     await expect(page.locator(".mh-sysmenu-back")).toBeFocused();
     await page.keyboard.press("Tab");
-    await expect(page.locator('[data-entry="save"]')).toBeFocused();
+    await expect(page.locator('[data-entry="resume"]')).toBeFocused();
   });
 
   test("retour au titre : confirmation avec Non par défaut, Non reste dans le menu", async ({ page }) => {
@@ -76,39 +77,14 @@ test.describe("Menu système (HUD-06)", () => {
     await expect(menu(page)).toHaveCount(0);
   });
 
-  test("à 1280×720 : colonne à droite, en-tête et « Back » aux positions de l'original (±2 %)", async ({ page }) => {
+  test("à 1280×720 : la scène est à gauche, les actions à droite, le pied en bas", async ({ page }) => {
     await startGame(page);
-    await page.mouse.click(400, 300, { button: "right" });
-    await expect(menu(page)).toBeVisible();
-    // Laisse finir l'apparition de 270 ms avant de mesurer.
-    await page.waitForTimeout(400);
-    const m = await page.evaluate(() => {
-      const origin = document.querySelector("#ui-overlay")!.getBoundingClientRect();
-      const box = (sel: string) => {
-        const r = document.querySelector(sel)!.getBoundingClientRect();
-        return { x: r.left - origin.left, y: r.top - origin.top, cy: r.top - origin.top + r.height / 2 };
-      };
-      return {
-        w: origin.width,
-        h: origin.height,
-        save: box('[data-entry="save"]'),
-        title: box('[data-entry="title"]'),
-        head: box(".mh-sysmenu-head"),
-        back: box(".mh-sysmenu-back"),
-      };
-    });
-    expect(m.w).toBe(1280);
-    expect(m.h).toBe(720);
-    const near = (value: number, target: number, tol: number) => expect(Math.abs(value - target)).toBeLessThanOrEqual(tol);
-    const tx = 0.02 * 1280;
-    const ty = 0.02 * 720;
-    near(m.save.x, 1092, tx); // colonne x >= 1638 @1080
-    near(m.save.cy, 115, ty); // 1re entrée : 172 @1080
-    near(m.title.cy, 445, ty); // 9e entrée : 667 @1080
-    near(m.head.x, 1087, tx);
-    near(m.head.y, 29, ty);
-    near(m.back.x, 1095, tx);
-    near(m.back.y + 14, 676, ty); // centre vertical de « Back » : 999-1031 @1080
+    await page.keyboard.press("Escape");
+    const box = async (sel: string) => (await page.locator(sel).boundingBox())!;
+    await expect.poll(async () => Math.round((await box(".mh-sysmenu-shot")).width)).toBe(620);
+    expect((await box(".mh-sysmenu-main")).x).toBeGreaterThan(640);
+    expect((await box(".mh-sysmenu-shot")).x).toBeLessThan(100);
+    expect((await box(".mh-sysmenu-back")).y).toBeGreaterThan(650);
   });
 
   test("sans animation sous prefers-reduced-motion", async ({ page }) => {

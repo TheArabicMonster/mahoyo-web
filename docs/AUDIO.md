@@ -12,11 +12,10 @@ Le propriétaire signale « pas de musique de fond, pas de voix, pas de sons d'a
 | Élément | État | Cause |
 |---|---|---|
 | **BGM** | ✅ **OK** | 60 pistes 2012 lues ; les 3 réfs casse/extension se résolvent par normalisation (`storageKey`) ; `bgm101` (générique) et `typemoon_ci` réellement absents |
-| **Voix** | ❌ **Silencieuses** | les **assets PC 2012 ne contiennent aucune voix** ; le doublage est propre au **remaster 2022/2023** (Switch/PS4/Steam) |
-| **Sons d'ambiance** | ⚠️ **Partiels** | les 810 SE 2012 jouent ; les réfs ajoutées par la traduction FR (Steam) sont muettes ; **pool multi-canaux `se:0`…`se:7`** (#358, une ambiance n'est plus coupée par un one-shot) |
+| **Voix** | ⚠️ **Prêtes, fichiers à fournir** | le player sait les jouer, mais les **assets PC 2012 n'en contiennent aucune** : elles viennent des patchs de voix de la traduction (`npm run voices`) |
+| **Sons d'ambiance** | ⚠️ **Partiels** | les 810 SE 2012 jouent ; les `@sestop` de la traduction ne coupent plus les ambiances ; **pool multi-canaux `se:0`…`se:7`** (#358, une ambiance n'est plus coupée par un one-shot) |
 
-Aucun correctif de code n'est inclus ici : c'est un état documenté (issue **docs #355**). Le correctif de
-résolution BGM est suivi par **#354**.
+Le correctif de résolution BGM est suivi par **#354**.
 
 ## BGM — OK
 
@@ -44,58 +43,49 @@ jq -r '.audio | keys[]' public/assets/asset-manifest.json | grep -E '^(m19|m39|m
 jq -r '.audio | keys[]' public/assets/asset-manifest.json | grep -E '^(bgm101|typemoon_ci)$' || echo "absents (attendu)"
 ```
 
-## Voix — absentes des assets 2012, propres au remaster
+## Voix — à fournir par l'utilisateur
 
-### Constat
+### Origine
 
-- Les **assets PC 2012 ne contiennent aucun fichier de voix** : **aucun `.opus`** dans les assets installés
-  (`find public/assets -iname '*.opus' | wc -l` → **0**), et les archives 2012 ne fournissent que BGM et SE.
-- La version PC 2012 est **non doublée**. Le doublage a été ajouté dans le **remaster** : Wikipédia décrit
-  « *An enhanced remastered version with voice acting and updated graphics was released by Aniplex worldwide
-  for Nintendo Switch and PlayStation 4 on December 8, 2022, and was released for Windows via Steam on
-  December 14, 2023* » — <https://en.wikipedia.org/wiki/Witch_on_the_Holy_Night> (consulté le 2026-11-11).
-- La **traduction française Moon-Trad** est basée sur les **scripts Steam** : elle ajoute les réfs de voix du
-  remaster. Mesure du diagnostic (lecture complète en français, assets réels) : **7 695 références `@se`
-  distinctes**, dont **7 127 absentes** du manifeste (**7 157 occurrences**) ; noms typiques
-  `A10_5A_8_0002.opus`, `C80_1_0_0000.opus`, `F70_…opus`.
-- Le player **tolère** ces réfs : `reportMissing("audio", …)` affiche **un avertissement par asset** (jamais
-  d'exception), l'audio concerné reste muet. Voir `src/core/asset-resolver.ts` (`reportMissing`) et
-  `src/renderer/audio-manager.ts`.
+- Le jeu **PC 2012 n'est pas doublé** : aucune voix dans ses archives. Le doublage date du remaster 2022/2023.
+- Les scripts de la traduction (`Texte/Complete` du dépôt IDerr) visent bien la **version PC 2012** : ce sont les
+  scripts KiriKiri d'origine, complétés d'appels de voix. Les fichiers correspondants sont ceux des **patchs de
+  voix 4 à 7** (`patch4.xp3` à `patch7.xp3`), voix de la version Switch renommées pour ces scripts. Le README du
+  dépôt les mentionne, mais **ni le dépôt ni ses releases ne les contiennent**.
+- Mesure sur les scripts installés : **8 969 voix distinctes** (`.opus`), appelées une fois chacune.
 
-> Méthode des chiffres ci-dessus : trace des événements audio pendant la lecture complète en français avec le
-> patch installé, clé normalisée (`storageKey`) comparée aux clés du manifeste audio. Un recomptage purement
-> **statique** des scripts donne un total différent (branches non exécutées, scripts non chargés) : la trace
-> est la référence, et un recomptage dépend de la version du patch Moon-Trad installé.
+### Installer des voix
 
-### Procédure — fournir les voix (si le propriétaire possède le remaster)
+1. Extraire les fichiers `.opus` des patchs de voix que l'on possède dans un dossier **hors dépôt**. Les archives
+   `.xp3` de la traduction sont chiffrées comme celles du jeu : utiliser le même extracteur que pour le jeu
+   (voir [`PIPELINE.md`](PIPELINE.md)).
+2. `npm run voices -- <dossier>` : copie les voix appelées par les scripts dans `public/assets/voice/`, écrit
+   `public/assets/voices.json` et liste ce qui manque. Rien n'est téléchargé ni converti ; plusieurs lots
+   peuvent être installés à la suite. Un fichier qui n'est ni Opus ni Vorbis (encore chiffré) est refusé.
+3. `npm run voices -- --check` : redonne seulement le nombre de voix installées et manquantes.
 
-1. **Extraire les voix du remaster** (Switch/PS4/Steam — format et outils propres au remaster, non couverts par
-   le pipeline actuel) vers un dossier **local hors dépôt**, par exemple `~/mahoyo-voix/`.
-2. **Vérifier le nommage** : les scripts FR attendent les noms Steam (`A10_5A_8_0002`, `C80_…`, `F70_…`),
-   l'extension d'origine (`.opus`) n'entre pas dans la clé de storage (elle est normalisée).
-3. **Convertir en format web** si nécessaire : conteneur **OGG/Opus** (compatible Chromium/Firefox), par exemple
-   `ffmpeg -y -i source.opus -c:a libopus -b:a 96k -f ogg sortie.ogg` (le format de sortie doit être forcé,
-   comme pour le pipeline). Conserver le **nom de base** de la voix.
-4. **Déposer les fichiers hors du dépôt** dans l'arborescence d'assets de l'utilisateur (ex.
-   `public/assets/se/`) ou dans un dossier d'entrée du pipeline — **jamais** dans git.
-5. **Intégration au manifeste** : le pipeline actuel n'ingère **pas** les `.opus` (voir limites) ; en attendant
-   un lot dédié, on peut réintégrer les `.ogg` convertis dans l'arborescence d'entrée (`se/`) et relancer
-   `npm run pipeline -- --input … --output ./public/assets …` pour regénérer `asset-manifest.json`.
-6. **Vérifier** : plus d'avertissement « Asset introuvable (audio) » pour les voix dans la console, et
-   `jq '.audio | length' public/assets/asset-manifest.json` augmente du nombre de voix ajoutées ; jouer une
-   scène doublée.
+L'index est séparé d'`asset-manifest.json` : relancer le pipeline ne le perd pas.
 
-> ⚠️ **Légal** : les fichiers de voix restent la propriété de l'utilisateur, issus du remaster qu'il possède.
-> Ils ne doivent **jamais** être commités ; `npm run check:assets` protège le dépôt.
+### Comportement du player
 
-## Sons d'ambiance — natifs OK, réfs Steam muettes, pool de canaux SE
+- Un nom de voix (`isVoiceStorage`, `src/kag/events.ts`) passe par le canal `voice`, avec son propre volume
+  (Réglages, onglet Son, visible si des voix sont installées).
+- La voix continue pendant les clics **dans la page** (une réplique couvre parfois deux `[l]`). La voix suivante
+  la remplace ; le changement de page demandé par le joueur et l'avance rapide la coupent (fondu de 150 ms).
+- Lecture automatique : la page attend la fin de la voix, puis 300 ms (60 s au plus).
+- Historique : « Réécouter » rejoue les voix de la page. Retour arrière et chargement rejouent la dernière.
+- Voix absente : aucune requête, aucune attente. Sans aucune voix installée, un seul avertissement en console.
+- Safari ne lit l'Opus en conteneur Ogg que dans ses versions récentes.
+
+> ⚠️ **Légal** : les fichiers de voix ne doivent **jamais** être commités ; `npm run check:assets` protège le dépôt.
+
+## Sons d'ambiance — natifs OK, pool de canaux SE
 
 - Les **810 SE natifs 2012** sont présents et jouent (fichiers `.wav`/`.ogg` selon conversion).
-- Les réfs **ajoutées par la traduction FR** (sons/ambiances de la version Steam, même famille que les voix)
-  sont **absentes** : même cause que les voix, muettes avec avertissement unique.
+- Les sons **ajoutés par la traduction FR** et absents du manifeste sont **tous des voix** (8 969).
 - **Pool de canaux SE** (#358) : `se:0`…`se:7` (`SE_CHANNEL_COUNT`, `src/kag/events.ts`) ; une boucle reçoit un
   canal dédié par storage, un one-shot prend le premier canal libre sinon le plus ancien one-shot (jamais une
-  ambiance), `se:8+` en dernier recours. Les voix Steam passent par le canal `voice`. Détails de sémantique
+  ambiance), `se:8+` en dernier recours. Les voix passent par le canal `voice`. Détails de sémantique
   (`@sestop`, `@fadese`, `@seact`) : [`KAG_MAHOYO_SEMANTICS.md`](KAG_MAHOYO_SEMANTICS.md) §9.
 - `@sestop` sans `storage` (`allSe`) annule aussi les SE différés (`delay=`) pas encore démarrés.
 
@@ -112,18 +102,16 @@ jq -r '.audio | keys[]' public/assets/asset-manifest.json | grep -E '^(bgm101|ty
 
 | Limite | État | Suivi |
 |---|---|---|
-| Voix absentes des assets 2012 (remaster uniquement) | documenté ; procédure de fourniture ci-dessus | #355 |
-| Réfs `@se` Steam ajoutées par la traduction FR | muettes, avertissement unique | #355 |
+| Voix absentes des assets 2012 | lecture prête ; fichiers à fournir par l'utilisateur (ci-dessus) | #355 |
 | `bgm101.ogg` (générique) absent | générique sans musique | B9 / #110 |
 | `typemoon_ci` (timeline ouverture) absent | pas de piste | B9 |
 | Canal SE unique `se:0` | **résolu** par le pool de canaux (#358) | — |
-| Pipeline n'ingère pas `.opus` | conversion manuelle à prévoir | lot audio à ouvrir |
 | 3 réfs BGM casse/extension (`M19`, `M39`, `m50.ogg`) | résolues par normalisation | #354 |
 
 ## Voir aussi
 
-- [`BUGS_PROLOGUE.md`](BUGS_PROLOGUE.md) — B9 (voix/sons Steam) et le son `bgm101`.
-- [`TRADUCTION.md`](TRADUCTION.md) — patch Moon-Trad, scripts Steam et réfs supplémentaires.
+- [`BUGS_PROLOGUE.md`](BUGS_PROLOGUE.md) — B9 (voix) et le son `bgm101`.
+- [`TRADUCTION.md`](TRADUCTION.md) — patch Moon-Trad, voix, images et réfs supplémentaires.
 - [`PIPELINE.md`](PIPELINE.md) — conversion audio du pipeline (`--audio-cmd`, `.wav`/`.ogg`).
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) — `audio-manager.ts`, canaux audio et pool SE.
 - [`DESIGN.md`](DESIGN.md) §9.16 — Sound mode (galerie BGM).

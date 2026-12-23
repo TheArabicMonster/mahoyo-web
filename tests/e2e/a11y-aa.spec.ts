@@ -5,7 +5,7 @@ import AxeBuilder from "@axe-core/playwright";
  * #97 : audit WCAG 2.1 AA de l'application (reste de l'app après les écrans système, WEB-06/#211).
  *
  * L'audit axe-core porte sur **la page entière** de chaque vue atteignable : titre, Extra, Archive,
- * les quatre onglets de configuration, menu système, confirmation, sauvegarde, chargement,
+ * les cinq catégories de configuration, menu système, confirmation, sauvegarde, chargement,
  * historique, jeu (prologue, menu de choix), flowchart, galerie CG et visionneuse. Il tourne en
  * Chromium **et** en Firefox (projets Playwright).
  *
@@ -78,13 +78,13 @@ test.describe("Audit WCAG AA (#97) : vues", () => {
     }
   });
 
-  test("configuration : les quatre onglets", async ({ page }) => {
+  test("configuration : les cinq catégories", async ({ page }) => {
     await boot(page);
     await page.locator('[data-entry="config"]').first().click();
     await expect(page.locator(".mh-cfg")).toBeVisible();
     const tabs = page.locator('.mh-cfg [role="tab"]');
     const count = await tabs.count();
-    expect(count).toBe(4);
+    expect(count).toBe(5);
     for (let index = 0; index < count; index++) {
       await tabs.nth(index).click();
       await auditAa(page, `config-onglet-${index + 1}`);

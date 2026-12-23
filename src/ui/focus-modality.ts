@@ -31,6 +31,28 @@ export type FocusFallbackOptions = {
   isFocusVisible?: (el: Element) => boolean;
 };
 
+/**
+ * Contrôles que le survol sélectionne : souris et flèches partagent une seule sélection. Les fiches de
+ * sauvegarde n'en sont pas : seul un clic change l'aperçu, et Entrée doit agir sur la fiche affichée.
+ */
+const HOVER_SELECTABLE =
+  ".mh-sysmenu button, .mh-ui-title-screen button:not(.is-locked), .mh-cfg :is(button, input, select, .mh-cfg-spin-value)";
+
+/** Conteneur qui reprend le focus quand la souris quitte un bouton : les flèches y restent actives. */
+const HOVER_HOME = ".mh-sysmenu, .mh-ui-title-screen, .mh-cfg";
+
+/** Éteint la surbrillance d'un bouton que la souris vient de quitter. */
+function releaseSelection(active: Element | null): void {
+  if (!(active instanceof HTMLButtonElement) || !active.matches(HOVER_SELECTABLE)) return;
+  // Un menu déroulant ouvert se ferme à la perte du focus : on ne le lui retire pas en chemin.
+  if (active.closest("details[open]")) return;
+  const screen = active.closest<HTMLElement>(HOVER_HOME);
+  if (!screen) return;
+  const home = screen.querySelector<HTMLElement>(".mh-ui-title-menu") ?? screen;
+  if (!home.hasAttribute("tabindex")) home.tabIndex = -1;
+  home.focus({ preventScroll: true });
+}
+
 let modality: InputModality = null;
 let dispose: (() => void) | null = null;
 
@@ -65,6 +87,7 @@ export function installFocusRingFallback(doc: Document = document, options: Focu
   const matchesFocusVisible = options.isFocusVisible ?? isNativeFocusVisible;
 
   const onKeyDown = (): void => {
+    if (modality !== "keyboard") doc.documentElement.dataset.mhKeyboard = "true";
     modality = "keyboard";
     // Cas où le focus a été posé *avant* la touche (ex. ouverture programmatique précédente) :
     // la touche clavier rend l'anneau légitime s'il n'est pas déjà natif.
@@ -72,8 +95,31 @@ export function installFocusRingFallback(doc: Document = document, options: Focu
     if (active instanceof HTMLElement && !matchesFocusVisible(active)) markRing(active);
   };
   const onPointerDown = (): void => {
+    delete doc.documentElement.dataset.mhKeyboard;
     modality = "pointer";
     clearRing(doc.activeElement);
+  };
+  let lastPoint = "";
+  const onPointerMove = (event: PointerEvent): void => {
+    if (event.pointerType === "touch") return;
+    // Un défilement sous un pointeur immobile émet aussi des événements : on exige un déplacement.
+    const point = `${event.clientX},${event.clientY}`;
+    if (point === lastPoint) return;
+    lastPoint = point;
+    delete doc.documentElement.dataset.mhKeyboard;
+    modality = "pointer";
+    clearRing(doc.activeElement);
+    const target = event.target instanceof Element ? event.target.closest<HTMLElement>(HOVER_SELECTABLE) : null;
+    if (!target) {
+      releaseSelection(doc.activeElement);
+      return;
+    }
+    if (target === doc.activeElement) return;
+    // Ne jamais interrompre une capture de raccourci ni une saisie (commentaire de sauvegarde).
+    if (doc.activeElement?.classList.contains("capturing")) return;
+    if (doc.activeElement instanceof HTMLTextAreaElement) return;
+    if (doc.activeElement instanceof HTMLInputElement && doc.activeElement.type === "text") return;
+    target.focus({ preventScroll: true });
   };
   const onFocusIn = (event: FocusEvent): void => {
     const target = event.target;
@@ -91,6 +137,7 @@ export function installFocusRingFallback(doc: Document = document, options: Focu
   // environnements (jsdom dans les tests) n'émettent que ces derniers.
   doc.addEventListener("keydown", onKeyDown, true);
   doc.addEventListener("pointerdown", onPointerDown, true);
+  doc.addEventListener("pointermove", onPointerMove, true);
   doc.addEventListener("focusin", onFocusIn, true);
   doc.addEventListener("focusout", onFocusOut, true);
   doc.addEventListener("focus", onFocusIn, true);
@@ -99,11 +146,13 @@ export function installFocusRingFallback(doc: Document = document, options: Focu
   dispose = () => {
     doc.removeEventListener("keydown", onKeyDown, true);
     doc.removeEventListener("pointerdown", onPointerDown, true);
+    doc.removeEventListener("pointermove", onPointerMove, true);
     doc.removeEventListener("focusin", onFocusIn, true);
     doc.removeEventListener("focusout", onFocusOut, true);
     doc.removeEventListener("focus", onFocusIn, true);
     doc.removeEventListener("blur", onFocusOut, true);
     clearRing(doc.activeElement);
+    delete doc.documentElement.dataset.mhKeyboard;
     modality = null;
     dispose = null;
   };

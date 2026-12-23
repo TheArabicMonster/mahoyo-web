@@ -479,6 +479,28 @@ export function neutralizeEmptyPauses(
   return { text: parts.join(""), removed };
 }
 
+/**
+ * Remplace le `@sestop` nu qui précède chaque voix par l'arrêt de la seule voix précédente.
+ *
+ * Dans les scripts complets, `@sestop` sans argument sert à couper la réplique en cours, mais arrête
+ * aussi toutes les ambiances. Le patch de voix du dépôt (`patch8`) applique la même correction.
+ * Avant la première voix du script, il n'y a rien à couper : la ligne est vidée.
+ */
+export function targetVoiceStops(text: string): { text: string; targeted: number } {
+  const parts = text.split(/(\r?\n)/);
+  let previous: string | null = null;
+  let targeted = 0;
+  for (let i = 0; i < parts.length; i += 2) {
+    const voice = /^@se storage=(\S+\.opus)\s*$/.exec(parts[i]!);
+    if (voice) previous = voice[1]!;
+    else if (parts[i] === "@sestop" && /^@se storage=\S+\.opus\s*$/.test(parts[i + 2] ?? "")) {
+      parts[i] = previous === null ? "" : `@sestop storage=${previous} nowait=1`;
+      targeted++;
+    }
+  }
+  return { text: parts.join(""), targeted };
+}
+
 /** Installe une traduction à partir d'un mapping fichiers originaux ↔ textes traduits. */
 export function installTranslation(
   originalTexts: Map<string, string>,
@@ -490,6 +512,8 @@ export function installTranslation(
   installed: Map<string, string>;
   /** Nombre de pauses `[l]` vides retirées, par script (uniquement ceux qui en ont). */
   neutralized: Map<string, number>;
+  /** Nombre de `@sestop` limités à la voix précédente, tous scripts confondus. */
+  voiceStops: number;
 } {
   const scripts: string[] = [];
   const strict: string[] = [];
@@ -497,6 +521,7 @@ export function installTranslation(
   const reports: CompatibilityReport[] = [];
   const installed = new Map<string, string>();
   const neutralized = new Map<string, number>();
+  let voiceStops = 0;
 
   for (const [file, translatedText] of translatedTexts) {
     const originalText = originalTexts.get(file);
@@ -552,7 +577,9 @@ export function installTranslation(
       }
       const fixed = neutralizeEmptyPauses(originalTexts.get(file)!, translatedText);
       if (fixed.removed > 0) neutralized.set(file, fixed.removed);
-      installed.set(file, fixed.text);
+      const voiced = targetVoiceStops(fixed.text);
+      voiceStops += voiced.targeted;
+      installed.set(file, voiced.text);
     } else {
       skipped.push({ file, reason: report.reason ?? "incompatible" });
     }
@@ -569,5 +596,5 @@ export function installTranslation(
     extraAssets: {},
   };
 
-  return { index, reports, installed, neutralized };
+  return { index, reports, installed, neutralized, voiceStops };
 }

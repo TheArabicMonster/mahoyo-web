@@ -74,6 +74,11 @@ export function cssEasing(accel: number, from = 0): string {
  * - 6 / 7 / 8 : Cubic In / Out / InOut (8 = tirage de rideau `1-1.ks:104`)
  * - 10 / 11 / 12 : Quart In / Out / InOut
  * - 14 / 15 / 16 : Quint In / Out / InOut
+ * - 18 / 19 / 20 : Sine In / Out / InOut (20 : derniers panoramiques de l'ouverture)
+ *
+ * Le moteur passe ce numéro à `Equations.dll` (courbes Caurina, `keyframeactionhandler.tjs` :
+ * `USE_EQUATIONS=1`). `dashmoveroutine.tjs` confirme 2, 3, 6 et 7 ; la suite est déduite de l'ordre
+ * Caurina (In, Out, InOut, OutIn par famille), la DLL n'ayant pas été lue.
  */
 const TLA_EASING_BEZIER: Record<number, string> = {
   2: "cubic-bezier(0.55, 0.085, 0.68, 0.53)", // Quad In
@@ -88,6 +93,9 @@ const TLA_EASING_BEZIER: Record<number, string> = {
   14: "cubic-bezier(0.755, 0.05, 0.855, 0.06)", // Quint In
   15: "cubic-bezier(0.23, 1, 0.32, 1)", // Quint Out
   16: "cubic-bezier(0.86, 0, 0.07, 1)", // Quint InOut
+  18: "cubic-bezier(0.47, 0, 0.745, 0.715)", // Sine In
+  19: "cubic-bezier(0.39, 0.575, 0.565, 1)", // Sine Out
+  20: "cubic-bezier(0.445, 0.05, 0.55, 0.95)", // Sine InOut
 };
 
 /** Progression [0, 1] d'un mode d'easing TLA (`keys=` colonne 1) au temps normalisé `t`. */
@@ -120,6 +128,12 @@ export function tlaProgress(mode: number, t: number): number {
       return 1 - (1 - x) ** 5; // Quint Out
     case 16:
       return x < 0.5 ? 16 * x ** 5 : 1 - ((-2 * x + 2) ** 5) / 2; // Quint InOut
+    case 18:
+      return 1 - Math.cos((x * Math.PI) / 2); // Sine In
+    case 19:
+      return Math.sin((x * Math.PI) / 2); // Sine Out
+    case 20:
+      return (1 - Math.cos(x * Math.PI)) / 2; // Sine InOut
     default:
       return 1 - (1 - x) ** 2; // Repli ease-out
   }

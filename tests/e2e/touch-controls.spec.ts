@@ -182,10 +182,14 @@ test.describe("Tactile (émulation téléphone en paysage)", () => {
     await page.locator('[data-touch="qload"]').tap();
     await expect(page.locator("#ui-overlay")).toHaveAttribute("data-screen", "load");
     await page.keyboard.press("Escape");
+    await expect(page.locator("#ui-overlay")).not.toHaveAttribute("data-screen", "load");
 
-    await readPages(page, 6);
-    await page.locator('[data-touch="backlog"]').tap();
-    await expect(page.locator(".mh-bl")).toBeVisible();
+    // Sous charge, des appuis peuvent ne servir qu'à finir le texte : on lit jusqu'à avoir un historique.
+    await expect(async () => {
+      await readPages(page, 4);
+      await page.locator('[data-touch="backlog"]').tap();
+      await expect(page.locator(".mh-bl")).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 25000 });
   });
 
   test("le focus clavier est visible sur les boutons tactiles", async ({ page }) => {

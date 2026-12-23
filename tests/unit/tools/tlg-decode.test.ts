@@ -162,6 +162,105 @@ function encodeTlg5(
   return Buffer.concat([TLG5_MAGIC, head, sizes, ...blocks]);
 }
 
+const GOLOMB_RUNS = [
+  [3, 7, 15, 27, 63, 108, 223, 448, 130],
+  [3, 5, 13, 24, 51, 95, 192, 384, 257],
+  [2, 5, 12, 21, 39, 86, 155, 320, 384],
+  [2, 3, 9, 18, 33, 61, 129, 258, 511],
+];
+
+/** Encodeur TLG6 minimal : filtre de couleur 0, prédicteur MED ou moyenne en alternance par bloc. */
+function encodeTlg6(width: number, height: number, rgba: Uint8Array, channels: 3 | 4): Buffer {
+  const xBlocks = Math.ceil(width / 8);
+  const yBlocks = Math.ceil(height / 8);
+  const u32 = (n: number): Buffer => {
+    const b = Buffer.alloc(4);
+    b.writeUInt32LE(n);
+    return b;
+  };
+  const filters = Uint8Array.from({ length: xBlocks * yBlocks }, (_, i) => i & 1);
+  // LZSS sans aucune référence : un octet de drapeaux nul tous les 8 littéraux.
+  const packed: number[] = [];
+  filters.forEach((f, i) => packed.push(...(i % 8 === 0 ? [0] : []), f));
+
+  // Composantes dans l'ordre B, G, R, A ; hors image : 0, sauf l'alpha des images opaques.
+  const at = (x: number, y: number, c: number): number =>
+    x < 0 || y < 0 ? (channels === 3 && c === 3 ? 255 : 0) : rgba[(y * width + x) * 4 + [2, 1, 0, 3][c]!]!;
+  const bands: Buffer[] = [];
+  for (let y0 = 0; y0 < height; y0 += 8) {
+    const rows = Math.min(8, height - y0);
+    for (let c = 0; c < channels; c++) {
+      const residuals: number[] = [];
+      for (let bx = 0; bx < xBlocks; bx++) {
+        const w = Math.min(8, width - bx * 8);
+        for (let r = 0; r < rows; r++) {
+          const y = y0 + (bx & 1 ? rows - 1 - r : r);
+          for (let i = 0; i < w; i++) {
+            const x = bx * 8 + (y & 1 ? w - 1 - i : i);
+            const left = at(x - 1, x === 0 ? -1 : y, c);
+            const above = at(x, y - 1, c);
+            const corner = at(x - 1, y - 1, c);
+            const med =
+              corner >= Math.max(left, above) ? Math.min(left, above)
+              : corner <= Math.min(left, above) ? Math.max(left, above)
+              : left + above - corner;
+            const predicted = filters[(y0 / 8) * xBlocks + bx] ? (left + above + 1) >> 1 : med;
+            residuals.push(((at(x, y, c) - predicted + 128) & 255) - 128);
+          }
+        }
+      }
+      const bits: number[] = [residuals[0] === 0 ? 0 : 1];
+      const gamma = (n: number): void => {
+        const len = 31 - Math.clz32(n);
+        bits.push(...Array<number>(len).fill(0), 1);
+        for (let i = 0; i < len; i++) bits.push((n >> i) & 1);
+      };
+      let n = 3;
+      let a = 0;
+      for (let i = 0; i < residuals.length; ) {
+        const zero = residuals[i] === 0;
+        let end = i;
+        while (end < residuals.length && (residuals[end] === 0) === zero) end++;
+        gamma(end - i);
+        for (; i < end; i++) {
+          if (zero) continue;
+          const e = residuals[i]!;
+          const m = e > 0 ? 2 * (e - 1) + 1 : 2 * (-e - 1);
+          let k = 0;
+          for (let sum = GOLOMB_RUNS[n]![0]!; a >= sum; sum += GOLOMB_RUNS[n]![k]!) k++;
+          // Préfixe unaire ; au-delà de 4 octets, la valeur est écrite en clair sur 8 bits.
+          const limit = ((bits.length >> 3) + 4) * 8;
+          if (bits.length + (m >> k) >= limit) {
+            while (bits.length < limit) bits.push(0);
+            for (let b = 0; b < 8; b++) bits.push(((m >> k) >> b) & 1);
+          } else {
+            bits.push(...Array<number>(m >> k).fill(0), 1);
+          }
+          for (let b = 0; b < k; b++) bits.push((m >> b) & 1);
+          a += m >> 1;
+          if (--n < 0) {
+            a >>= 1;
+            n = 3;
+          }
+        }
+      }
+      const data = Buffer.alloc(Math.ceil(bits.length / 8));
+      bits.forEach((bit, i) => (data[i >> 3]! |= bit << (i & 7)));
+      bands.push(u32(bits.length), data);
+    }
+  }
+  return Buffer.concat([
+    Buffer.from("TLG6.0\0raw\x1a", "latin1"),
+    Buffer.from([channels, 0, 0, 0]),
+    u32(width),
+    u32(height),
+    u32(0),
+    u32(packed.length),
+    Buffer.from(packed),
+    ...bands,
+  ]);
+}
+
 /** Enveloppe un TLG interne dans un conteneur TLG0.0 « sds » suivi d'un tag. */
 function wrapSds(inner: Buffer): Buffer {
   const size = Buffer.alloc(4);
@@ -279,7 +378,22 @@ describe("decodeTlg (conteneur TLG0.0)", () => {
     expect(Array.from(img.rgba)).toEqual(Array.from(rgba));
   });
 
-  it("signale un TLG6 comme non pris en charge", () => {
+  it.each([
+    [3, 21, 19],
+    [4, 16, 8],
+    [4, 5, 11],
+  ] as const)("décode un TLG6 à %i composantes de %i×%i, direct ou dans un conteneur", (channels, width, height) => {
+    const rgba = makeImage(width, height, channels === 4);
+    const tlg6 = encodeTlg6(width, height, rgba, channels);
+    expect(isTlg(tlg6)).toBe(true);
+    for (const file of [tlg6, wrapSds(tlg6)]) {
+      const image = decodeTlg(file);
+      expect({ width: image.width, height: image.height, channels: image.channels }).toEqual({ width, height, channels });
+      expect(Buffer.from(image.rgba).equals(Buffer.from(rgba))).toBe(true);
+    }
+  });
+
+  it("signale une variante de TLG6 non prise en charge", () => {
     const tlg6 = Buffer.concat([Buffer.from("TLG6.0\0raw\x1a", "latin1"), Buffer.alloc(32)]);
     expect(() => decodeTlg(tlg6)).toThrow(TlgUnsupportedError);
     expect(() => decodeTlg(wrapSds(tlg6))).toThrow(TlgUnsupportedError);

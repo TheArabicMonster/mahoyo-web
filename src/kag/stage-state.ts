@@ -110,9 +110,15 @@ function applyEvent(state: StageState, event: RenderEvent): void {
       state.fore = { ...state.fore, effect: event.effect };
       break;
     }
+    case "focusline": {
+      const { focusline: _previous, ...fore } = state.fore;
+      state.fore = event.focusline ? { ...fore, focusline: event.focusline } : fore;
+      break;
+    }
     case "noiseAct": {
       // Le bruit animé devient l'effet courant persistant (opacité brute 0..255 comme @noise).
-      state.fore = { ...state.fore, effect: { kind: "noise", opacity: event.opacity, monocro: event.monocro } };
+      const previous = state.fore.effect?.kind === "noise" ? state.fore.effect : null;
+      state.fore = { ...state.fore, effect: { ...previous, kind: "noise", opacity: event.opacity, monocro: event.monocro } };
       break;
     }
     case "audio":

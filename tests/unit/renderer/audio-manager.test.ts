@@ -67,6 +67,17 @@ describe("WebAudioPlayer", () => {
     expect(created[0]!.paused).toBe(false);
   });
 
+  it("mesure le retard de démarrage de la musique (#425)", () => {
+    const clock = vi.spyOn(performance, "now").mockReturnValue(1000);
+    player.apply(play("bgm", "m01", true), { instant: false });
+    const audio = created[0] as FakeAudio & { currentTime?: number };
+    expect(player.bgmLag()).toBeNull();
+    clock.mockReturnValue(2000);
+    audio.currentTime = 0.9;
+    expect(player.bgmLag()).toBeCloseTo(100);
+    clock.mockRestore();
+  });
+
   it("ne relance pas le même BGM", () => {
     player.apply(play("bgm", "m01", true), { instant: false });
     player.apply(play("bgm", "m01", true), { instant: false });
@@ -285,6 +296,59 @@ describe("WebAudioPlayer", () => {
     expect(created.length).toBeGreaterThan(0);
   });
 
+  it("retour d'une ligne : la même musique continue, seules les ambiances changent", () => {
+    player.apply(play("bgm", "m02", true), { instant: false });
+    player.apply(play("se:1", "rain", true), { instant: false });
+    player.apply(play("se:2", "wind", true), { instant: false });
+    const [bgm, rain, wind] = created;
+
+    player.restore(
+      { loops: [{ channel: "bgm", storage: "m02", volume: 1 }, { channel: "se:1", storage: "rain", volume: 1 }] },
+      { keepPlaying: true },
+    );
+
+    expect(created).toHaveLength(3);
+    expect(bgm!.paused).toBe(false);
+    expect(bgm!.playCalls).toBe(1);
+    expect(rain!.paused).toBe(false);
+    expect(rain!.playCalls).toBe(1);
+    expect(wind!.paused).toBe(true);
+  });
+
+  it("retour d'une ligne : la musique suit le point s'il avait une autre piste ou aucune", () => {
+    player.apply(play("bgm", "m02", true), { instant: false });
+    player.restore({ loops: [{ channel: "bgm", storage: "m01", volume: 1 }] }, { keepPlaying: true });
+    expect(created).toHaveLength(2);
+    expect(created[0]!.paused).toBe(true);
+    expect(created[1]!.paused).toBe(false);
+
+    player.restore({ loops: [] }, { keepPlaying: true });
+    expect(created[1]!.paused).toBe(true);
+  });
+
+  it("retour d'une ligne : une musique en fondu de sortie ou en pause reprend sans redémarrer", () => {
+    player.apply(play("bgm", "m01", true), { instant: false });
+    const point = { loops: [{ channel: "bgm" as const, storage: "m01", volume: 0.8 }] };
+    for (const event of [
+      { kind: "stop", channel: "bgm", fadeOut: 1000 },
+      { kind: "pause", channel: "bgm", fadeOut: 1000 },
+    ] as const) {
+      player.apply(event, { instant: false });
+      vi.advanceTimersByTime(500);
+      player.restore(point, { keepPlaying: true });
+      vi.advanceTimersByTime(2000);
+      expect(created).toHaveLength(1);
+      expect(created[0]!.paused).toBe(false);
+      expect(created[0]!.volume).toBeCloseTo(0.8);
+    }
+  });
+
+  it("retour d'une ligne : relance la musique du point si plus rien ne joue", () => {
+    player.restore({ loops: [{ channel: "bgm", storage: "m01", volume: 1 }] }, { keepPlaying: true });
+    expect(created).toHaveLength(1);
+    expect(created[0]!.paused).toBe(false);
+  });
+
   describe("audio absent (#143)", () => {
     it("un seul avertissement par asset, même rejoué ou en erreur plusieurs fois", () => {
       const warnings: string[] = [];
@@ -298,12 +362,51 @@ describe("WebAudioPlayer", () => {
         return a;
       });
       for (let i = 0; i < 5; i++) {
-        p.apply(play("voice", "a10_1_0_0001", false), { instant: false });
+        p.apply(play("se:0", "se01", false), { instant: false });
         created[created.length - 1]!.emit("error");
       }
-      p.apply(play("voice", "a10_1_0_0002", false), { instant: false });
+      p.apply(play("se:0", "se02", false), { instant: false });
       created[created.length - 1]!.emit("error");
-      expect(warnings).toEqual(["audio:a10_1_0_0001", "audio:a10_1_0_0002"]);
+      expect(warnings).toEqual(["audio:se01", "audio:se02"]);
+    });
+
+    it("voix non installées : aucune requête, un seul avertissement, canal libéré", () => {
+      const warnings: string[] = [];
+      const ended: string[] = [];
+      const resolver = createAssetResolver({
+        manifest: { version: 1, generatedAt: "", images: {}, audio: {}, scenarios: {} },
+        onMissing: (kind, key) => warnings.push(`${kind}:${key}`),
+      });
+      const before = created.length;
+      const p = new WebAudioPlayer({ resolver }, (url) => {
+        const a = new FakeAudio(url);
+        created.push(a);
+        return a;
+      });
+      p.onChannelEnded((channel) => ended.push(channel));
+      p.apply(play("voice", "a10_1_0_0001", false), { instant: false });
+      p.apply(play("voice", "a10_1_0_0002", false), { instant: false });
+      expect(created).toHaveLength(before);
+      expect(warnings).toEqual(["audio:voix (non installées)"]);
+      expect(ended).toEqual(["voice", "voice"]);
+    });
+
+    it("voix installée : lue depuis son dossier ; une voix isolée absente est nommée", () => {
+      const warnings: string[] = [];
+      const resolver = createAssetResolver({
+        manifest: { version: 1, generatedAt: "", images: {}, audio: {}, scenarios: {} },
+        voices: new Map([["a10_1_0_0001", "voice/a10_1_0_0001.opus"]]),
+        onMissing: (kind, key) => warnings.push(`${kind}:${key}`),
+      });
+      const p = new WebAudioPlayer({ resolver }, (url) => {
+        const a = new FakeAudio(url);
+        created.push(a);
+        return a;
+      });
+      p.apply(play("voice", "a10_1_0_0001", false), { instant: false });
+      expect(created.at(-1)!.src).toContain("/assets/voice/a10_1_0_0001.opus");
+      p.apply(play("voice", "a10_1_0_0002", false), { instant: false });
+      expect(warnings).toEqual(["audio:a10_1_0_0002"]);
     });
   });
 

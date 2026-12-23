@@ -90,52 +90,48 @@ describe("sound-mode.css : galerie sonore (HUD-16)", () => {
     const track = ruleBody(css, ".mh-sound-track {");
     expect(track).toMatch(/min-height:\s*58px/);
     expect(track).toMatch(/display:\s*flex/);
-    expect(track).toMatch(/linear-gradient/); // sarcelle glossy en CSS pur
+    expect(track).toMatch(/border-radius:\s*var\(--mh-radius, 10px\)/);
     expect(css).toMatch(/\.mh-sound-track-composer\[hidden\]\s*\{\s*display:\s*none/);
   });
 
-  it("sélection et morceau courant sans couleur seule : bord épais + marqueur + contour", () => {
-    expect(css).toMatch(/--mh-sound-info:\s*#69c8c9/);
-    const current = ruleBody(css, ".mh-sound-track.is-current {");
-    expect(current).toMatch(/border-width:\s*3px/);
-    expect(ruleBody(css, ".mh-sound-track.is-selected {")).toMatch(/border:\s*3px\s+solid/);
-    expect(ruleBody(css, ".mh-sound-track.is-selected {")).toMatch(
-      /outline:\s*var\(--mh-focus-width, 2px\)\s+solid\s+var\(--mh-focus/,
-    );
+  it("sélection (lueur) et morceau courant (icône) sans couleur seule ni cadre", () => {
+    expect(rules).toMatch(/text-shadow:\s*var\(--mh-glow\)/);
+    expect(ruleBody(css, ".mh-sound-track {")).toMatch(/border:\s*0/);
     const marker = ruleBody(css, ".mh-sound-track-marker {");
     expect(marker).toMatch(/display:\s*none/);
     expect(marker).toMatch(/position:\s*absolute/);
     expect(css).toMatch(/\.mh-sound-track\.is-playing \.mh-sound-track-marker[\s\S]*?display:\s*inline/);
   });
 
-  it("commandes : boutons 44×44, bascules aria-pressed avec bord épais, focus visible", () => {
+  it("commandes : boutons 44×44, bascules actives remplies, contour réservé au contraste élevé", () => {
     expect(ruleWith(css, ".mh-sound-button", /width:\s*44px/)).toMatch(/height:\s*44px/);
-    expect(ruleWith(css, ".mh-sound-toggle", /border-radius:\s*50%/)).toMatch(/width:\s*42px/);
-    expect(ruleBody(css, '.mh-sound-toggle[aria-pressed="true"]')).toMatch(/border:\s*2px\s+solid/);
-    expect(ruleBody(css, '.mh-sound-toggle[aria-pressed="true"]')).toMatch(/linear-gradient/);
-    expect(css).toMatch(/:focus-visible[^{]*\{[^}]*outline:\s*var\(--mh-focus-width, 2px\)\s+solid\s+var\(--mh-focus/);
+    expect(ruleWith(css, ".mh-sound-toggle", /width:\s*44px/)).toMatch(/height:\s*44px/);
+    expect(ruleBody(css, '.mh-sound-toggle[aria-pressed="true"]')).toMatch(/background:\s*var\(--mh-theme-accent/);
+    const forced = atRuleBody(css, "@media (forced-colors: active)");
+    expect(forced).toMatch(/outline:\s*var\(--mh-focus-width, 2px\)\s+solid\s+var\(--mh-focus/);
+    expect(rules.replace(forced, "")).not.toMatch(/outline:\s*var/);
   });
 
-  it("barre de progression et volume : range stylés, remplissage cyan, temps tabulaires", () => {
+  it("barre de progression et volume : range stylés, remplissage pêche, temps tabulaires", () => {
     expect(
       ruleWith(css, 'input[type="range"].mh-sound-progress-range', /accent-color/),
     ).toMatch(/flex:\s*1 1 auto/);
     expect(ruleWith(css, 'input[type="range"].mh-sound-progress-range', /accent-color/)).toMatch(
-      /accent-color:\s*var\(--mh-cyan-progress/,
+      /accent-color:\s*var\(--mh-theme-accent/,
     );
     expect(ruleBody(css, 'input[type="range"].mh-sound-progress-range::-moz-range-progress')).toMatch(
-      /background:\s*var\(--mh-cyan-progress/,
+      /background:\s*var\(--mh-theme-accent/,
     );
     const volumeRange = ruleWith(css, 'input[type="range"].mh-sound-volume-range', /width:\s*140px/);
-    expect(volumeRange).toMatch(/accent-color:\s*var\(--mh-cyan-rail/);
+    expect(volumeRange).toMatch(/accent-color:\s*var\(--mh-theme-accent/);
     expect(ruleBody(css, ".mh-sound-time {")).toMatch(/font-variant-numeric:\s*tabular-nums/);
     expect(ruleBody(css, ".mh-sound-volume-label")).toMatch(/font-size:\s*var\(--mh-control-size/);
   });
 
-  it("ligne d'information compositeur / titre en cyan avec filet", () => {
+  it("ligne d'information compositeur / titre avec filet", () => {
     const info = ruleBody(css, ".mh-sound-info {");
     expect(info).toMatch(/border-top:/);
-    expect(info).toMatch(/color:\s*var\(--mh-sound-info/);
+    expect(info).toMatch(/color:\s*var\(--mh-theme-ink-soft/);
     expect(info).toMatch(/min-height:/);
   });
 

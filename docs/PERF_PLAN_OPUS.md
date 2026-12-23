@@ -6,7 +6,7 @@ J'ai d'abord comparé ton état des lieux au code. Quatre points changent les pr
 |---|---|---|
 | Le fond est un `background-image` CSS posé d'un coup. La transition démarre aussitôt, sans attendre que l'image soit chargée et décodée. | `stage-renderer.ts:1461`, `:1298-1300` | **C'est la cause principale.** Le fondu part vers une image qui n'est pas encore décodée : soit un saut d'image, soit un freeze au premier rendu. |
 | `preload()` n'est appelé que pour les calques de timeline. Il n'y a rien pour `@bg`, `@image` ou les fonds d'événement (`ev`). Les objets `Image()` créés sont ensuite libérés par le ramasse-miettes. | `player.ts:1127-1131`, `stage-renderer.ts:778` | Quand on attend sur une page de texte, rien n'est préparé pour la suivante. |
-| Les images `rule/` (1,5 Go) **ne sont pas utilisées à l'exécution** : la transition `universal` est remplacée par un fondu enchaîné. | `stage-renderer.ts:106` | Ce n'est pas un goulot. Inutile de les convertir maintenant. |
+| Les images `rule/` (1,5 Go) : seules les quelques règles en niveaux de gris citées par les scripts sont chargées, à la demande, par la transition `universal` (#409). | `stage-renderer.ts:106` | Ce n'est pas un goulot. Inutile de les convertir maintenant. |
 | Le service worker met déjà les `/assets/**` en cache à la demande, mais avec une limite de **400 entrées** et l'éviction des plus anciennes, pour environ 5 400 images. | `src/pwa/sw-source.ts:31` | Le cache se vide et se remplit en boucle. Une scène relue n'est pas garantie « chaude ». |
 
 Il y a aussi un point secondaire. Le manifeste fait 1,03 Mo brut mais **70 Ko en gzip**, et il n'est lu qu'une fois au démarrage. Ce coût est payé au lancement, pas entre les scènes. Ce n'est donc pas ce qui cause le problème signalé.

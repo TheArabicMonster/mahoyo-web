@@ -1,59 +1,147 @@
 /*
  * Archive (HUD-08, #199 ; docs/DESIGN.md §9.9) : grille de chapitres ouverte depuis le sous-menu Extra.
- * Fond nuit bleue (`.mh-ui-night`), CSS pur, aucun asset.
+ * Socle des menus (theme.css), feuille au survol, aucun cadre. CSS pur, aucun asset.
  */
-/* ── Archive : liste des chapitres sur le fond « nuit bleue » (HUD-08, #199) ── */
 .mh-ui-title-screen .mh-ui-title-extra {
   position: absolute;
   inset: 0;
   z-index: 2;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
   gap: 1rem;
-  padding: 13cqh 8cqw; /* sous les bandeaux de feuillage de la nuit bleue (13 % et 14 %) */
-  color: var(--mh-text-ui);
+  box-sizing: border-box;
+  padding: 1.875rem 3rem 1.375rem;
+  color: var(--mh-theme-ink, #eef4f5);
+  font-family: var(--mh-font-ui, system-ui, sans-serif);
+  /* Voile : garde le texte à 4,5:1 au moins, même sur le haut clair du ciel. */
+  box-shadow: inset 0 0 0 100vmax rgb(19 35 55 / 0.55);
 }
 
 .mh-ui-title-extra-heading {
   margin: 0;
-  font-family: var(--mh-font-title);
+  font-family: var(--mh-font-title, Georgia, serif);
   font-weight: 400;
-  font-size: var(--mh-screen-title-size);
-  letter-spacing: 0.1em;
-  color: var(--mh-text-title);
+  font-size: 2.25rem;
+  line-height: 1.1;
 }
 
 .mh-ui-title-extra .mh-ui-title-chapters {
-  width: min(100%, 60rem);
-  max-height: 56cqh; /* 8 rangées de 44 px : les 31 chapitres tiennent sans défiler */
+  flex: 1;
+  min-height: 0;
+  width: min(100%, 66rem);
+  align-self: center;
+  align-content: center;
+  align-content: safe center;
   margin: 0;
-  padding: 4px; /* laisse la place au contour de focus, que le défilement rognerait */
   overflow-y: auto;
+  overscroll-behavior: contain;
   grid-template-columns: repeat(4, minmax(0, 1fr)); /* ARCHIVE_COLUMNS dans archive-view.ts */
+  gap: 0.5rem;
 }
 
-.mh-ui-title-extra .mh-ui-script,
-.mh-ui-title-extra .mh-ui-title-back {
+.mh-ui-title-extra .mh-ui-title-chapters .mh-ui-script {
+  position: relative;
   min-height: 44px;
-  color: var(--mh-text-menu);
+  padding: 0.4rem 0.75rem 0.4rem 1.6rem;
+  font-size: 1rem;
+  text-align: left;
+  color: var(--mh-theme-ink, #eef4f5);
+  background: var(--mh-theme-panel-2, rgb(86 208 223 / 0.1));
+  border: 1px solid transparent;
+  border-radius: var(--mh-radius-control, 6px);
 }
 
-.mh-ui-title-extra .mh-ui-button:hover:not(:disabled) {
-  color: var(--mh-text-menu-hover);
-}
-
-.mh-ui-title-extra .mh-ui-button:focus-visible,
-/* Firefox rend la liste défilante focalisable au clavier : focus visible également. */
-.mh-ui-title-extra .mh-ui-title-chapters:focus-visible {
-  outline: var(--mh-focus-width, 2px) solid var(--mh-focus);
-  outline-offset: var(--mh-focus-offset, 2px);
-}
-
-/* Chapitre non déverrouillé : emplacement inerte, sans titre (anti-spoiler). Le focus reste visible. */
-.mh-ui-title-extra .mh-ui-script-locked,
-.mh-ui-title-extra .mh-ui-button.mh-ui-script-locked:hover:not(:disabled) {
-  color: color-mix(in srgb, var(--mh-text-menu) 40%, transparent);
+/* Chapitre non déverrouillé : emplacement inerte, sans titre (anti-spoiler). */
+.mh-ui-title-extra .mh-ui-title-chapters .mh-ui-script-locked {
+  color: var(--mh-theme-ink-soft, #a9c8cc);
+  background: none;
+  border: 1px dashed var(--mh-theme-line, rgb(89 143 149 / 0.24));
   cursor: default;
 }
+
+.mh-archive-icon {
+  flex: none;
+  width: 1.375rem;
+  height: 1.375rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ── « Retour » en bas à droite, avec le rappel de la touche Échap ── */
+.mh-ui-archive .mh-archive-foot { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 1rem; }
+.mh-ui-archive .mh-ui-title-back {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+  margin: 0;
+  padding: 0.25rem 0.375rem;
+  font-family: var(--mh-font-title, Georgia, serif);
+  font-size: 1.5rem;
+  white-space: nowrap;
+  color: var(--mh-theme-ink, #eef4f5);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.mh-ui-archive .mh-archive-esc {
+  padding: 0.25rem 0.45rem;
+  font: 0.875rem/1 var(--mh-font-ui, system-ui, sans-serif);
+  color: var(--mh-theme-ink-soft, #a9c8cc);
+  border: 1px solid var(--mh-theme-line, rgb(89 143 149 / 0.24));
+  border-radius: var(--mh-radius-control, 6px);
+}
+@media (hover: none) {
+  .mh-ui-archive .mh-archive-esc { display: none; }
+}
+
+/* ── Sélection et survol : une lueur sur le texte, jamais de cadre ──
+   Les classes répétées passent devant les lueurs communes de menu-light.css. */
+.mh-ui-archive.mh-ui-archive.mh-ui-archive.mh-ui-archive.mh-ui-archive.mh-ui-archive :is(button, input, [tabindex]):is(:hover, :focus, :focus-visible, [data-focus-ring="true"]) {
+  outline: none;
+  box-shadow: none;
+  filter: none;
+  scale: none;
+}
+html:not([data-mh-keyboard]) .mh-ui-archive.mh-ui-archive.mh-ui-archive.mh-ui-archive.mh-ui-archive.mh-ui-archive :is(.mh-ui-script):enabled:hover,
+.mh-ui-archive.mh-ui-archive.mh-ui-archive.mh-ui-archive.mh-ui-archive.mh-ui-archive :is(.mh-ui-script):focus { text-shadow: 0 0 0.6em rgb(95 207 197 / 0.55), 0 0 0.8em #239acb; }
+
+/* Contraste élevé du système : les lueurs disparaissent, le contour redevient le repère. */
+@media (forced-colors: active) {
+  .mh-ui-archive.mh-ui-archive.mh-ui-archive.mh-ui-archive.mh-ui-archive.mh-ui-archive :is(button, input, [tabindex]):focus-visible {
+    outline: var(--mh-focus-width, 2px) solid var(--mh-focus, #5fcfc5);
+    outline-offset: var(--mh-focus-offset, 2px);
+  }
+}
+.mh-ui-archive.mh-ui-archive.mh-ui-archive.mh-ui-archive.mh-ui-archive.mh-ui-archive .mh-ui-script:not(.mh-ui-script-locked):is(:hover, :focus) {
+  background-color: var(--mh-theme-panel-2, rgb(86 208 223 / 0.1));
+}
+.mh-ui-archive.mh-ui-archive.mh-ui-archive.mh-ui-archive.mh-ui-archive.mh-ui-archive .mh-ui-title-back:is(:hover, :focus) {
+  color: var(--mh-theme-accent, #5fcfc5);
+  background: none;
+  scale: none;
+  text-shadow: 0 0 0.6em rgb(95 207 197 / 0.4);
+}
+/* Firefox rend la liste défilante focalisable au clavier : une lueur, sans cadre. */
+.mh-ui-title-extra .mh-ui-title-chapters:focus-visible { outline: none; text-shadow: 0 0 0.6em rgb(95 207 197 / 0.55), 0 0 0.8em #239acb; }
+@media (forced-colors: active) {
+  .mh-ui-title-extra .mh-ui-title-chapters:focus-visible {
+    outline: var(--mh-focus-width, 2px) solid var(--mh-focus);
+    outline-offset: var(--mh-focus-offset, 2px);
+  }
+}
+@media (orientation: portrait) {
+  .mh-ui-title-screen .mh-ui-title-extra {
+    padding: calc(0.75rem + env(safe-area-inset-top, 0px)) 4% calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  }
+  .mh-ui-title-extra .mh-ui-title-chapters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mh-ui-archive *::before { transition: none; }
+}
+
+:root .mh-ui-archive.mh-ui-archive.mh-ui-archive.mh-ui-archive.mh-ui-archive.mh-ui-archive .mh-ui-title-back:is(:hover, :focus) { text-shadow: var(--mh-glow); }

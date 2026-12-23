@@ -238,7 +238,7 @@ pour que le player et le service worker prennent la nouvelle `assetsVersion` (ca
 - **Décodeur intégré** (écrit pour le projet d'après la spécification publique du format, sans dépendance, PNG via le zlib de Node) :
   - `TLG0.0` (conteneur « sds », `TLG0.0\0sds\x1a` + taille) : l'image interne est décodée, les tags sont ignorés ;
   - `TLG5.0` : bandes de `blockHeight` lignes ; chaque composante (B, G, R, éventuellement A) est compressée en LZSS (fenêtre de 4096 octets, qui se poursuit d'une bande à l'autre) ou stockée brute ; reconstruction par prédicteur vertical puis cumul horizontal, couleurs décorrélées autour du vert ;
-  - `TLG6.0` : reconnu mais **non décodé** (Golomb-Rice et prédicteurs, non nécessaire pour les assets utilisés). Le fichier est alors signalé en échec (« TLG6 non pris en charge »), absent du manifest, et les autres fichiers continuent : utiliser `--tlg-cmd` avec un convertisseur externe pour ceux-là ;
+  - `TLG6.0` : blocs de 8×8 pixels, résidus en Golomb-Rice, prédicteur MED ou moyenne, 16 filtres de couleur. Vérifié au pixel près sur 8 images de la traduction dont le dépôt fournit aussi le PNG. Une variante rare (table de Golomb externe) est signalée en échec, sans bloquer les autres fichiers ;
   - fichier chiffré ou inconnu : échec avec « signature TLG inconnue ».
 - **Corpus de référence** : les 32 `TLG0.0` + `TLG5.0` de l'archive (dont 15 jamais convertis, #155) sont décodés ; pour les 17 qui avaient déjà un PNG, le décodeur le reproduit au pixel près.
 - **Réparer une installation existante** (assets déjà générés par l'ancien POC) : `npm run convert-tlg -- <dossier des .tlg restants> <dossier temporaire>`, copier les `.png` manquants dans `assets/image/`, puis ajouter au manifest, pour chacun, `"<nom en minuscules>": { "url": "image/<nom>.png", "source": "fg/<nom>.png", "kind": "image" }`. Sans ajout au manifest, le resolver ne les voit pas.
@@ -372,7 +372,7 @@ non convertis et le chemin du rapport complet.
   ou une erreur bloquante (archive `.xp3` non extraite, gabarit invalide, dossier
   de sortie non ignoré par git).
 
-**Diagnostic** : un `.tlg` « TLG6 non pris en charge » ou « signature TLG
+**Diagnostic** : un `.tlg` « TLG6 … non prise en charge » ou « signature TLG
 inconnue » apparaît comme fichier non converti ; utilisez `--tlg-cmd` avec un
 convertisseur externe pour ces fichiers.
 
@@ -456,7 +456,7 @@ type PipelineContext = {
 ## Tests
 
 Les fonctions pures de normalisation sont testées dans `tests/unit/tools/normalize-ks.test.ts` (17 tests).
-Le décodeur TLG est testé dans `tests/unit/tools/tlg-decode.test.ts` sur des `TLG5` **inventés** par un encodeur écrit dans le test (LZSS, RGB/RGBA, bandes partielles, composantes brutes, conteneur `TLG0.0`, TLG6/fichiers tronqués, PNG) : aucun asset du jeu n'est versionné.
+Le décodeur TLG est testé dans `tests/unit/tools/tlg-decode.test.ts` sur des `TLG5` et `TLG6` **inventés** par des encodeurs écrits dans le test (LZSS, RGB/RGBA, bandes partielles, composantes brutes, conteneur `TLG0.0`, TLG6/fichiers tronqués, PNG) : aucun asset du jeu n'est versionné.
 L'outil d'audit headless est testé dans `tests/unit/tools/audit-scenario.test.ts` et `tests/unit/tools/audit-binary.test.ts` (dont la détection des fichiers binaires/médias).
 Le contrôle anti-assets est testé dans `tests/unit/tools/check-no-assets.test.ts` et `tests/unit/tools/check-assets-symlink.test.ts` (lien symbolique `public/assets` ignoré par git ; lien suivi par git détecté).
 L'extraction `.xp3` et le rapport d'exécution du pipeline sont testés dans `tests/unit/tools/extraction.test.ts`, `tests/unit/tools/pipeline-report.test.ts` et `tests/unit/tools/pipeline-integration.test.ts` (faux extracteur, échec de conversion, sortie non ignorée).

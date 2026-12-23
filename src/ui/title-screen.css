@@ -1,48 +1,25 @@
 /*
- * Écran titre (HUD-07, #195 ; docs/DESIGN.md §2.1, §3, §4 et docs/ANALYSE_HUD_ORIGINAL.md §2.1).
+ * Écran titre « Nuit au manoir » : logo en haut à gauche, « Continuer » en grand, les autres entrées
+ * sur une ligne en bas, son et langue en haut à droite. L'écran est un conteneur (`container-type:
+ * size`) : les mesures en `cqh`/`cqw` ne dépendent d'aucun repère de pixels.
  *
- * Mesures du jeu d'origine (capture 1920x1080), converties en pourcentages du conteneur : l'écran
- * est un conteneur (`container-type: size`), donc `cqh`/`cqw` valent 1 % de sa hauteur/largeur et
- * la mise en page ne dépend d'aucun repère de pixels (1280x720 pour le HUD, 1024x576 avant l'x1,25
- * de la scène). Les mesures de §4 donnent, à 1280x720 :
- *   - logo      : x 334-941, y 123-295           -> 26,094 % ; 47,422 % ; 17,083 % ; 23,889 %
- *   - menu      : centre x = 50 %, premier centre y = 415 (57,639 %), pas 49 (6,806 %)
- *   - droits    : y 684-693, bas à 3,75 % du bord
- *
- * Aucun asset dans ce fichier : l'illustration et le logo arrivent par `--mh-asset-title_background`
- * et `--mh-asset-title_titlelogo` (posées par `createUiAssets().apply`, convention HUD-03 / #189 ;
- * absentes = `none`, donc aucune requête). Le repli est un dégradé crème et un titre textuel.
+ * Aucun asset dans ce fichier : le décor est posé par `title-screen.ts`, le logo par
+ * `--mh-asset-title_titlelogo_b` (`createUiAssets().apply`) ; absents, un dégradé et un titre textuel.
  */
 .mh-ui-title-screen {
-  /* Variables propres à l'écran (les couleurs de base restent les tokens --mh-*). */
-  --mh-title-sky: #b3b6b4; /* haut du repli : ciel adouci, assez clair pour garder l'encre à >= 4,5:1 */
-  --mh-title-haze: #e4e0d6;
-  --mh-title-haze-end: #f2f3ea; /* bas de l'écran d'origine (DESIGN §2.1) */
-  --mh-title-legal: #514b46; /* mention de droits (DESIGN §2.1) */
-  --mh-title-menu-pitch: 6.806cqh; /* 49 px @720 */
-  --mh-title-legal-size: 0.7rem; /* ~11 px : jamais sous 10 px réels (DESIGN §10) */
+  --mh-title-ink: #edf4fb;
+  --mh-title-ink-soft: #a9c2dc;
+  --mh-title-night: #040a16;
   --mh-title-extra-fade: 1000ms; /* fondu croisé Extra, ≈ 1 s mesuré (DESIGN §7) */
-  --mh-title-locked-mix: 30%; /* entrée grisée : ≈ 30 % d'opacité du texte (DESIGN §6) */
+  --mh-title-locked-mix: 35%;
 
   position: absolute;
   inset: 0;
   container-type: size;
   overflow: hidden;
-  color: var(--mh-ink);
+  color: var(--mh-title-ink);
   font-family: var(--mh-font-text);
-  background-color: var(--mh-paper);
-  background-image:
-    var(--mh-asset-title_background, none),
-    linear-gradient(
-      to bottom,
-      var(--mh-title-sky) 0%,
-      var(--mh-title-haze) 42%,
-      var(--mh-paper) 72%,
-      var(--mh-title-haze-end) 100%
-    );
-  background-size: cover, auto;
-  background-position: center, center;
-  background-repeat: no-repeat, no-repeat;
+  background: linear-gradient(#0e1a30, var(--mh-title-night));
 }
 
 .mh-ui-title-main {
@@ -50,16 +27,74 @@
   inset: 0;
 }
 
-/* ── Logo : image du manifeste, ou titre textuel de repli ── */
-/* Entrée du titre (#99) : fondus échelonnés, opacité seule (la géométrie reste stable) ;
-   sous mouvement réduit les tokens tombent à 0 et les animations sont coupées plus bas. */
+/* ── Décor et fenêtres qui scintillent ── */
+.mh-ui-title-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.mh-ui-title-art {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100cqw, 177.78cqh);
+  aspect-ratio: 16 / 9;
+  translate: -50% -50%;
+  background-position: center;
+  background-size: cover;
+}
+
+.mh-ui-title-light,
+.mh-ui-title-glow {
+  position: absolute;
+  inset: 0;
+  opacity: 0.35;
+}
+
+.mh-ui-title-light {
+  background: inherit;
+  filter: brightness(1.9) saturate(1.25);
+  animation: mh-ui-title-flicker 19s ease-in-out infinite;
+}
+
+/* Une durée par fenêtre, assez longue pour qu'elles ne battent jamais ensemble. */
+.mh-ui-title-light:nth-child(2) { animation-duration: 27s; animation-delay: -11s; }
+.mh-ui-title-light:nth-child(3) { animation-duration: 23s; animation-delay: -5s; }
+.mh-ui-title-light:nth-child(4) { animation-duration: 31s; animation-delay: -17s; }
+.mh-ui-title-light:nth-child(5) { animation-duration: 17s; animation-delay: -8s; }
+
+.mh-ui-title-glow {
+  background: radial-gradient(ellipse 17% 15% at 46% 68%, rgb(255 180 100 / 0.5), transparent 100%);
+  mix-blend-mode: screen;
+  animation: mh-ui-title-flicker 29s ease-in-out infinite;
+}
+
+/* Maison habitée : une lueur presque stable, qui ondule lentement, avec de rares creux doux. */
+@keyframes mh-ui-title-flicker {
+  0%, 100% { opacity: 0.6; }
+  14% { opacity: 0.72; }
+  31% { opacity: 0.55; }
+  47% { opacity: 0.66; }
+  58% { opacity: 0.42; }
+  66% { opacity: 0.64; }
+  83% { opacity: 0.74; }
+}
+
+.mh-ui-title-shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(rgb(4 10 22 / 0.25) 40%, rgb(4 10 22 / 0.92));
+}
+
+/* ── Logo ── */
 .mh-ui-title-logo {
   animation: mh-ui-title-fade-in var(--mh-dur-fade-in) var(--mh-ease-out) both;
   position: absolute;
-  left: 26.094%;
-  top: 17.083%;
-  width: 47.422%;
-  height: 23.889%;
+  left: 5.5cqw;
+  top: 7.2cqh;
+  width: 33.6cqw;
+  height: 19.4cqh;
   margin: 0;
   display: flex;
   align-items: center;
@@ -70,11 +105,10 @@
   font-size: 3.2rem;
   line-height: 1.1;
   letter-spacing: 0.06em;
-  color: var(--mh-ink);
 }
 
 .mh-ui-title-logo-image {
-  background: var(--mh-asset-title_titlelogo, none) center / contain no-repeat;
+  background: var(--mh-asset-title_titlelogo_b, none) center / contain no-repeat;
 }
 
 /* Avec l'image, le texte reste dans l'arbre d'accessibilité mais n'est plus dessiné. */
@@ -87,41 +121,37 @@
   white-space: nowrap;
 }
 
-/* ── Menu vertical centré ── */
-.mh-ui-title-menu {
+/* ── Menu en bas à gauche ; le sous-menu Extra le remplace au même endroit ── */
+.mh-ui-title-menu,
+.mh-ui-title-extra-menu {
   position: absolute;
-  left: 0;
-  right: 0;
-  /* premier centre à 57,639 % moins la moitié d'un pas */
-  top: calc(57.639% - var(--mh-title-menu-pitch) / 2);
+  left: 6.25cqw;
+  right: 4cqw;
+  bottom: 8cqh;
   display: flex;
-  flex-direction: column;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 3.6cqw;
+  transition:
+    opacity var(--mh-title-extra-fade) linear,
+    visibility 0s linear 0s;
 }
 
 .mh-ui-title-menu:focus {
   outline: none;
 }
 
-/* ── Sous-menu Extra (HUD-08, #199) : mêmes positions que le menu, qu'il remplace par fondu croisé ── */
-.mh-ui-title-menu,
-.mh-ui-title-extra-menu {
-  transition:
-    opacity var(--mh-title-extra-fade) linear,
-    visibility 0s linear 0s;
+.mh-ui-title-resume {
+  flex-basis: 100%;
+  margin-bottom: 4.4cqh;
 }
 
-.mh-ui-title-extra-menu {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: calc(57.639% - var(--mh-title-menu-pitch) / 2);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+.mh-ui-title-resume-label {
+  margin: 0.4cqh 0 0;
+  font-size: 2.6cqh;
+  color: var(--mh-title-ink-soft);
 }
 
-/* Menu qui s'efface : transparent, puis masqué (donc hors focus) une fois le fondu terminé. */
 .mh-ui-title-menu.is-away,
 .mh-ui-title-extra-menu.is-away {
   opacity: 0;
@@ -132,11 +162,43 @@
     visibility 0s linear var(--mh-title-extra-fade);
 }
 
-/* Entrée grisée (Archive verrouillée, Cgmode et Soundmode à venir) : texte à ≈ 30 %, focus bien visible. */
+.mh-ui-title-entry {
+  animation: mh-ui-title-fade-in var(--mh-dur-ui-in) var(--mh-ease-out) both;
+  appearance: none;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mh-title-ink);
+  font-family: var(--mh-font-text);
+  font-size: 3.9cqh;
+  font-weight: 400;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--mh-dur-fast) var(--mh-ease);
+}
+
+.mh-ui-title-entry.is-primary {
+  font-size: 7.2cqh;
+}
+
+.mh-ui-title-entry:focus-visible {
+  outline: var(--mh-focus-width, 2px) solid var(--mh-title-ink);
+  outline-offset: var(--mh-focus-offset, 2px);
+}
+
+/* Échelonnement des entrées (opacité seulement, pas de déplacement). */
+.mh-ui-title-menu .mh-ui-title-entry:nth-of-type(2) { animation-delay: calc(var(--mh-dur-stagger) * 1); }
+.mh-ui-title-menu .mh-ui-title-entry:nth-of-type(3) { animation-delay: calc(var(--mh-dur-stagger) * 2); }
+.mh-ui-title-menu .mh-ui-title-entry:nth-of-type(4) { animation-delay: calc(var(--mh-dur-stagger) * 3); }
+.mh-ui-title-menu .mh-ui-title-entry:nth-of-type(5) { animation-delay: calc(var(--mh-dur-stagger) * 4); }
+
 .mh-ui-title-extra-entry.is-locked,
 .mh-ui-title-extra-entry.is-locked:hover,
 .mh-ui-title-extra-entry.is-locked:focus-visible {
-  color: color-mix(in srgb, var(--mh-ink) var(--mh-title-locked-mix), transparent);
+  color: color-mix(in srgb, var(--mh-title-ink) var(--mh-title-locked-mix), transparent);
   cursor: default;
 }
 
@@ -150,71 +212,116 @@
   white-space: nowrap;
 }
 
-.mh-ui-title-entry {
-  animation: mh-ui-title-fade-in var(--mh-dur-ui-in) var(--mh-ease-out) both;
-  appearance: none;
-  box-sizing: border-box;
-  height: var(--mh-title-menu-pitch);
-  min-height: 44px;
-  min-width: 18rem;
-  margin: 0;
-  /* le interlettrage ajoute un blanc après la dernière lettre : on le compense pour centrer le texte */
-  padding: 0 0 0 0.25em;
-  border: 0;
-  border-radius: 2px;
-  background: none;
-  color: var(--mh-ink);
-  font-family: var(--mh-font-text);
-  font-size: var(--mh-title-menu-size);
-  font-weight: 400; /* aucune bascule de graisse au survol */
-  line-height: 1;
-  letter-spacing: 0.25em;
-  text-align: center;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: color var(--mh-dur-fast) var(--mh-ease);
-}
-
-.mh-ui-title-entry:hover,
-.mh-ui-title-entry:focus-visible {
-  color: var(--mh-ink-hover);
-}
-
-.mh-ui-title-entry:focus-visible {
-  outline: var(--mh-focus-width, 2px) solid var(--mh-ink-hover);
-  outline-offset: var(--mh-focus-offset, 2px);
-}
-
-/* Échelonnement des entrées (opacité seulement, pas de déplacement) : 6 entrées au plus. */
-.mh-ui-title-menu .mh-ui-title-entry:nth-child(2),
-.mh-ui-title-extra-menu .mh-ui-title-entry:nth-child(2) { animation-delay: calc(var(--mh-dur-stagger) * 1); }
-.mh-ui-title-menu .mh-ui-title-entry:nth-child(3),
-.mh-ui-title-extra-menu .mh-ui-title-entry:nth-child(3) { animation-delay: calc(var(--mh-dur-stagger) * 2); }
-.mh-ui-title-menu .mh-ui-title-entry:nth-child(4),
-.mh-ui-title-extra-menu .mh-ui-title-entry:nth-child(4) { animation-delay: calc(var(--mh-dur-stagger) * 3); }
-.mh-ui-title-menu .mh-ui-title-entry:nth-child(5),
-.mh-ui-title-extra-menu .mh-ui-title-entry:nth-child(5) { animation-delay: calc(var(--mh-dur-stagger) * 4); }
-.mh-ui-title-menu .mh-ui-title-entry:nth-child(6),
-.mh-ui-title-extra-menu .mh-ui-title-entry:nth-child(6) { animation-delay: calc(var(--mh-dur-stagger) * 5); }
-
 /* ── Mention de droits ── */
 .mh-ui-title-legal {
   animation: mh-ui-title-fade-in var(--mh-dur-fade-in) var(--mh-ease-out)
     calc(var(--mh-dur-stagger) * 3) both;
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 3.5%;
-  margin: 0 auto;
-  max-width: 70%;
-  text-align: center;
-  font-size: var(--mh-title-legal-size);
+  left: 6.4cqw;
+  bottom: 3cqh;
+  margin: 0;
+  max-width: 88cqw;
+  font-size: 0.75rem;
   line-height: 1.3;
-  color: var(--mh-title-legal);
+  color: var(--mh-title-ink-soft);
 }
 .mh-ui-title-screen:lang(ja) .mh-ui-title-legal {
   line-break: strict;
   word-break: auto-phrase;
+}
+
+/* ── Son et langue, en haut à droite ── */
+.mh-ui-title-quick {
+  position: absolute;
+  top: 3cqh;
+  right: 2cqw;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mh-ui-title-mute,
+.mh-ui-title-lang-current,
+.mh-ui-title-language {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid rgb(150 196 240 / 0.3);
+  border-radius: 8px;
+  background: rgb(8 20 42 / 0.7);
+  color: var(--mh-title-ink);
+  font-family: var(--mh-font-text);
+  font-size: 1.05rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.mh-ui-title-lang-current::-webkit-details-marker { display: none; }
+
+.mh-ui-title-lang-current::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  rotate: 45deg;
+  translate: 0 -2px;
+}
+
+.mh-ui-title-lang {
+  position: relative;
+}
+
+.mh-ui-title-lang-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 100%;
+  padding: 4px;
+  border: 1px solid rgb(150 196 240 / 0.3);
+  border-radius: 10px;
+  background: rgb(8 20 42 / 0.96);
+}
+
+.mh-ui-title-language {
+  justify-content: flex-start;
+  border: 0;
+  background: none;
+}
+
+.mh-ui-title-language[aria-pressed="true"] {
+  background: rgb(120 170 225 / 0.18);
+}
+
+.mh-ui-title-mute svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.mh-ui-title-mute .mh-ui-title-speaker {
+  fill: currentColor;
+}
+
+.mh-ui-title-mute:is(:hover, :focus-visible),
+.mh-ui-title-lang-current:is(:hover, :focus-visible),
+.mh-ui-title-language:is(:hover, :focus-visible) {
+  outline: none;
+  color: #fff;
+  text-shadow: 0 0 0.28em #83e4ff, 0 0 0.8em #239acb;
+  border-color: #8fd0ff;
 }
 
 @keyframes mh-ui-title-fade-in {
@@ -228,19 +335,19 @@
   }
   .mh-ui-title-logo,
   .mh-ui-title-entry,
-  .mh-ui-title-legal {
+  .mh-ui-title-legal,
+  .mh-ui-title-light,
+  .mh-ui-title-glow {
     animation: none;
   }
 }
 
 /* Réduction des animations choisie dans le jeu (#99) : même neutralisation. */
-:root[data-reduce-motion="true"] .mh-ui-title-logo,
-:root[data-reduce-motion="true"] .mh-ui-title-entry,
-:root[data-reduce-motion="true"] .mh-ui-title-legal {
+:root[data-reduce-motion="true"] :is(.mh-ui-title-logo, .mh-ui-title-entry, .mh-ui-title-legal, .mh-ui-title-light, .mh-ui-title-glow) {
   animation: none;
 }
 
-/* ── Portrait (#210, WEB-02) : menu en colonne centrée, cibles ≥ 44 px réels ── */
+/* ── Portrait (#210, WEB-02) : colonne à gauche, cibles ≥ 44 px réels ── */
 @media (orientation: portrait) {
   .mh-ui-title-logo {
     left: 8%;
@@ -249,33 +356,28 @@
     height: 16%;
     font-size: clamp(2rem, 9vw, 3.4rem);
   }
-  .mh-ui-title-menu {
-    top: 40%;
-    gap: 0.15rem;
+  .mh-ui-title-menu,
+  .mh-ui-title-extra-menu {
+    left: 8cqw;
+    flex-direction: column;
+    align-items: flex-start;
+    row-gap: 0.15rem;
   }
   .mh-ui-title-entry {
     min-height: 44px;
-    padding: 0.5rem 1.25rem;
-    font-size: 1.15rem;
+    font-size: 1.2rem;
   }
-  .mh-ui-title-extra-menu {
-    min-height: 44px;
-    font-size: 1rem;
+  .mh-ui-title-entry.is-primary {
+    font-size: 2rem;
   }
-  .mh-ui-title-legal {
-    font-size: 0.72rem;
-    padding: 0 1rem;
-    text-align: center;
+  .mh-ui-title-resume-label {
+    font-size: 0.9rem;
   }
 }
 
-/*
- * Repli de focus visible des focus programmatiques (#257) : l'écran titre est sur fond clair, son
- * contour est sombre (`--mh-ink-hover`, docs §9.3) ; le conteneur de menu, focalisé par programme,
- * n'affiche pas d'anneau (comme sous Chromium).
- */
+/* Repli de focus visible des focus programmatiques (#257) ; le conteneur de menu n'affiche pas d'anneau. */
 .mh-ui-title-screen [data-focus-ring="true"]:focus {
-  outline-color: var(--mh-ink-hover);
+  outline-color: var(--mh-title-ink);
 }
 
 .mh-ui-title-menu:focus[data-focus-ring="true"] {

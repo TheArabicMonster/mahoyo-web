@@ -1,0 +1,113 @@
+/* Une seule source de lumière par menu. La mise à l’échelle laisse les
+   positions et le rythme des lignes intacts. */
+:root :is(.mh-ui-title-entry, .mh-sysmenu-entry, .mh-sysmenu-back, .mh-cfg-tab, .mh-sl-page) {
+  --lit: 0;
+  --breath: none;
+  --light-rgb: 86 208 223;
+  --light-ink: #f5ffff;
+  --light-shadow: 0 0 0.28em #83e4ff, 0 0 0.8em #239acb;
+  isolation: isolate;
+  transition: color var(--mh-menu-time, 240ms), text-shadow var(--mh-menu-time, 240ms), scale var(--mh-menu-time, 240ms) ease-out;
+}
+:root :is(.mh-ui-title-entry, .mh-sysmenu-entry, .mh-cfg-tab, .mh-sl-page) {
+  position: relative;
+}
+:root .mh-ui-title-entry:not(.is-locked) {
+  --light-rgb: 110 185 255;
+  --light-ink: #fff;
+  --light-shadow: 0 0 0.28em #83e4ff, 0 0 0.8em #239acb;
+}
+@media (orientation: portrait) {
+  .mh-sysmenu .mh-sysmenu-back { position: relative; }
+}
+:root :is(.mh-sysmenu-entry, .mh-sysmenu-back) {
+  transform-origin: left center;
+}
+:is(.mh-ui-title-entry, .mh-sysmenu-entry, .mh-sysmenu-back, .mh-cfg-tab, .mh-sl-page)::before {
+  content: "";
+  position: absolute;
+  inset: -30% -18%;
+  pointer-events: none;
+  z-index: -1;
+  opacity: var(--lit, 0);
+  transition: opacity var(--mh-menu-time, 240ms) ease-in-out;
+  background:
+    radial-gradient(ellipse 44% 20%, rgb(var(--light-rgb) / 0.3), transparent),
+    radial-gradient(ellipse 50% 49%, rgb(var(--light-rgb) / 0.38), transparent);
+}
+
+/* Après une flèche, le pointeur immobile ne doit pas éclairer un autre choix.
+   Une rubrique active retrouve sa lumière en sortie de survol. */
+:root[data-mh-keyboard] :is(.mh-ui-title-entry:not(.is-locked), .mh-sysmenu-entry, .mh-sysmenu-back, .mh-cfg-tab, .mh-sl-page):focus,
+:root:not([data-mh-keyboard]) :is(.mh-ui-title-entry:not(.is-locked), .mh-sysmenu-entry, .mh-sysmenu-back, .mh-cfg-tab, .mh-sl-page):enabled:hover,
+:root[data-mh-keyboard] .mh-cfg-tabs:not(:focus-within) .mh-cfg-tab.active,
+:root:not([data-mh-keyboard]) .mh-cfg-tabs:not(:has(:hover)) .mh-cfg-tab.active,
+:root[data-mh-keyboard] .mh-sl-pages:not(:focus-within) .mh-sl-page[aria-current],
+:root:not([data-mh-keyboard]) .mh-sl-pages:not(:has(.mh-sl-page:hover)) .mh-sl-page[aria-current] {
+  --lit: 1;
+  --breath: mh-menu-breath;
+  color: var(--light-ink);
+  text-shadow: var(--light-shadow);
+  scale: var(--mh-menu-scale, 1.045);
+}
+@keyframes mh-menu-breath {
+  0%, 100% { transform: scale(0.94, 0.84); }
+  46% { transform: scale(1.04, 1.1); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion="true"]) :is(.mh-ui-title-entry, .mh-sysmenu-entry, .mh-sysmenu-back, .mh-cfg-tab, .mh-sl-page)::before {
+    animation: var(--breath, none) 4.8s ease-in-out infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --mh-menu-scale: 1; --mh-menu-time: 0s; }
+}
+:root[data-reduce-motion="true"] { --mh-menu-scale: 1; --mh-menu-time: 0s; }
+
+/* Aucun cadre dans les menus : la lumière est le seul repère de sélection, au clavier comme à la souris. */
+:root :is(.mh-ui-title-screen, .mh-sysmenu, .mh-cfg, .mh-sl, .mh-ui-confirm, .mh-bl) :is(button, select, input, [tabindex]):is(:focus, :focus-visible, [data-focus-ring="true"]),
+:root :is(.mh-cfg, .mh-sl, .mh-bl):is(:focus, :focus-visible),
+:root .mh-ui-confirm .mh-ui-confirm-pill:is(:focus, :focus-visible, [data-focus-ring="true"]),
+:root :is(.mh-flow-back, .mh-sound-back, .mh-cg-back):is(:focus, :focus-visible) {
+  outline: none;
+}
+/* Zones défilantes et lignes focalisables : lueur intérieure. */
+:root :is(.mh-bl, .mh-cfg, .mh-sl) [tabindex="0"]:not(button, .mh-cfg-spin-value, .mh-cfg-preview):focus-visible {
+  box-shadow: inset 0 0 1.4em rgb(86 208 223 / 0.45);
+}
+/* Entrée verrouillée du titre : reste repérable pour lire son explication. */
+:root .mh-ui-title-screen .mh-ui-title-entry.is-locked:is(:focus-visible, [data-focus-ring="true"]:focus) {
+  text-shadow: 0 0 0.7em #81b6ff;
+}
+/* Contrôles sans halo propre (réglages, cartes, pieds de page, confirmation). */
+:root :is(.mh-ui-title-screen, .mh-sysmenu, .mh-cfg, .mh-sl, .mh-ui-confirm, .mh-bl) :is(button, select, input, .mh-cfg-spin-value, .mh-cfg-preview, .mh-sl-card):not(.mh-ui-title-entry, .mh-sysmenu-entry, .mh-sysmenu-back, .mh-cfg-tab, .mh-sl-page, .mh-sl-back, .mh-cfg-back, .mh-flow-back, .mh-sound-back, .mh-cg-back, .mh-ui-back):is(:focus-visible, [data-focus-ring="true"]:focus, :enabled:focus),
+/* Après une flèche, le pointeur immobile n'éclaire rien. */
+:root:not([data-mh-keyboard]) :is(.mh-ui-title-screen, .mh-sysmenu, .mh-cfg, .mh-sl, .mh-ui-confirm, .mh-bl) :is(button, select, input, .mh-cfg-spin-value, .mh-cfg-preview, .mh-sl-card):not(.mh-ui-title-entry, .mh-sysmenu-entry, .mh-sysmenu-back, .mh-cfg-tab, .mh-sl-page, .mh-sl-back, .mh-cfg-back, .mh-flow-back, .mh-sound-back, .mh-cg-back, .mh-ui-back):enabled:hover {
+  box-shadow: 0 0 0.9em 0.15em rgb(86 208 223 / 0.75), 0 0 2em rgb(35 154 203 / 0.45);
+  text-shadow: 0 0 0.3em #83e4ff;
+  filter: brightness(1.18);
+}
+/* Survol des autres contrôles : la lueur apparaît en fondu. */
+:root :is(.mh-ui-title-screen, .mh-sysmenu, .mh-cfg, .mh-sl, .mh-ui-confirm, .mh-bl) :is(button, select, input, .mh-cfg-spin-value, .mh-cfg-preview, .mh-sl-card):not(.mh-ui-title-entry, .mh-sysmenu-entry, .mh-sysmenu-back, .mh-cfg-tab, .mh-sl-page, .mh-sl-back, .mh-cfg-back, .mh-flow-back, .mh-sound-back, .mh-cg-back, .mh-ui-back) {
+  transition: box-shadow var(--mh-menu-time, 240ms) ease, text-shadow var(--mh-menu-time, 240ms) ease, filter var(--mh-menu-time, 240ms) ease;
+}
+/* Boutons « Retour » : halo et léger grossissement, en fondu. */
+:root :is(.mh-sl-back, .mh-cfg-back, .mh-flow-back, .mh-sound-back, .mh-cg-back, .mh-bl .mh-ui-back) {
+  transition: color var(--mh-menu-time, 240ms) ease, text-shadow var(--mh-menu-time, 240ms) ease, scale var(--mh-menu-time, 240ms) ease-out;
+}
+:root:not([data-mh-keyboard]) :is(.mh-sl-back, .mh-cfg-back, .mh-flow-back, .mh-sound-back, .mh-cg-back, .mh-bl .mh-ui-back):enabled:hover,
+:root[data-mh-keyboard] :is(.mh-sl-back, .mh-cfg-back, .mh-flow-back, .mh-sound-back, .mh-cg-back, .mh-bl .mh-ui-back):focus {
+  color: #fff;
+  text-shadow: 0 0 0.3em #83e4ff, 0 0 0.9em #239acb;
+  /* Lueur sans bord : ni fond uni ni ombre de boîte, qui dessinaient un rectangle. */
+  background: radial-gradient(closest-side, rgb(86 208 223 / 0.3), transparent);
+  scale: var(--mh-menu-scale, 1.08);
+}
+/* Couleurs forcées (contraste élevé du système) : les lueurs sont supprimées par le navigateur,
+   le contour redevient le seul repère possible. */
+@media (forced-colors: active) {
+  :root :is(.mh-ui-title-screen, .mh-sysmenu, .mh-cfg, .mh-sl, .mh-ui-confirm, .mh-bl) :is(button, select, input, [tabindex]):is(:focus-visible, [data-focus-ring="true"]:focus) {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}

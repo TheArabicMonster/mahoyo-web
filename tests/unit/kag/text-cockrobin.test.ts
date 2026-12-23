@@ -104,7 +104,7 @@ describe("@cockrobin / @endcockrobin (#284, tests #284)", () => {
     const { warnings } = runPage(`
 *page0|
 [cockrobin frame=balloon02 quake=1][r]
-やばいっす、青子さんなんか強いっす！[l][endcockrobin][endif][r]
+すごいね、今日の風はとても強いね！[l][endcockrobin][endif][r]
 @pg
     `);
     expect(warnings.filter((w) => /cockrobin/i.test(w))).toEqual([]);

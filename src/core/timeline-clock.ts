@@ -75,3 +75,15 @@ export function runTimelineClock(
     },
   };
 }
+
+/**
+ * Horloge calée sur la musique (#425) : retire à `now` le retard de démarrage du son, mesuré une
+ * seule fois. Sans mesure (pas de musique, lecture refusée), l'horloge reste inchangée.
+ */
+export function audioAlignedNow(lagMs: () => number | null, now: () => number = () => performance.now()): () => number {
+  let lag: number | null = null;
+  return () => {
+    lag ??= lagMs();
+    return now() - (lag ?? 0);
+  };
+}

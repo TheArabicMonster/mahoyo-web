@@ -17,6 +17,14 @@
   box-sizing: border-box;
 }
 
+/* Charger / Sauvegarder : en bas à droite, le toast recouvrait « Verrouiller » et « Supprimer » :
+   il passe en haut, au centre, entre le titre et les boutons de transfert. */
+.mh-ui-overlay:is([data-screen="save"], [data-screen="load"]) > .mh-toast-host {
+  justify-content: flex-start;
+  align-items: center;
+  padding: 1.5rem 0 0;
+}
+
 .mh-toast {
   /* Teintes du cadre (DESIGN.md §2.4 : cadre #4a6b72 -> #8da9af) ; le remplissage est un token. */
   --toast-frame-dark: #4a6b72;

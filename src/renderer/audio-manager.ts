@@ -276,6 +276,8 @@ const FADE_STEP_MS = 16;
 
 /** État d'un canal actif. */
 type Voice = {
+  /** Instant et position au dernier lancement (#425). */
+  started?: { at: number; from: number };
   audio: AudioElementLike;
   storage: string;
   loop: boolean;
@@ -312,6 +314,11 @@ const DEFAULT_SETTINGS: AudioSettings = {
 
 function clamp01(v: number): number {
   return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0;
+}
+
+function currentTimeOf(audio: unknown): number {
+  const value = (audio as { currentTime?: number }).currentTime;
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }
 
 export class WebAudioPlayer implements AudioPlayer {
@@ -541,11 +548,45 @@ export class WebAudioPlayer implements AudioPlayer {
     return () => this.endedListeners.delete(listener);
   }
 
-  restore(snapshot: AudioSnapshot): void {
+  restore(snapshot: AudioSnapshot, options: { keepPlaying?: boolean } = {}): void {
     if (this.disposed) return;
-    this.stopAll(0);
+    // Retour d'une ligne : seule la piste identique à celle du point continue sans redémarrer.
+    const kept = new Set<AudioChannel>();
+    if (options.keepPlaying) {
+      for (const loop of snapshot.loops) {
+        if (!this.voices.has(loop.channel)) this.revive(loop.channel, loop.storage);
+        if (this.voices.get(loop.channel)?.storage === loop.storage) kept.add(loop.channel);
+      }
+    }
+    for (const channel of new Set([...this.voices.keys(), ...this.delayTimers.keys()])) {
+      if (!kept.has(channel)) this.stop(channel, 0);
+    }
     for (const loop of snapshot.loops) {
-      this.play(loop.channel, loop.storage, true, clamp01(loop.volume), 0, true);
+      const voice = kept.has(loop.channel) ? this.voices.get(loop.channel) : undefined;
+      if (!voice) {
+        this.play(loop.channel, loop.storage, true, clamp01(loop.volume), 0, true);
+        continue;
+      }
+      // La piste gardée reprend l'état du point : boucle, volume, pause et fondu en cours annulés.
+      this.clearDelayTimer(loop.channel);
+      voice.loop = true;
+      voice.audio.loop = true;
+      this.resumeChannel(loop.channel, clamp01(loop.volume), 0);
+    }
+  }
+
+  /** Reprend une piste en fondu de sortie : elle ne doit pas s'arrêter après le retour d'une ligne. */
+  private revive(channel: AudioChannel, storage: string): void {
+    for (const voice of this.fading) {
+      if (voice.fadingChannel !== channel || voice.storage !== storage) continue;
+      voice.cancelRamp?.();
+      voice.cancelRamp = null;
+      this.wakeFadeWaiters(voice);
+      voice.fadingChannel = undefined;
+      this.fading.delete(voice);
+      voice.level = clamp01(voice.audio.volume / (this.channelGain(channel) || 1));
+      this.voices.set(channel, voice);
+      return;
     }
   }
 
@@ -672,11 +713,13 @@ export class WebAudioPlayer implements AudioPlayer {
       this.stop(channel, channel === "bgm" ? fadeIn : 0);
     }
 
-    // Filtrage optionnel des 404 audio (ex. voix Remaster 2022 absentes du manifeste PC 2012).
-    // Laissé en commentaire pour pouvoir ajouter un pack de voix plus tard sans bloquer la lecture :
-    // décommenter ce bloc si l'on souhaite couper les requêtes réseau 404 des pistes absentes du
-    // manifeste (les voix ajoutées au manifeste seront automatiquement lues dans les deux cas).
-    // if (channel === "voice" && !this.resolver.hasAudio(storage)) return;
+    // Voix non installée (`npm run voices`) : ni requête 404 ni attente. Sans aucune voix, un seul
+    // avertissement vaut pour toutes. Le canal du runtime est libéré comme en fin de lecture.
+    if (channel === "voice" && !this.resolver.hasAudio(storage)) {
+      this.resolver.reportMissing("audio", this.resolver.hasVoices?.() ? storage : "voix (non installées)");
+      this.notifyEnded(channel);
+      return;
+    }
 
     const url = this.resolveUrl(channel, storage);
     // #385 : marqueurs mh:audio:* (demande, arrivée, lecture, rejet) — no-op sans ?perf=1.
@@ -729,8 +772,18 @@ export class WebAudioPlayer implements AudioPlayer {
     if (fadeIn > 0) this.ramp(voice, volume, fadeIn);
   }
 
+  bgmLag(): number | null {
+    const voice = this.voices.get("bgm");
+    if (!voice?.started || voice.paused || voice.suspended || voice.blocked) return null;
+    const played = (currentTimeOf(voice.audio) - voice.started.from) * 1000;
+    const lag = performance.now() - voice.started.at - played;
+    // Trop tôt pour être stable, ou piste revenue au début / repositionnée : pas de mesure.
+    return played >= 500 && lag >= 0 && lag <= 1000 ? lag : null;
+  }
+
   private startPlayback(channel: AudioChannel, voice: Voice): void {
     voice.blocked = false;
+    voice.started = { at: performance.now(), from: currentTimeOf(voice.audio) };
     const audioKind = channel === "bgm" ? ("bgm" as const) : ("se" as const);
     const perf = getPerfProbe();
     let result: Promise<void> | undefined;
@@ -753,7 +806,11 @@ export class WebAudioPlayer implements AudioPlayer {
   private finish(channel: AudioChannel, voice: Voice): void {
     this.release(voice);
     if (this.voices.get(channel) === voice) this.voices.delete(channel);
-    // Libération du pool SE côté runtime (uniquement les canaux SE/voix ; le BGM n'est pas poolé).
+    this.notifyEnded(channel);
+  }
+
+  /** Libération du pool SE côté runtime (uniquement les canaux SE/voix ; le BGM n'est pas poolé). */
+  private notifyEnded(channel: AudioChannel): void {
     if (channel.startsWith("se:") || channel === "voice") {
       for (const listener of [...this.endedListeners]) listener(channel);
     }

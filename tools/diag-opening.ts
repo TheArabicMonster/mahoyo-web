@@ -31,7 +31,9 @@ import { createServer as createHttpServer } from "http";
 import { createServer as createNetServer } from "net";
 import { extname, join, resolve } from "path";
 import { chromium } from "playwright";
-import { easeProgress } from "../src/core/easing.js";
+import { tlaProgress } from "../src/core/easing.js";
+import { measureOpening } from "./diag-opening-perf.js";
+import { expectedAtSwitch } from "./diag-opening-perf-lib.js";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const DEFAULT_OUT = "/tmp/mahoyo-opening";
@@ -50,6 +52,10 @@ type Cli = {
   reference: string | null;
   maxSeconds: number;
   strict: boolean;
+  /** Passe de fluidité sans capture (#421) au lieu de la passe de fidélité. */
+  perf: boolean;
+  /** Composition par pages (#423/#425), par défaut ; `--no-pages` mesure l’ancienne. */
+  pages: boolean;
 };
 
 function parseArgs(argv: readonly string[]): Cli {
@@ -59,6 +65,8 @@ function parseArgs(argv: readonly string[]): Cli {
     reference: null,
     maxSeconds: 260,
     strict: false,
+    perf: false,
+    pages: true,
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -67,8 +75,10 @@ function parseArgs(argv: readonly string[]): Cli {
     else if (arg === "--reference") cli.reference = resolve(argv[++i] ?? "");
     else if (arg === "--max-seconds") cli.maxSeconds = Number.parseInt(argv[++i] ?? "", 10) || cli.maxSeconds;
     else if (arg === "--strict") cli.strict = true;
+    else if (arg === "--perf") cli.perf = true;
+    else if (arg === "--no-pages") cli.pages = false;
     else if (arg === "--help") {
-      console.log("Usage : npm run diag:opening -- [--assets <public>] [--out <dir>] [--reference <video>] [--max-seconds N] [--strict]");
+      console.log("Usage : npm run diag:opening -- [--assets <public>] [--out <dir>] [--reference <video>] [--max-seconds N] [--strict] [--perf] [--no-pages]");
       process.exit(0);
     } else console.warn(`[opening] argument ignoré : ${arg}`);
   }
@@ -160,6 +170,11 @@ function expectedBgAt(scene: OpeningScene, time: number): BgState {
       state = { storage: event.bg.storage, left: event.bg.left ?? state.left, top: event.bg.top ?? state.top };
       move = null;
     } else {
+      // Un mouvement qui en suit un autre part de là où le précédent est arrivé, pas de la clé de fond.
+      if (move) {
+        const p = tlaProgress(move.accel, Math.min(1, (at - move.at) / move.time));
+        state = { ...state, left: move.from.left + (move.to.left - move.from.left) * p, top: move.from.top + (move.to.top - move.from.top) * p };
+      }
       const target = { left: event.move.left ?? state.left, top: event.move.top ?? state.top };
       if (event.move.time <= 0) {
         state = { ...state, ...target };
@@ -172,7 +187,7 @@ function expectedBgAt(scene: OpeningScene, time: number): BgState {
   let left = state.left;
   let top = state.top;
   if (move && time >= move.at && time <= move.at + move.time) {
-    const p = easeProgress(move.accel, (time - move.at) / move.time);
+    const p = tlaProgress(move.accel, (time - move.at) / move.time);
     left = move.from.left + (move.to.left - move.from.left) * p;
     top = move.from.top + (move.to.top - move.from.top) * p;
   } else if (move) {
@@ -200,7 +215,7 @@ function expectedLayerAt(scene: OpeningScene, id: string, time: number): { x: nu
     }
   }
   if (active && time >= active.at && time <= active.at + active.time) {
-    const p = easeProgress(active.accel, (time - active.at) / active.time);
+    const p = tlaProgress(active.accel, (time - active.at) / active.time);
     return {
       x: active.from.x + (active.to.x - active.from.x) * p,
       y: active.from.y + (active.to.y - active.from.y) * p,
@@ -237,7 +252,7 @@ function decodeStorage(url: string): string {
   }
 }
 
-async function capture(cli: Cli): Promise<{ framesDir: string; samples: DomSample[]; audio: { t: number; src: string; kind: string }[]; perfBase: number; titleAtMs: number | null }> {
+async function capture(cli: Cli): Promise<{ framesDir: string; samples: DomSample[]; audio: { t: number; src: string; kind: string }[]; perfBase: number; titleAtMs: number | null } | null> {
   const framesDir = join(cli.out, "frames");
   mkdirSync(framesDir, { recursive: true });
   const port = await freePort();
@@ -284,11 +299,22 @@ async function capture(cli: Cli): Promise<{ framesDir: string; samples: DomSampl
   chain.next["opening.ks"] = [];
   await page.route("**/story-chain.json", (route) => route.fulfill({ json: chain }));
 
+  if (cli.perf) {
+    try {
+      await measureOpening(browser, page, baseUrl, cli.out, cli.maxSeconds);
+      return null;
+    } finally {
+      await browser.close().catch(() => undefined);
+      server.kill("SIGTERM");
+    }
+  }
+
   const samples: DomSample[] = [];
   let frameIndex = 0;
   let titleAtMs: number | null = null;
   try {
-    await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
+    const gameUrl = cli.pages ? `${baseUrl.replace(/#.*$/, "").replace(/\/?$/, "/")}?tlpages=1` : `${baseUrl.replace(/#.*$/, "").replace(/\/?$/, "/")}?tlpages=0`;
+    await page.goto(gameUrl, { waitUntil: "domcontentloaded" });
     await page.locator(".mh-ui-new-game").waitFor({ state: "visible", timeout: 30000 });
     await page.locator(".mh-ui-new-game").click();
     const perfBase = await page.evaluate(() => performance.now());
@@ -345,15 +371,35 @@ async function capture(cli: Cli): Promise<{ framesDir: string; samples: DomSampl
           bgLeft = Number.isFinite(Number.parseFloat(parts[0] ?? "")) ? Number.parseFloat(parts[0] ?? "") : null;
           bgTop = Number.isFinite(Number.parseFloat(parts[1] ?? "")) ? Number.parseFloat(parts[1] ?? "") : null;
         }
-        const layers = Array.from(document.querySelectorAll<HTMLElement>("#stage-timeline > .mh-stage-tl-layer")).map((el) => {
+        // Composition par pages : le fond est un calque `@bgN` de la page entrante (celle dont le poids
+        // monte), sinon de la page affichée. Position de coin, lue dans la matrice.
+        const group = document.querySelector<HTMLElement>('#stage-timeline > [data-page="1"]');
+        let activePage = "0";
+        if (group) {
+          // L'opacité en ligne est la cible du fondu, posée dès son départ : c'est la page entrante.
+          activePage = Number.parseFloat(group.style.opacity) >= 0.5 ? "1" : "0";
+          const el = document.querySelector<HTMLElement>(`#stage-timeline [data-layer-id="@bg${activePage}"]`);
+          if (el) {
+            const matrix = new DOMMatrix(getComputedStyle(el).transform);
+            bgStorage = el.style.backgroundColor || el.querySelector("img")?.getAttribute("src") || bgStorage;
+            bgLeft = matrix.m41;
+            bgTop = matrix.m42;
+            bgSource = "layer";
+          }
+        }
+        const layers = Array.from(document.querySelectorAll<HTMLElement>('#stage-timeline .mh-stage-tl-layer:not([data-layer-id^="@"])'))
+          // Un même calque existe sur les deux pages : seul celui de la page entrante est mesuré.
+          .filter((el) => (el.parentElement?.dataset.page ?? activePage) === activePage)
+          .map((el) => {
           const img = el.querySelector("img");
           const style = getComputedStyle(el);
           return {
-            id: el.dataset.layerId ?? "",
+            id: (el.dataset.layerId ?? "").replace(/^p\d-/, ""),
             storage: img ? img.getAttribute("src") ?? "" : "",
-            left: Number.parseFloat(style.left),
-            top: Number.parseFloat(style.top),
-            opacity: Number.parseFloat(style.opacity),
+            // Position animée lue dans la matrice (centre de l'image, hors zoom et rotation).
+            left: new DOMMatrix(style.transform).m41 + el.offsetWidth / 2,
+            top: new DOMMatrix(style.transform).m42 + el.offsetHeight / 2,
+            opacity: Number.parseFloat(style.opacity) * (el.parentElement?.dataset.page ? Number.parseFloat(getComputedStyle(el.parentElement).opacity) : 1),
           };
         });
         return {
@@ -584,7 +630,9 @@ async function main(): Promise<void> {
 
   console.log(`[opening] assets : ${cli.assets}`);
   console.log(`[opening] sortie : ${cli.out}`);
-  const { framesDir, samples, audio, perfBase, titleAtMs } = await capture(cli);
+  const captured = await capture(cli);
+  if (!captured) return;
+  const { framesDir, samples, audio, perfBase, titleAtMs } = captured;
   console.log(`[opening] capture : ${samples.length} échantillons DOM, ${existsSync(framesDir) ? "images" : "aucune image"} ; titre à ${titleAtMs === null ? "non atteint" : `${Math.round(titleAtMs / 1000)} s`}`);
 
   const { scene, scheduleOffsetMs, firstImageMs } = resolveScene(openingModel as Record<string, OpeningScene>, samples);
@@ -607,10 +655,10 @@ async function main(): Promise<void> {
     // ── Panoramique final : positions du fond aux instants clés du modèle ──
     const bgCheckpoints = KEY_TIMES.map((modelTime) => {
       const sampleTime = modelTime + scheduleOffsetMs;
-      const expected = expectedBgAt(scene, modelTime);
       const lastSample = samples.at(-1)?.t ?? 0;
       const observed = sampleTime <= lastSample - 500 ? bgSampleAt(samples, sampleTime) : null;
       const observedStorage = observed ? decodeStorage(observed.bg.storage) : "";
+      const expected = expectedAtSwitch((t) => expectedBgAt(scene, t), modelTime, observedStorage);
       return {
         modelTimeMs: modelTime,
         expected: { storage: expected.storage, left: Math.round(expected.left * 100) / 100, top: Math.round(expected.top * 100) / 100 },

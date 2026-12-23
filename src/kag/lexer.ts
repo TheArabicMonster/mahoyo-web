@@ -34,9 +34,16 @@ function tokenizeInlineTag(tagContent: string): Token {
   return { type: "tag", name, args: parseArgs(rest) };
 }
 
+/**
+ * Retire les blancs de tête sauf l'espace idéographique U+3000 : KAG3 l'affiche (alinéa des
+ * paragraphes), et une ligne qui commence par lui est du texte, même suivie de `*`, `;` ou `@`.
+ */
+function stripIndent(line: string): string {
+  return line.replace(/^[^\S\u3000]+/, "");
+}
+
 function tokenizeLine(line: string): Token[] {
-  const trimmed = line.trimEnd();
-  const stripped = trimmed.trimStart();
+  const stripped = stripIndent(line.trimEnd());
 
   if (stripped.length === 0) return [];
 
@@ -94,7 +101,7 @@ export function lex(input: string): Token[] {
   const tokens: Token[] = [];
   let inScript = false;
   for (const line of lines) {
-    const stripped = line.trimStart();
+    const stripped = stripIndent(line);
     if (inScript) {
       if (stripped.startsWith("@endscript")) {
         inScript = false;

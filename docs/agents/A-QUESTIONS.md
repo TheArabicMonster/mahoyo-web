@@ -4,7 +4,7 @@ Choix faits pour `src/renderer/stage-renderer.ts` là où les contrats ne tranch
 
 ## Transitions
 
-- **`universal` = crossfade.** Une vraie transition par rule (seuil sur la luminance) demande un canvas/WebGL. Le `rule` et le `vague` sont ignorés pour l'instant.
+- **`universal`** : implémentée (#409) par un masque SVG de luminance animé (seuil sur la règle, largeur `vague`), sans canvas ; voir `docs/KAG_MAHOYO_SEMANTICS.md` §2.
 - **Mécanisme du crossfade.** L'ancien fond est cloné dans un overlay qui s'estompe, révélant le nouveau fond en dessous.
 - `method: "none"` ou `time: 0` applique la scène instantanément.
 

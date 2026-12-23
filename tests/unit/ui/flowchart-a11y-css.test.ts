@@ -135,92 +135,27 @@ describe("flowchart-view.css — accessibilité (#206)", () => {
     }
   });
 
-  it("le focus clavier des nœuds est visible : contour 3 px --mh-focus, décalage 3 px", () => {
-    const focus = ruleFor(".mh-flow-node:focus-visible");
-    expect(focus).toBeDefined();
-    expect(focus!.body).toMatch(/outline\s*:\s*3px solid var\(--mh-focus\)/);
-    expect(focus!.body).toMatch(/outline-offset\s*:\s*3px/);
-    expect(focus!.body).toMatch(/z-index\s*:\s*3/);
+  it("le focus clavier des nœuds est visible par la lueur (sans cadre) et le libellé allumé", () => {
+    expect(ruleFor(".mh-flow-node:focus-visible::before")!.body).toMatch(/opacity\s*:\s*1/);
+    expect(ruleFor(".mh-flow-node:focus-visible .mh-flow-name")!.body).toMatch(/text-shadow\s*:\s*var\(--mh-glow\)/);
   });
 
-  it("le focus garde une deuxième marque non colorée (anneau extérieur pointillé)", () => {
-    const ring = ruleFor(".mh-flow-node:focus-visible::after");
-    expect(ring).toBeDefined();
-    expect(ring!.body).toMatch(/border\s*:\s*2px dashed var\(--mh-text-title\)/);
-    expect(ring!.body).toMatch(/pointer-events\s*:\s*none/);
+
+
+  it("le mode portrait centre l'arbre et masque l'index", () => {
+    const portrait = mediaFor("orientation: portrait")!;
+    const inner = parseRules(portrait.body);
+    expect(ruleFor(".mh-ui-flowchart > .mh-flow-screen", inner)!.body).toMatch(/--mh-flow-axis\s*:\s*50%/);
+    expect(ruleFor(".mh-flow-rail", inner)!.body).toMatch(/display\s*:\s*none/);
   });
 
-  it("le contour est posé sur le nœud, pas sur `.mh-flow-shape` rogné par son clip-path", () => {
-    // Une seule règle `outline` de focus, et elle ne cible pas l'enfant clippé.
-    const outlineRules = rules.filter((rule) => /:focus-visible\b/.test(rule.selector) && /outline\s*:/.test(rule.body));
-    expect(outlineRules.map((rule) => rule.selector)).toContain(".mh-flow-node:focus-visible");
-    for (const rule of outlineRules) {
-      expect(rule.selector).not.toMatch(/\.mh-flow-node:focus-visible\s+\.mh-flow-shape/);
-    }
+
+  it("les états ne sont jamais portés par la seule couleur (point, pointillé, halo et repère)", () => {
+    expect(code).toMatch(/\[data-state="hidden"\] \.mh-flow-fill::before/);
+    expect(code).toMatch(/\[data-state="unvisited"\] \.mh-flow-fill\s*\{[^}]*dashed/);
+    expect(code).toMatch(/\.mh-flow-marker::before/);
   });
 
-  it("le mode portrait passe la grille sur une colonne et un chapitre à la fois au défilement", () => {
-    const portrait = mediaFor("orientation: portrait");
-    expect(portrait).toBeDefined();
-    expect(portrait!.body).toMatch(/grid-template-columns\s*:\s*minmax\(0,\s*1fr\)/);
-    expect(portrait!.body).toMatch(/\.mh-flow-scroll\s*\{[^}]*scroll-snap-type\s*:\s*y proximity/);
-    expect(portrait!.body).toMatch(/\.mh-flow-group\s*\{[^}]*scroll-snap-align\s*:\s*start/);
-
-    const portraitRules = parseRules(portrait!.body);
-    const group = ruleFor(".mh-flow-group", portraitRules);
-    expect(group!.body).toMatch(/scroll-snap-align\s*:\s*start/);
-    expect(group!.body).toMatch(/scroll-margin-top\s*:\s*8px/);
-    const aside = ruleFor(".mh-flow-aside", portraitRules);
-    expect(aside!.body).toMatch(/display\s*:\s*none/);
-  });
-
-  it("le mode portrait place chaque région sur sa ligne et borne le volet de détails", () => {
-    const portrait = mediaFor("orientation: portrait");
-    const portraitRules = parseRules(portrait!.body);
-    for (const selector of [".mh-flow-head", ".mh-flow-map", ".mh-flow-foot"]) {
-      const rule = ruleFor(selector, portraitRules);
-      expect(rule, `${selector} absent du mode portrait`).toBeDefined();
-      expect(rule!.body).toMatch(/grid-column\s*:\s*1/);
-      expect(rule!.body).toMatch(/grid-row\s*:\s*\d/);
-    }
-    const detail = ruleFor(".mh-flow-detail", portraitRules);
-    expect(detail!.body).toMatch(/width\s*:\s*min\(280px,\s*calc\(100% - 24px\)\)/);
-    const tools = ruleFor(".mh-flow-tools", portraitRules);
-    expect(tools!.body).toMatch(/right\s*:\s*10px/);
-    expect(tools!.body).toMatch(/bottom\s*:\s*10px/);
-  });
-
-  it("les états ne sont jamais portés par la seule couleur (forme, pointillé, glyphe)", () => {
-    // Silhouette et révélé non visité : pointillé et fond de panneau.
-    const dashed = ruleFor('.mh-flow-node[data-state="hidden"] .mh-flow-shape');
-    expect(dashed).toBeDefined();
-    expect(dashed!.body).toMatch(/border\s*:\s*2px dashed/);
-    expect(dashed!.body).toMatch(/background\s*:\s*transparent/);
-
-    const unvisitedId = ruleFor('.mh-flow-node[data-state="unvisited"] .mh-flow-id');
-    expect(unvisitedId!.body).toMatch(/color\s*:\s*var\(--mh-text-menu\)/);
-
-    // Terminé : la pastille change de fond (glyphe ✓ posé par le TS).
-    const finishedGlyph = ruleFor('.mh-flow-node[data-state="finished"] .mh-flow-glyph');
-    expect(finishedGlyph!.body).toMatch(/background\s*:\s*var\(--mh-teal-on-bottom\)/);
-
-    // Courant : halo + bord épais, en plus du repère « ◀ Ici ».
-    const current = ruleFor('.mh-flow-node[data-state="current"]');
-    expect(current!.body).toMatch(/filter\s*:\s*drop-shadow/);
-    const currentShape = ruleFor('.mh-flow-node[data-state="current"] .mh-flow-shape');
-    expect(currentShape!.body).toMatch(/--mh-flow-shape-border\s*:\s*var\(--mh-cyan-glint\)/);
-
-    // Formes distinctes : losange (choix), hexagone (interlude), double bord (fin).
-    expect(code).toMatch(
-      /\.mh-flow-node\[data-kind="choice"\] \.mh-flow-shape\s*\{[^}]*clip-path\s*:\s*polygon\(50% 0,/,
-    );
-    expect(code).toMatch(
-      /\.mh-flow-node\[data-kind="interlude"\] \.mh-flow-shape\s*\{[^}]*clip-path\s*:\s*polygon\(14% 0,/,
-    );
-    expect(code).toMatch(
-      /\.mh-flow-node\[data-kind="end"\] \.mh-flow-shape\s*\{[^}]*border\s*:\s*2px solid var\(--mh-dialog-border\)/,
-    );
-  });
 });
 
 describe("contrastes WCAG des libellés du flowchart", () => {

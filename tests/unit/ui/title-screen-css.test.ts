@@ -4,12 +4,11 @@ import { describe, expect, it } from "vitest";
 
 /**
  * HUD-07 (#195) : jsdom ne calcule pas la mise en page. On contrôle la feuille `title-screen.css`
- * (mesures de ANALYSE_HUD_ORIGINAL.md §2.1 converties en pourcentages, repli sans asset, contraste).
+ * (« Nuit au manoir » : disposition, fenêtres qui scintillent, repli sans asset, contraste).
  * Les positions réelles sont vérifiées au navigateur par `tests/e2e/title-screen.spec.ts`.
  */
 const root = resolve(__dirname, "../../..");
 const css = readFileSync(resolve(root, "src/ui/title-screen.css"), "utf8");
-const tokens = readFileSync(resolve(root, "src/ui/tokens.css"), "utf8");
 const code = css.replace(/\/\*[\s\S]*?\*\//g, "");
 
 function block(selector: string): string {
@@ -36,121 +35,52 @@ function contrast(a: Rgb, b: Rgb): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-const pct = (value: string, prop: string): number => {
-  const m = value.match(new RegExp(`${prop}:\\s*([\\d.]+)%`));
-  if (!m) throw new Error(`${prop} en % attendu`);
-  return Number(m[1]);
-};
-
-describe("title-screen.css : géométrie (ANALYSE_HUD_ORIGINAL §2.1, 1280x720)", () => {
-  it("le logo occupe x 334-941, y 123-295 (en % du cadre)", () => {
-    const logo = block(".mh-ui-title-logo");
-    expect(pct(logo, "left")).toBeCloseTo((334 / 1280) * 100, 1);
-    expect(pct(logo, "width")).toBeCloseTo(((941 - 334) / 1280) * 100, 1);
-    expect(pct(logo, "top")).toBeCloseTo((123 / 720) * 100, 1);
-    expect(pct(logo, "height")).toBeCloseTo(((295 - 123) / 720) * 100, 1);
+describe("title-screen.css : disposition « Nuit au manoir »", () => {
+  it("logo en haut à gauche, menu en bas à gauche sur une ligne, Continuer sur la sienne", () => {
+    expect(block(".mh-ui-title-logo")).toMatch(/left:\s*5\.5cqw/);
+    const menu = block(".mh-ui-title-menu,\n.mh-ui-title-extra-menu");
+    expect(menu).toMatch(/left:\s*6\.25cqw/);
+    expect(menu).toMatch(/bottom:\s*8cqh/);
+    expect(menu).toMatch(/flex-wrap:\s*wrap/);
+    expect(block(".mh-ui-title-resume")).toMatch(/flex-basis:\s*100%/);
   });
 
-  it("le pas du menu vaut 49 px @720 (6,806 % de la hauteur) et le premier centre est à y = 415", () => {
-    const screen = block(".mh-ui-title-screen");
-    expect(screen).toMatch(/--mh-title-menu-pitch:\s*6\.806cqh/);
-    expect(6.806 * 7.2).toBeCloseTo(49, 0);
-    const menu = block(".mh-ui-title-menu");
-    expect(menu).toMatch(/top:\s*calc\(57\.639%\s*-\s*var\(--mh-title-menu-pitch\)\s*\/\s*2\)/);
-    expect(0.57639 * 720).toBeCloseTo(415, 0);
-    expect(block(".mh-ui-title-entry")).toContain("height: var(--mh-title-menu-pitch)");
+  it("cibles de 44 px et focus visible de 2 px", () => {
+    expect(block(".mh-ui-title-entry")).toMatch(/min-height:\s*44px/);
+    expect(block(".mh-ui-title-entry:focus-visible")).toContain("outline: var(--mh-focus-width, 2px) solid var(--mh-title-ink)");
   });
 
-  it("le menu est centré horizontalement", () => {
-    const menu = block(".mh-ui-title-menu");
-    expect(menu).toMatch(/left:\s*0/);
-    expect(menu).toMatch(/right:\s*0/);
-    expect(menu).toMatch(/align-items:\s*center/);
-  });
-
-  it("entrées en serif espacé (0,25 em), corps du token, repos --mh-ink, survol --mh-ink-hover, aucun fond", () => {
-    const entry = block(".mh-ui-title-entry");
-    expect(entry).toMatch(/letter-spacing:\s*0\.25em/);
-    expect(entry).toContain("font-size: var(--mh-title-menu-size)");
-    expect(entry).toContain("font-family: var(--mh-font-text)");
-    expect(entry).toContain("color: var(--mh-ink)");
-    expect(entry).toMatch(/background:\s*none/);
-    expect(entry).toMatch(/font-weight:\s*400/);
-    expect(entry).toMatch(/min-height:\s*44px/);
-    const hover = block(".mh-ui-title-entry:hover,\n.mh-ui-title-entry:focus-visible");
-    expect(hover).toContain("color: var(--mh-ink-hover)");
-    expect(hover).not.toMatch(/background|font-weight/);
-  });
-
-  it("focus visible : contour de 2 px", () => {
-    expect(block(".mh-ui-title-entry:focus-visible")).toMatch(/outline:\s*var\(--mh-focus-width, 2px\) solid var\(--mh-ink-hover\)/);
-  });
-
-  it("la mention de droits est centrée en bas, >= 10 px réels", () => {
-    const legal = block(".mh-ui-title-legal");
-    expect(legal).toMatch(/text-align:\s*center/);
-    expect(legal).toMatch(/bottom:/);
-    const size = block(".mh-ui-title-screen").match(/--mh-title-legal-size:\s*([\d.]+)rem/);
-    expect(Number(size?.[1]) * 16).toBeGreaterThanOrEqual(10);
+  it("les fenêtres scintillent, sauf animations réduites (système ou réglage du jeu)", () => {
+    expect(block(".mh-ui-title-light")).toContain("animation: mh-ui-title-flicker");
+    expect(css).toMatch(/prefers-reduced-motion: reduce[\s\S]*\.mh-ui-title-light,[\s\S]*?animation: none/);
+    expect(css).toMatch(/data-reduce-motion="true"\][^{]*\.mh-ui-title-light/);
   });
 });
 
 describe("title-screen.css : repli sans asset", () => {
-  it("n'embarque aucune URL : l'illustration et le logo passent par --mh-asset-*, absents = none", () => {
+  it("n'embarque aucune URL : le logo passe par --mh-asset-*, absent = none", () => {
     expect(code).not.toMatch(/url\(/);
-    expect(block(".mh-ui-title-screen")).toContain("var(--mh-asset-title_background, none)");
-    expect(block(".mh-ui-title-logo-image")).toContain("var(--mh-asset-title_titlelogo, none)");
-    expect(code).not.toMatch(/--mh-asset-[\w-]+\s*:/); // jamais posées ici : c'est le rôle de `createUiAssets().apply`
+    expect(block(".mh-ui-title-logo-image")).toContain("var(--mh-asset-title_titlelogo_b, none)");
+    expect(code).not.toMatch(/--mh-asset-[\w-]+\s*:/);
   });
 
-  it("repli crème : dégradé du ciel adouci vers --mh-paper puis vers #f2f3ea (DESIGN §2.1)", () => {
-    const screen = block(".mh-ui-title-screen");
-    expect(screen).toContain("var(--mh-paper)");
-    expect(screen).toMatch(/linear-gradient\(\s*to bottom/);
-    expect(hexOf(css, "--mh-title-haze-end")).toBe("#f2f3ea");
-    expect(hexOf(tokens, "--mh-paper")).toBe("#eee8de");
-  });
-
-  it("le titre de repli et les entrées restent >= 4,5:1 sur le point le plus sombre du fond", () => {
-    const ink = toRgb(hexOf(tokens, "--mh-ink"));
-    const hover = toRgb(hexOf(tokens, "--mh-ink-hover"));
-    for (const stop of ["--mh-title-sky", "--mh-title-haze"]) {
-      expect(contrast(ink, toRgb(hexOf(css, stop))), `encre sur ${stop}`).toBeGreaterThanOrEqual(4.5);
+  it("textes >= 4,5:1 sur le fond nuit", () => {
+    const night = toRgb(hexOf(css, "--mh-title-night"));
+    for (const name of ["--mh-title-ink", "--mh-title-ink-soft"]) {
+      expect(contrast(toRgb(hexOf(css, name)), night), name).toBeGreaterThanOrEqual(4.5);
     }
-    // Le menu (donc le survol bleu) se trouve sous 54 % de la hauteur : brume, papier, pas le ciel.
-    expect(contrast(hover, toRgb(hexOf(css, "--mh-title-haze")))).toBeGreaterThanOrEqual(4.5);
-    const paper = toRgb(hexOf(tokens, "--mh-paper"));
-    expect(contrast(ink, paper)).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(hover, paper)).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(toRgb(hexOf(css, "--mh-title-legal")), paper)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it("le texte du logo n'est pas supprimé quand l'image existe (il reste lisible par les lecteurs d'écran)", () => {
+  it("le texte du logo reste lisible par les lecteurs d'écran", () => {
     const hidden = block(".mh-ui-title-logo-image .mh-ui-title-logo-text");
     expect(hidden).not.toMatch(/display:\s*none/);
     expect(hidden).toMatch(/clip-path/);
   });
-
-  it("le mouvement suit les tokens (donc prefers-reduced-motion)", () => {
-    expect(block(".mh-ui-title-entry")).toContain("var(--mh-dur-fast)");
-  });
 });
 
 describe("title-screen.css : sous-menu Extra (HUD-08, #199)", () => {
-  it("le sous-menu occupe exactement la place du menu (mêmes positions, mêmes entrées)", () => {
-    const menu = block(".mh-ui-title-menu");
-    const sub = block(".mh-ui-title-extra-menu");
-    for (const decl of [
-      /position:\s*absolute/,
-      /left:\s*0/,
-      /right:\s*0/,
-      /top:\s*calc\(57\.639%\s*-\s*var\(--mh-title-menu-pitch\)\s*\/\s*2\)/,
-      /flex-direction:\s*column/,
-      /align-items:\s*center/,
-    ]) {
-      expect(menu).toMatch(decl);
-      expect(sub).toMatch(decl);
-    }
+  it("le sous-menu occupe exactement la place du menu (règle commune)", () => {
+    expect(block(".mh-ui-title-menu,\n.mh-ui-title-extra-menu")).toMatch(/position:\s*absolute/);
   });
 
   it("fondu croisé d'environ 1 s, ramené à 0 sous prefers-reduced-motion", () => {
@@ -163,12 +93,12 @@ describe("title-screen.css : sous-menu Extra (HUD-08, #199)", () => {
     );
   });
 
-  it("entrée grisée à ≈ 30 % (texte seul : le contour de focus reste net), sans changement au survol", () => {
-    expect(block(".mh-ui-title-screen")).toMatch(/--mh-title-locked-mix:\s*30%/);
+  it("entrée grisée à ≈ 35 % (texte seul : le contour de focus reste net), sans changement au survol", () => {
+    expect(block(".mh-ui-title-screen")).toMatch(/--mh-title-locked-mix:\s*35%/);
     const locked = block(
       ".mh-ui-title-extra-entry.is-locked,\n.mh-ui-title-extra-entry.is-locked:hover,\n.mh-ui-title-extra-entry.is-locked:focus-visible",
     );
-    expect(locked).toContain("color-mix(in srgb, var(--mh-ink) var(--mh-title-locked-mix), transparent)");
+    expect(locked).toContain("color-mix(in srgb, var(--mh-title-ink) var(--mh-title-locked-mix), transparent)");
     expect(locked).not.toMatch(/opacity/);
   });
 

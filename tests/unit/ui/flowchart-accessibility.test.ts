@@ -11,7 +11,6 @@ import {
   renderFlowchartScreen,
   type FlowchartData,
 } from "@/ui/flowchart-view.js";
-import { setRememberedScale } from "@/ui/flowchart-viewport.js";
 import type { StoryProgress } from "@/ui/types.js";
 
 /**
@@ -77,11 +76,9 @@ const graphIndex = (id: string) => graph.nodes.findIndex((n) => n.id === id);
 
 beforeEach(() => {
   setUiLanguage("fr");
-  setRememberedScale(1);
 });
 afterEach(() => {
   document.body.replaceChildren();
-  setRememberedScale(1);
 });
 
 // ---------------------------------------------------------------------------
@@ -190,7 +187,7 @@ describe("équivalent liste pour lecteurs d'écran", () => {
     expect(buttons.every((b) => b.tabIndex === -1)).toBe(true);
     expect(buttons.every((b) => b.getAttribute("aria-label") === b.textContent)).toBe(true);
     // Le nœud courant est marqué dans le libellé de la liste quand l'écran en reçoit un.
-    expect(a11y.textContent).toContain("Scène left, visitée");
+    expect(a11y.textContent).toMatch(/Scène \d+, visitée/);
   });
 
   it("anti-spoiler (décision 5) : la liste et les aria-label d'un nœud masqué ne révèlent rien", () => {
@@ -206,8 +203,7 @@ describe("équivalent liste pour lecteurs d'écran", () => {
     expect(hiddenButtons.length).toBeGreaterThan(0);
     for (const el of hiddenButtons) {
       expect(el.getAttribute("aria-label")).toBe("Scène non découverte");
-      expect(el.getAttribute("aria-label")).not.toMatch(/\d/);
-    }
+          }
     // Le chapitre entièrement masqué porte un titre neutre.
     const locked = a11y.querySelectorAll<HTMLElement>(".mh-flow-a11y-chapter[data-a11y-locked='true']");
     expect(locked.length).toBeGreaterThan(0);
@@ -239,7 +235,7 @@ describe("roving tabindex et aria-live", () => {
     const r = render({ currentScript: "left" });
     node(r, "left").focus();
     expect(document.activeElement).toBe(node(r, "left"));
-    expect(live(r).textContent).toBe("Scène left, position actuelle");
+    expect(live(r).textContent).toMatch(/^Scène \d+, position actuelle$/);
   });
 });
 
@@ -258,7 +254,7 @@ describe("parcours clavier par arêtes", () => {
     expect(left.tabIndex).toBe(-1);
   });
 
-  it("flèches bas/haut/droite/gauche suivent les arêtes sans faire défiler la carte", () => {
+  it("flèches bas/haut suivent les arêtes sans faire défiler la carte", () => {
     const r = render({ currentScript: "left" });
     const scroller = r.querySelector<HTMLElement>(".mh-flow-scroll")!;
     let scrolled = 0;
@@ -314,7 +310,7 @@ describe("parcours clavier par arêtes", () => {
   it("un bouton de la liste active le même parcours (focus carte puis volet)", () => {
     const r = render({ currentScript: "left" });
     const button = r.querySelector<HTMLButtonElement>(`.mh-flow-a11y-node[data-a11y-node="${graphIndex("left")}"]`)!;
-    expect(button.getAttribute("aria-label")).toBe("Scène left, position actuelle");
+    expect(button.getAttribute("aria-label")).toMatch(/^Scène \d+, position actuelle$/);
     button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(node(r, "left").dataset.selected).toBe("true");
     expect(panel(r)).not.toBeNull();

@@ -166,6 +166,8 @@ export type PerfProbeEnv = {
   readonly limit?: number;
 };
 
+export type PerfTimelineMark = "timeline:start" | "timeline:end" | "tl:apply";
+
 export interface PerfProbe {
   readonly enabled: boolean;
   /** À appeler quand la scène applique une image (bg, sprite, calque de timeline). */
@@ -192,6 +194,8 @@ export interface PerfProbe {
   markScriptSwitch(file: string, kind: PerfScriptSwitchKind, durationMs: number, cached: boolean): void;
   /** Marqueur `mh:audio:*` : demande/arrivée/lecture/rejet d'un BGM ou SE. */
   markAudio(kind: PerfAudioKind, phase: PerfAudioPhase, detail?: { url?: string; durationMs?: number }): void;
+  /** Marqueur `mh:timeline:start|end` et `mh:tl:apply` (#421) : retard d'une entrée sur l'horloge. */
+  markTimeline(name: PerfTimelineMark, detail?: { index?: number; lateness?: number }): void;
   /** Résumé calculé (même objet que `window.__mhPerf.summary()`). */
   summary(): PerfSummary;
 }
@@ -211,6 +215,7 @@ const NOOP: PerfProbe = Object.freeze({
   markTransitionWait: () => {},
   markScriptSwitch: () => {},
   markAudio: () => {},
+  markTimeline: () => {},
   summary: () => EMPTY_SUMMARY,
 });
 
@@ -676,6 +681,13 @@ export function createPerfProbe(env: PerfProbeEnv = {}): PerfProbe {
         /* ignore */
       }
       touchGlobal();
+    },
+    markTimeline(name, detail) {
+      try {
+        performance.mark(`mh:${name}`, { detail: detail ?? null });
+      } catch {
+        /* ignore */
+      }
     },
     markAudio(kind, phase, detail) {
       audio[kind][phase] += 1;

@@ -116,3 +116,13 @@ describe("tlaProgress / tlaEasingCss", () => {
     expect(values[12]).toBeCloseTo(0.75, 3);
   });
 });
+
+describe("numéros de courbe du moteur (Equations.dll)", () => {
+  it("20 est un départ et une arrivée doux (Sine InOut)", () => {
+    expect(tlaProgress(20, 0)).toBe(0);
+    expect(tlaProgress(20, 0.25)).toBeCloseTo(0.1464, 4);
+    expect(tlaProgress(20, 0.5)).toBeCloseTo(0.5, 6);
+    expect(tlaProgress(20, 0.75)).toBeCloseTo(0.8536, 4);
+    expect(tlaProgress(20, 1)).toBeCloseTo(1, 6);
+  });
+});
