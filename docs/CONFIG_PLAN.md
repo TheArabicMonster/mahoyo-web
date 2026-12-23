@@ -6,6 +6,8 @@ Source : captures du menu `Config` de la version PC patchée en français (ongle
 du dossier `scenario/`). Ce document fixe la correspondance retenue pour le port web,
 les valeurs par défaut et les adaptations imposées par le navigateur.
 
+> **22/12/2026 :** les réglages « Mode plein écran » et « taille de fenêtre » ne sont plus proposés ; le player applique toujours `fit`.
+
 ## 1. Principe
 
 Le port n'a aujourd'hui qu'un écran de réglages plat (`textSpeed`, `autoDelay`,
@@ -59,14 +61,15 @@ le texte non lu), `language`.
 |---|---|---|---|
 | Volume des musiques + Muet | `audio.bgm`, `audio.bgmMuted` | `0.7`, `false` | Gain du canal BGM. |
 | Volume des bruitages + Muet + test | `audio.se`, `audio.seMuted` | `0.6`, `false` | Gain SE ; bouton de test (bip synthétique, sans asset). |
+| Volume des voix (ajout du port) | `audio.voice` | `1`, sans muet | Gain du canal voix ; visible seulement si des voix sont installées. |
 | Volume des sons système + Muet | `audio.system`, `audio.systemMuted` | `0.5`, `false` | Gain des sons d'interface. |
 | Affichage final des pages : Oui / Non | `display.instantEffects` | `false` | À la fin d'une page, amène les effets en cours à leur état final (hors texte). |
 | Arrêt des animations en cours : Oui / Non | `display.stopAnimations` | `true` | Un clic interrompt (ou non) les animations en cours. Le port garde `true` par défaut pour que l'ouverture reste sautable, même si la capture montre `Non`. |
 | Effacement du texte au changement de page : Oui / Non | `display.clearTextOnPageChange` | `true` | Un `clearText` de changement de page vide le texte, ou le conserve. |
 | Affichage des effets spéciaux : Oui / Non | `display.specialEffects` | `true` | Active `noise`, `haze`, tremblements et effets visuels. |
 
-`audio.master`, `audio.voice` et `audio.muted` restent dans le modèle (compatibilité),
-mais l'écran suit les trois canaux de l'original.
+`audio.master` et `audio.muted` restent dans le modèle (compatibilité), mais l'écran suit les
+trois canaux de l'original, plus les voix.
 
 ### Onglet Raccourcis
 

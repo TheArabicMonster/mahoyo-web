@@ -9,6 +9,10 @@ la vidéo**. Les mesures viennent du walkthrough fourni par l'utilisateur (voir
 > du manifeste d'assets de l'utilisateur (`public/assets/asset-manifest.json`, `images`). Un écran doit fonctionner
 > sans elles (repli en CSS pur, voir §9).
 
+> **22/12/2026 — retours utilisateur.** Les sous-titres japonais décoratifs mentionnés dans ce document ne sont plus affichés. Les réglages n'ont plus de bloc « Affichage à l'écran » (le jeu suit la fenêtre du navigateur ; plein écran par le menu système et le clavier). Les boutons « Retour » ont un halo de survol en fondu (`menu-light.css`), et les titres de chapitres sont traduits dans la langue de l'interface (`chapter-label.ts`).
+>
+> **22/12/2026 — refonte « nuit » (palette d’origine).** Charger/Sauvegarder, Réglages, Historique, Confirmation et Flowchart s'écartent volontairement des menus d'origine : voir §9.0, puis §9.4, §9.5, §9.7, §9.10 et §9.17. Les sections 1 à 8 décrivent l'original mesuré ; pour ces écrans, les sections 9 font foi. Titre et menu en jeu ne sont pas refaits ([`PLAN_REFONTE_UI.md`](PLAN_REFONTE_UI.md)).
+
 ## 0. Conventions
 
 - **Repère de mesure** : capture 1920×1080, jeu plein cadre (aucune bordure). Les valeurs sont données en
@@ -25,7 +29,7 @@ la vidéo**. Les mesures viennent du walkthrough fourni par l'utilisateur (voir
 
 1. **Nuit bleue.** Tous les écrans système (menu, chargement, historique, config, sons, CG) partagent le même fond :
    dégradé vertical bleu nuit, bandeaux de feuillage sombre en haut et en bas, arabesques claires à droite.
-2. **Titre clair, système sombre.** Seul l'écran titre est clair (papier crème, texte brun) ; dès qu'on entre dans un
+2. **Titre de nuit, système sombre.** L'écran titre montre le manoir de nuit (texte clair) ; dès qu'on entre dans un
    écran système, tout devient sombre avec du texte clair et des accents sarcelle.
 3. **Sarcelle = interactif.** Tout élément actionnable ou actif (boutons, pastilles, curseurs, barre de progression)
    est sarcelle/cyan ; le reste est gris-bleu. Le vert-jaune est réservé à la **sélection** dans une grille.
@@ -36,14 +40,12 @@ la vidéo**. Les mesures viennent du walkthrough fourni par l'utilisateur (voir
 
 ## 2. Palette (hex mesurés)
 
-### 2.1 Écran titre (clair)
+### 2.1 Écran titre (nuit au manoir)
 
-| Rôle | Valeur | Remarque |
-|---|---|---|
-| Papier (bas de l'écran) | `#eee8de` – `#f2f3ea` | Voile crème sur la photo ; le haut est un ciel gris `#6f757a`. |
-| Entrée de menu, repos | `#1f1816` | Brun presque noir (mesure à ±4 ; `#3d2d25` sur les pixels adoucis). |
-| Entrée de menu, survol | `#2843ac` | Bleu roi ; le survol ne change que la couleur (pas de fond). |
-| Mention de droits | `#514b46` | Serif minuscule, centrée (y 1026–1040, 788–1135). |
+Fond : le manoir de nuit (clé `bg01l…外観-(夜)` du manifeste) sous un voile bleu nuit. Les fenêtres éclairées
+scintillent (copies éclaircies découpées sur l'image), sauf animations réduites. Logo clair en haut à gauche,
+« Continuer » en grand avec le chapitre et la date, les autres entrées sur une ligne en bas, son et menu
+déroulant de langue en haut à droite. Encre `#edf4fb`, texte secondaire `#a9c2dc`.
 
 ### 2.2 Écrans système (sombres)
 
@@ -180,7 +182,7 @@ système sont ≈ 2 % (22 px@1080) ; le pied d'écran (« Back »/« Retour ») 
 | Indicateurs d'attente | Feuille (ligne), livre (page), animés par feuilles de sprites de 40 vignettes | `linebreak_a`, `pagebreak_a` (déjà utilisés, `CLICK_GLYPHS`) |
 | Curseur de choix | Curseur dédié animé | `selectcursor`, `selectcursor_a` |
 
-La boîte de dialogue est implémentée en CSS pur dans `src/ui/confirm-dialog.css` (#190) : boîte 390×164 @720, dégradé et bord
+La boîte d'origine (#190) a été remplacée par le bandeau bas de §9.17. Description d'origine de l'implémentation : CSS pur dans `src/ui/confirm-dialog.css` (#190) : boîte 390×164 @720, dégradé et bord
 issus des tokens `--mh-dialog-*`, quatre volutes d'angle en bordures arrondies, pastilles 97×24 (44 px sur écran tactile),
 fondu de `--mh-dur-fast`. Écart d'accessibilité : le texte de la pastille sélectionnée passe en `--mh-bg-night-bottom`
 (`#eef4f5` sur `#33a9a9` ne ferait que 2,6:1 ; la valeur d'origine du texte n'a pas été mesurée).
@@ -219,6 +221,9 @@ Tokens proposés : `--mh-dur-fast: 150ms`, `--mh-dur-menu: 270ms`, `--mh-dur-fad
 toutes ces durées tombent à 0 sauf la frappe du texte.
 
 > **Animations d'interface et réduction du mouvement (#99, HUD-01).** Les composants communs
+
+**Sélection dans les menus** (`menu-light.css`) : aucun cadre sur les écrans titre, menu système, configuration, sauvegarde, confirmation et historique ; une lueur marque la sélection. Souris et clavier partagent une seule sélection (le survol en mouvement déplace le focus). En configuration, les flèches vont au contrôle voisin (`arrow-nav.ts`) ; les curseurs et compteurs gardent ← → pour leur valeur.
+
 > (`ui-manager.css`) consomment les tokens de mouvement : ouverture d'un écran superposé et des panneaux par
 > **fondu d'opacité** `--mh-dur-ui-in` (220 ms, `--mh-ease-out`), entrées de liste en fondu, et entrée du titre
 > échelonnée (`--mh-dur-stagger` = 45 ms) sur le logo, les entrées et la mention de droits. Aucune animation ne
@@ -250,15 +255,17 @@ toutes ces durées tombent à 0 sauf la frappe du texte.
 
 ## 8. États des composants
 
+Ce tableau relève l'original. Sur les écrans refaits, le repère de survol et de focus est la surbrillance (§9.0).
+
 | Composant | Repos | Survol | Actif / sélectionné | Désactivé | Focus clavier |
 |---|---|---|---|---|---|
-| Entrée du menu titre | `#1f1816` | `#2843ac` | idem survol | non vu | à ajouter : souligné ou contour |
+| Entrée du menu titre | `#1f1816` | `#2843ac` | idem survol | non vu | lueur, sans contour |
 | Entrée du menu système | `#a9c8cc` | plus clair + lueur cyan | idem | non vu (« auto »/« skip » grisés si le script verrouille) | à ajouter |
 | Bouton de config | dégradé gris | non vu | dégradé sarcelle | non vu | à ajouter |
 | Onglet de config | blanc | lueur cyan | lueur cyan renforcée, libellé `#cfeff0` | | à ajouter |
 | Radio | disque noir, anneau `#8c959a` | non vu | point intérieur gris clair | | |
 | Case à cocher (« Verr. ») | carré clair vide | | cochée = verrouille la sauvegarde | | |
-| Pastille de dialogue | `#2e7179` | `#33a9a9` | idem survol (la sélection suit le focus) | | contour 2 px `#5fcfc5` (implémenté, #190) |
+| Pastille de dialogue | `#2e7179` | `#33a9a9` | idem survol (la sélection suit le focus) | | lueur sans contour (#190) |
 | Bouton de sauvegarde | `#586888` → `#283858` | éclaircit, bord bleu | | grisé si emplacement vide | |
 | Numéro de page | gris cursif | non vu | cyan | | |
 | Tuile CG | sarcelle sombre | bord `#c0f790` | idem | libellé « image non affichée » | |
@@ -301,6 +308,23 @@ Le module `src/ui/ui-assets.ts` fait le pont entre le manifeste de l'utilisateur
   Sans variable, la déclaration se résout en `none` + dégradé : le navigateur ne lance aucune requête et l'écran garde son
   aspect de repli.
 
+### 9.0 Socle des menus (`src/ui/theme.css`)
+
+Importé par `main.ts` après `menu-light.css`. CSS pur ; palette du jeu d'origine.
+
+| Token | Valeur | Usage |
+|---|---|---|
+| `--mh-theme-ink` / `-ink-soft` | `#eef4f5` / `#a9c8cc` | texte principal / secondaire |
+| `--mh-theme-panel` / `-panel-2` | `rgb(21 31 43 / .8)` / `rgb(86 208 223 / .1)` | panneaux / commandes |
+| `--mh-theme-line` | `rgb(89 143 149 / .24)` | filets |
+| `--mh-theme-accent` / `-accent-fill` / `-accent-ink` | `#5fcfc5` / `#33a9a9` / `#04080e` | accent cyan, action principale |
+| `--mh-theme-solid` / `-danger` | `#132337` / `#ff9f9c` | fond uni / action destructrice |
+| `--mh-radius` / `--mh-radius-control` | `10px` / `6px` | forme « Galet » : panneaux / commandes |
+
+- **Fond** : la « nuit bleue » d'origine de `night.css` (dégradé, feuillage, arabesques), décrite en §9.1.
+- **Survol et focus** : la surbrillance seule (halo de `menu-light.css`, lueur `--mh-glow`), sans cadre ni icône.
+- **Règles communes** : « Retour » en bas à droite avec le rappel Échap, une seule action principale par écran, aucun nom de fichier affiché. En couleurs forcées (`forced-colors`), un contour remplace le repère.
+
 ### 9.1 Fond « nuit bleue » (`.mh-ui-night`, HUD-02 / #188)
 
 Premier composant à suivre ce principe : `src/ui/night.css` (importé par `src/ui/night.ts`).
@@ -313,7 +337,7 @@ Premier composant à suivre ce principe : `src/ui/night.css` (importé par `src/
 
 ### 9.2 Menu système plein cadre (`src/ui/system-menu.ts`, HUD-06 / #194)
 
-Écran ouvert par le clic droit ou `Échap` (vue `pause`). Il remplace le panneau centré « Pause ».
+Écran ouvert par le clic droit ou `Échap` (vue `pause`). Il remplace le panneau centré « Pause ». Sa disposition n'est pas refaite (choix en attente) ; `theme.css` change seulement son voile (`rgb(23 25 41 / 0.78)`, sans feuillage ni arabesques) et son repère de sélection (la surbrillance). Le sous-titre japonais n'est plus rendu.
 
 - **Entrées** (tableau `SYSTEM_MENU_ENTRIES`, ordre de ANALYSE §2.5 **sans** `exitgame`, décision 3) : `save`, `load`,
   `config`, `auto`, `skip`, `backlog`, `flowchart`, `graphic`, `title`, puis « Back » (`common.back`) en bas à droite.
@@ -333,8 +357,8 @@ Premier composant à suivre ce principe : `src/ui/night.css` (importé par `src/
   centres de rangée de l'original ne sont pas réguliers (mesure au x-height) : l'écart maximal avec une colonne
   régulière est de 8 px (1,1 % de la hauteur).
 - **Clavier** : le focus initial est la première entrée utilisable ; `Tab` / `Maj+Tab` bouclent entre les entrées et
-  « Back » (piège de focus), `↑` `↓` `Début` `Fin` déplacent le focus ; contour 2 px `--mh-focus`. `role="dialog"`,
-  `aria-modal="true"`, nommé par l'en-tête ; sous-titre japonais `aria-hidden`.
+  « Back » (piège de focus), `↑` `↓` `Début` `Fin` déplacent le focus, signalé par la lueur (sans contour). `role="dialog"`,
+  `aria-modal="true"`, nommé par l'en-tête.
 - **Rendu sans asset** : aucune image ; seule la surcouche `--mh-asset-*` de night.css s'applique aux autres écrans
   (la variante voile ne peint pas d'image).
 
@@ -343,29 +367,32 @@ Premier composant à suivre ce principe : `src/ui/night.css` (importé par `src/
 - **Module** : `src/ui/title-screen.ts` + `title-screen.css` ; `ui-manager.ts` ne fait que l'instancier (`renderTitle`) et appeler `createUiAssets(resolver).apply(overlay, [...UI_ASSET_KEYS, ...TITLE_ASSET_KEYS])` à l'init (le résolveur arrive par `new DomUIManager({ resolver })`, voir `main.ts`).
 - **Clés du manifeste** : `title_background` (illustration plein cadre, `background-size: cover`) et `title_titlelogo` (logo, `contain` dans la boîte du logo). Absentes : dégradé crème (`--mh-title-sky` → `--mh-paper` → `#f2f3ea`) et titre textuel `<h1>` (`common.gameTitle`). Avec l'image, le texte reste dans le DOM mais n'est plus dessiné.
 - **Mesures** (§4, converties en % du cadre via `container-type: size` + `cqh`/`cqw`) : logo x 334-941, y 123-295 ; menu centré, premier centre y = 415, pas 49 px ; mention de droits y 684-693. Mesurées au navigateur à 1280×720 : écart < 1 px.
-- **Menu** : `<nav aria-label>` de `<button>` : *Start*, *Load*, *Continuer* (si autosave), *Flowchart*, *Config*, *Extra*. Pas d'Exit. Serif, interlettrage 0,25 em, repos `--mh-ink`, survol et focus `--mh-ink-hover`, contour de 2 px au clavier. Flèches, Début, Fin déplacent le focus ; Entrée et Espace activent (natif).
+- **Menu** : `<nav aria-label>` de `<button>` : *Start*, *Load*, *Continuer* (si autosave), *Flowchart*, *Config*, *Extra*. Pas d'Exit. Serif, interlettrage 0,25 em, repos `--mh-ink`, survol et focus `--mh-ink-hover` avec lueur, sans contour. Flèches, Début, Fin déplacent le focus ; Entrée et Espace activent (natif).
 - **Extra** : remplace sur place les entrées du menu par Archive, Cgmode, Soundmode, Back (HUD-08, #199, voir §9.9). Les classes `mh-ui-scripts` / `mh-ui-script` et l'attribut `data-file` de la liste des chapitres sont conservés.
 
-### 9.4 Écran « Flowchart » (FLOW-05 / #197)
+### 9.4 Écran « Flowchart » (FLOW-05 / #197, « Chapitres en lignes »)
 
-`src/ui/flowchart-view.css` : CSS pur sur les tokens, fond `mh-ui-night`. Mesures @720 : titre en x 21, y 20-62 (`--mh-screen-title-size`) ;
-colonne latérale (compteurs, légende) 236 px ; carte défilante x 277-1265, y 78-650 ; « Retour » en bas à droite (x 1065-1161, `--mh-font-title`).
-Nœud 64 x 40 (unités de `layoutFlowchart`), arêtes 2 px `--mh-panel-border-light`, parcourues `--mh-cyan-rail`. Libellés de choix à 12 px (en dessous des
-16 px@720 recommandés : le graphe est dense, le zoom de #202 compensera, voir 9.6). Détail des états et de l'anti-spoiler : `ENCHAINEMENT_SCRIPTS.md`.
+`src/ui/flowchart-view.ts` + `flowchart-view.css`, fond `mh-ui-night` (§9.0).
 
-### 9.5 Écrans de sauvegarde et de chargement (HUD-10 / #196)
+- **Disposition** : en-tête (titre, compteurs, « Ma position », interrupteur « Tout révéler »), carte sur toute la largeur, pied (aide « Clic sur une scène lue pour la rejouer », légende repliée dans un `<details>`, zoom, « Retour » et rappel Échap). Il n'y a plus de colonne latérale.
+- **Carte** : un chapitre par ligne, lecture de gauche à droite (`layoutRows`), section Bonus en fin ; un interlude partagé entre deux chapitres devient une carte hexagonale.
+- **Nœuds** : 148 × 84 (unités de mise en page), colonnes espacées de 56, branches de 40. Libellés de choix à 12 px : le zoom les agrandit (§9.11).
 
-`src/ui/save-load-screen.ts` + `save-load-screen.css` (DOM et styles), `src/ui/save-pages.ts` (modèle pur : pagination, curseur, date), branchés dans `ui-manager.ts` par `renderSaveLoad` / `refreshSaveLoad`. CSS pur, sur `mh-ui-night`, aucun asset.
+Détail des états et de l'anti-spoiler : `ENCHAINEMENT_SCRIPTS.md`.
 
-- **Grille** : 2 colonnes × 4 lignes = 8 fiches par page, 15 pages, soit 120 positions. Les emplacements spéciaux du port (`auto`, `quick`) sont **en tête de la page 1** avec une pastille sarcelle (« Auto », « Rapide ») et un liseré cyan ; il reste 118 emplacements numérotés (1 à 118). Le player envoie les 120 emplacements (`saveSlotIds()`), l'écran complète les absents par des vides.
-- **Mesures** (repère 1920×1080 de l'analyse, ×2/3 vers 1280×720, vérifiées au navigateur) : grille 1010×573 px à (15, 79) ; fiche 497×135 px, gouttières 15 px (colonnes) et 11 px (lignes) ; vignette 163×91 px ; boutons de 24 px de haut ; sélecteur de pages à (115, 670) sur 794 px ; « Retour » en bas à droite. Le test e2e `tests/e2e/save-load.spec.ts` vérifie les dimensions des fiches, l'absence de débordement et le placement dans le `#viewport`.
-- **Fiche** (`<article>` nommé) : vignette 16:9, pastille d'emplacement, titre de scène (`sceneTitle`, sinon nom du fichier), date `AAAA/MM/JJ hh:mm:ss` (heure locale), commentaire (60 caractères au plus, validé par `change`, Échap annule), case « Verr. », *Supprimer*, *Charger* (ou *Sauvegarder*). Emplacement vide : cadre sombre `#18222d` à volute d'angle, sans contenu (en sauvegarde : seulement le nom et *Sauvegarder*).
-- **Confirmations** : *Charger* confirme dans l'écran avec **Oui** présélectionné ; l'écrasement et la suppression sont confirmés par le player (`save`, `deleteSave`), **Non** présélectionné. Un emplacement verrouillé désactive *Supprimer* ; *Sauvegarder* y est refusé (`aria-disabled`) avec le message « verrouillé ». Le verrou et le commentaire passent par la commande `updateSave(slot, { comment?, locked? })`, qui appelle `SaveStore.update` puis rafraîchit l'écran.
-- **Rafraîchissement** : `DomUIManager.show` met la grille à jour sur place (`setSlots`) : page, focus et saisie sont conservés, seules les fiches modifiées sont reconstruites.
-- **Clavier** : tabulation (une seule fiche dans l'ordre de tabulation, curseur itinérant) ; flèches entre fiches ; Entrée sur une fiche = action principale ; `PageUp`/`PageDown` changent de page ; flèches gauche/droite sur le sélecteur ; Échap ferme l'écran (ou annule la saisie d'un commentaire).
-- **Export / import JSON** (WEB-03, #198) : deux boutons « Exporter » et « Importer » en haut à droite de la grille quand `DomUIManager` reçoit `saveTransfer` (`main.ts` les branche sur `downloadSaveExport`, `pickSaveFile` et `importSaveFile`). L'export télécharge le fichier ; après un import qui a écrit au moins un emplacement, le message s'affiche puis la page est rechargée (2,2 s) pour que la progression fusionnée soit prise en compte.
-- **Lecture des emplacements** : le player lit les 120 positions avec **un seul** `SaveStore.list()` (un parcours IndexedDB) au lieu de 120 `get`, puis complète les vides.
-- **Écarts connus** : l'écran Save n'a pas été vu dans la vidéo (écart E10, gabarit de Load réutilisé) ; la colonne du menu système à droite (en jeu, desktop) n'est pas reprise (le menu plein cadre de HUD-06 se referme à l'ouverture de l'écran) ; le portrait (1 colonne, cibles de 44 px) relève de WEB-02 (#210) ; les vignettes restent des data-URL dans `localStorage` jusqu'à WEB-03 (#198).
+### 9.5 Écrans de sauvegarde et de chargement (HUD-10 / #196, « Liste et aperçu »)
+
+`src/ui/save-load-screen.ts` + `save-load-screen.css`, `src/ui/save-pages.ts` (modèle pur : pagination, date), branchés dans `ui-manager.ts`. Fond `mh-ui-night` (§9.0), aucun asset.
+
+- **Disposition** (1280×720) : à gauche, liste de 8 emplacements (500 × 556 px, lignes de 66 px, vignette de 96 px) ; à droite (x 580 à 1232), aperçu de l'emplacement choisi avec titre, date, extrait, mémo et actions. 15 pages, soit 120 positions, `auto` et `quick` en tête de la page 1.
+- **Choisir** : clic, flèches ou focus clavier. Le survol seul ne change pas l'aperçu. En chargement, l'aperçu s'ouvre sur la sauvegarde la plus récente de la page 1.
+- **Libellés** : le titre de scène est le chapitre traduit (`chapter-label.ts`), « Scène sans titre » à défaut, jamais un nom de fichier. Une sauvegarde sur fond noir ou blanc sans sprite montre le texte où le joueur s'est arrêté.
+- **Actions** : une principale (*Charger* ou *Sauvegarder*), puis *Verrouiller* et *Supprimer*. Mémo de 60 caractères au plus, validé par `change`, Échap annule.
+- **Confirmations** (§9.17) : *Charger* est présélectionné sur « Charger » ; écrasement et suppression sur « Retour ». Un emplacement verrouillé désactive *Supprimer* et refuse *Sauvegarder* avec un message.
+- **Clavier** : ↑ ↓ changent d'emplacement, → va à l'action principale et ← revient ; Entrée ou double clic lance l'action principale ; `PageUp`/`PageDown` changent de page ; ← → sur le sélecteur de pages ; Échap ferme.
+- **Portrait** : 4 emplacements par page (30 pages), détail sous la ligne choisie, cibles d'au moins 44 px.
+- **Export / import JSON** (#198) : « Exporter » et « Importer » en haut à droite quand `DomUIManager` reçoit `saveTransfer` ; après un import réussi, la page est rechargée (2,2 s).
+- **Rafraîchissement** : seules les fiches modifiées sont reconstruites ; page, focus et saisie sont conservés.
 
 ### 9.6 Routes d'URL des écrans (WEB-04 / #204)
 
@@ -388,16 +415,16 @@ Pas d'élément visuel : l'URL décrit l'écran ouvert, pour le lien direct, le 
 - **Repli propre** : un écran qui exige une partie sans partie, une route inconnue, ou un écran refusé (menu rapide verrouillé) laissent l'URL alignée sur la vue réelle. Une partie n'est jamais reconstruite depuis l'URL : recharger sur `#/game` revient au titre.
 - Toute API d'historique est entourée d'un `try/catch` ; sans historique (iframe sandbox), les écrans restent utilisables sans URL.
 
-### 9.7 Écran d'historique (`backlog-screen.ts`, HUD-12 / #201)
+### 9.7 Écran d'historique (HUD-12 / #201, « Page de livre »)
 
-`src/ui/backlog-screen.ts` + `backlog-screen.css`, branché dans `ui-manager.ts` par `renderBacklog` (3 lignes). Écran plein cadre sur `mh-ui-night` (posé en permanence par `NIGHT_FIXED_SCREENS`, plus de `?night`), CSS pur, aucun asset (clés `backlog_*` du manifeste non utilisées : le repli est le rendu).
+`src/ui/backlog-screen.ts` + `backlog-screen.css`, branché dans `ui-manager.ts` par `renderBacklog`. Fond `mh-ui-night` (§9.0), aucun asset.
 
-- **Contenu** : titre « Back Log » (`history.title`, `history.title.deco` en japonais `aria-hidden`) ; `<ol role="list" aria-label="Historique">` d'une `<li>` par page lue, dans la police (`--mh-font-text`), le corps (`--mh-text-size`, 33,6 px) et l'interligne (`--mh-text-leading`, 50,4 px) du texte de jeu, alinéa porté par le texte lui-même (U+3000, comme dans la fenêtre de message), une ligne vide entre pages ; `user-select: text`. Ouvert sur la **dernière** page.
-- **Mesures à 1280×720** (repère du HUD, ×2/3 depuis 1920×1080, **pas** le repère 1024×576 de la scène ; vérifiées au navigateur, voir `tests/e2e/backlog.spec.ts`) : texte x 177 à 1063 ; zone défilante x 177 à 1172, y 85 à 651 ; ascenseur de 39 px au bord droit de la zone (x 1133 à 1172), pastille de 67 px au minimum ; trois boutons ronds de 33 px (bas, haut, fermer) à y 667 à 699, alignés à gauche en x = 1092 avec 8 px d'écart (l'original ne dit pas leur abscisse : ils sont centrés sous l'ascenseur) ; titre en x 21, y 27 à 63.
-- **Ascenseur** : barre de défilement **native** stylée (capsule à contour `--mh-cyan-rail`, pastille en dégradé cyan) : `::-webkit-scrollbar` (Chrome, Edge, Safari) ; `scrollbar-color` n'est posé que sous `@supports not selector(::-webkit-scrollbar)` (Firefox), car Chrome 121+ ignore les pseudo-éléments dès que `scrollbar-color` est présent. Molette et tactile restent natifs.
-- **Clavier** : la zone défilante est focusable (`tabindex="0"`, focus initial) ; `PageUp` / `PageDown` (90 % de la hauteur visible), `↑` `↓` (3 lignes), `Début`, `Fin` ; `Tab` boucle entre la zone et les boutons (écran modal) ; `Échap` ferme (géré par `DomUIManager`, comme tous les écrans superposés) ; contour 2 px `--mh-focus`. Le défilement est animé (`scroll-behavior: smooth`) sauf sous `prefers-reduced-motion`. Sur écran tactile, les boutons passent à 44 px.
-- **Ouverture à vide** : `Player.openScreen("backlog")` ne montre aucun écran quand l'historique n'a pas de texte et affiche le toast `toast.historyEmpty` (« L'historique n'existe pas encore. ») ; depuis le menu système, le menu reste ouvert. Rouvrir l'historique déjà ouvert (raccourci) n'empile rien.
-- **Écarts connus** : le retour à une page par clic sur une entrée n'existe pas dans le port (le retour arrière reste « un point en arrière », `←` ou molette) et n'est pas ajouté ici (la sémantique du rollback est inchangée) ; les deux niveaux de luminosité de l'original (lu/non lu ou survol, non tranché) ne sont pas reproduits ; le retour arrière recule d'un point par clic, mais l'historique n'affiche chaque page qu'une fois, avec ses alinéas et ses retours à la ligne ; pas d'onglet Flowchart (décision 2).
+- **Contenu** : titre « Historique » (dans la langue de l'interface) ; colonne centrée (marges de 210 px à 1280×720) avec un `<li>` par page lue, dans la police du jeu à 72 % du corps de lecture, pages anciennes estompées ; `user-select: text`. Ouvert sur la dernière page.
+- **Commandes** : boutons de défilement haut et bas en tête, avec libellé ; en pied, l'aide de défilement et « Retour » avec le rappel Échap. Barre de défilement native fine.
+- **Clavier** : focus initial sur la liste ; `PageUp`/`PageDown` (90 % de la hauteur visible), ↑ ↓ (3 lignes), `Début`, `Fin` ; `Tab` boucle entre les boutons et la liste ; Échap ferme (`DomUIManager`).
+- **Portrait** : colonne pleine largeur, aide masquée.
+- **Ouverture à vide** : sans texte, `Player.openScreen("backlog")` affiche seulement le toast `toast.historyEmpty`.
+- **Écart connu** : on ne peut pas revenir à un passage depuis l'historique.
 
 ### 9.8 Commandes tactiles : gestes et barre d'actions rapides (WEB-01 / #203)
 
@@ -419,30 +446,40 @@ Pas d'élément visuel : l'URL décrit l'écran ouvert, pour le lien direct, le 
 
 - **Sous-menu en place** : *Extra* masque le menu (`nav.mh-ui-title-menu.is-away`) et affiche `nav.mh-ui-title-extra-menu` à la **même place** : Archive, Cgmode, Soundmode, Back, premier centre y = 415, pas 49 px @720 (mesuré au navigateur à 1280×720 : centres 415, 464, 513, 562, x = 640, identiques à ceux du menu). Mêmes classes d'entrée, même typographie, même survol bleu. Libellés d'origine en anglais (`title.entry.archive|cgmode|soundmode|back`), traduits en japonais. **Aucune entrée Flowchart** dans Extra (décision 2) ni Exit.
 - **Fondu croisé** : opacité 1 → 0 et 0 → 1 en `--mh-title-extra-fade` (1000 ms) ; l'élément sortant passe `visibility: hidden` à la fin du fondu et reçoit `inert` tout de suite (hors focus et hors lecteur d'écran). Sous `prefers-reduced-motion`, la durée tombe à 0 (le sous-menu apparaît sans fondu).
-- **Entrées grisées** : texte à ≈ 30 % (`color-mix(in srgb, var(--mh-ink) 30%, transparent)`, et non `opacity`, pour que le contour de focus reste net), `aria-disabled="true"`, sans action, **toujours atteintes par les flèches** et décrites par un texte masqué (`aria-describedby`) et une infobulle : « Archive se déverrouille après un premier lancement du jeu » ou « Bientôt disponible ». **Cgmode** n'est grisée que si le manifeste de l'utilisateur ne contient aucune image de CG (`title-screen.ts` grise l'entrée quand `TitleActions.cgMode` est absente ; `ui-manager.ts` ne la fournit que si le catalogue est non vide, voir §9.13) ; **Soundmode** n'est grisée que si le manifeste ne contient aucun BGM (`ui-manager.ts` ne fournit `TitleActions.soundMode` que si la liste est non vide, voir §9.16). Aucun écran fantôme d'ici là.
+- **Entrées grisées** : texte à ≈ 35 % (`color-mix(in srgb, var(--mh-title-ink) 35%, transparent)`, et non `opacity`, pour que le contour de focus reste net), `aria-disabled="true"`, sans action, **toujours atteintes par les flèches** et décrites par un texte masqué (`aria-describedby`) et une infobulle : « Archive se déverrouille après un premier lancement du jeu » ou « Bientôt disponible ». **Cgmode** n'est grisée que si le manifeste de l'utilisateur ne contient aucune image de CG (`title-screen.ts` grise l'entrée quand `TitleActions.cgMode` est absente ; `ui-manager.ts` ne la fournit que si le catalogue est non vide, voir §9.13) ; **Soundmode** n'est grisée que si le manifeste ne contient aucun BGM (`ui-manager.ts` ne fournit `TitleActions.soundMode` que si la liste est non vide, voir §9.16). Aucun écran fantôme d'ici là.
 - **Règle de déverrouillage** (`unlockedChapterIds`) : un chapitre est déverrouillé quand son **script d'entrée** a été ouvert (`StoryProgress.visited`), lu jusqu'au `@return` (`finished`) ou terminé (réglage historique `completed`). Une autosave déverrouille le premier chapitre. Aucun chapitre « suivant » n'est offert d'office. **Archive est grisée tant que la liste est vide**, c'est-à-dire sur un profil vierge ; dès qu'une partie a été lancée (Start), le prologue est déverrouillé et Archive s'allume. Le choix de chapitre exigé par la DoD v1.0 reste donc accessible dès la première partie (Extra, Archive, chapitre).
 - **Archive** : fond nuit bleue, titre « Archive », grille de 4 colonnes (`ARCHIVE_COLUMNS`), les chapitres déverrouillés gardent `data-file` et le titre local ; **anti-spoiler** : un chapitre verrouillé affiche « ??? », porte `aria-disabled`, un `aria-label` « Chapitre N verrouillé » (numéro de rang uniquement), **ni titre ni `data-file`**, et ne reçoit pas le focus par Tab (les flèches le traversent). Faute d'information de progression (`unlockedChapters` absent), tous les chapitres sont proposés.
 - **Clavier** : flèches, Début, Fin dans le sous-menu et dans la grille ; Entrée active ; **Échap = Back** : depuis l'Archive vers le sous-menu (focus sur Archive), depuis le sous-menu vers le menu principal (focus sur Extra) ; au menu principal, Échap n'est pas intercepté.
 - **Écarts connus** : l'original n'a pas de grille de « livres » (`archive_*`) dans notre repli : la grille de boutons est conservée, sans illustration ; ces visuels pourront venir en surcouche `--mh-asset-*` plus tard. Le fondu croisé est mesuré par sa durée CSS (1 s), pas par comparaison d'images.
-### 9.10 Écran de configuration (HUD-09 / #200)
+### 9.10 Écran « Réglages » (HUD-09 / #200, « Catégories à gauche »)
 
-`src/ui/config-screen.ts` (DOM, comportements) + `config-screen.css` (styles), branchés dans `ui-manager.ts` par `renderSettings` (une fonction ; `ui-manager.css` n'a plus de règle de config). CSS pur sur les tokens, aucun asset, fond `mh-ui-night` sur `#ui-menu` (`NIGHT_FIXED_SCREENS` contient `settings`). Le modèle de réglages et `updateSettings` ne changent pas ; `docs/CONFIG_PLAN.md` §6.1 consigne la décision « retour au design d'origine ».
+`src/ui/config-screen.ts` + `config-screen.css`, branchés dans `ui-manager.ts` par `renderSettings`. CSS pur, fond `mh-ui-night` (§9.0), aucun asset. Le modèle `GameSettings` et `updateSettings` ne changent pas : chaque changement est enregistré aussitôt.
 
-- **Mesures** (repère 1920×1080 de l'analyse §2.9, ×2/3 vers 1280×720, vérifiées au navigateur) : titre « Config » encre x 22–131, y 26–62 (cible 21–141 × 27–63) ; onglets en serif (`--mh-title-menu-size`), Système x 553 (cible 553), encre y 39–65 ; colonne gauche x 50–508 (cible 50–508), droite x 540–1224 (cible 540–1230), panneaux à partir de y 143, aucun défilement en français ; « Retour » centré en x 643, y 677 ; « Réglages par défaut » 1030–1230 × 663–700 (cible exacte). Les gaps entre onglets ne reproduisent pas ceux de l'original (mesurés sur d'autres libellés) : Raccourcis finit en x 1175 au lieu de 1207.
-- **Panneaux** : `<fieldset>` + `<legend>` (libellé centré sur le bord haut, serif `--mh-panel-label`, lueur §6) ; bord 2 px `--mh-panel-border-light` en haut à gauche et `--mh-panel-border-dark` en bas à droite, fond `--mh-panel-fill`. Deux colonnes par onglet ; Raccourcis : un panneau pleine largeur, 14 actions sur deux colonnes, touches en capsules.
-- **Contrôles** : boutons à bascule (`aria-pressed` ; actif `--mh-teal-on-*`, inactif `--mh-grey-off-*`) ; interrupteurs (cases natives habillées, même palette) ; radios Oui/Non (disque noir, anneau `#8c959a`, point `#cbcbcb`) ; curseurs `<input type="range">` à piste `#080808`, 5 repères et pastille sphérique `#cbcbcb` ; spinners −/+ à deux chiffres (`role="spinbutton"`, ↑ ↓ PageUp PageDown Début Fin ; durée du fondu au dixième de seconde, opacité en %) ; zone d'aperçu noire qui rejoue le fondu réglé au clic ou à Entrée.
-- **Onglets** : `role="tablist"`, tabulation itinérante (un seul onglet dans l'ordre de tabulation), ← → Début Fin changent et activent l'onglet sans reconstruire la barre ; le focus initial est l'onglet actif. Les titres japonais (en-tête, rubrique sous les onglets) sont `aria-hidden` (clés `.deco`).
-- **Pied** : *Retour* ferme l'écran ; *Réglages par défaut* demande confirmation (boîte HUD-05, **Non** présélectionné), puis `resetSettings` (langue et progression conservées). Pas de bouton Exit (décision 3).
-- **Système → Flowchart** : interrupteur `flowchartRevealAll` (« tout révéler », désactive l'anti-spoiler), défaut désactivé, envoyé seul à `updateSettings`, remis à `false` par « Réglages par défaut ».
-- **Tactile** : `@media (pointer: coarse)` porte toutes les cibles à 44 px de haut au moins (les colonnes défilent si besoin).
-- **Test** : `tests/unit/ui/config-screen.test.ts`, `config-screen-css.test.ts`, `tests/e2e/config-screen.spec.ts` (mesures à 1280×720, clavier, bascule persistée, confirmation).
+- **Disposition** (1280×720) : titre « Réglages » ; catégories en colonne à gauche (x 48 à 298) ; panneau à droite (x 330 à 1232, y 100 à 470), défilant ; aperçu du texte en bas (y 484 à 640) ; pied avec *Réglages par défaut*, « Retour » et rappel Échap.
+- **Catégories** (identifiant `SettingsTab` entre parenthèses) :
+
+  | Catégorie | Groupes |
+  |---|---|
+  | Texte (`system`) | taille et opacité de la boîte, police, langue ; mise en scène du texte |
+  | Vitesse et auto (`message`) | scènes non lues, scènes déjà lues, mode automatique, saut |
+  | Son (`sound`) | musiques, bruitages (avec test), sons système |
+  | Commandes (`shortcuts`) | souris, touche d'avance rapide, clavier dessiné et raccourcis (sans aperçu) |
+  | Confort (`comfort`) | effets et pages, « Réduire les animations », « Flowchart : tout révéler » |
+
+- **Trois commandes** : interrupteur (`role="switch"`), choix segmenté (`aria-pressed`) et curseur avec sa valeur à droite. Il n'y a plus de spinners, de radios ni de bloc « Affichage à l'écran ».
+- **Aperçu** : un clic ou Entrée rejoue le fondu du texte déjà lu ; il suit la taille, la police et l'opacité choisies.
+- **Clavier** : ↑ ↓ `Début` `Fin` changent de catégorie, → entre dans le panneau et ← en revient ; dans le panneau, les flèches vont au contrôle voisin (`arrow-nav.ts`) ; choix segmentés et curseurs gardent ← →.
+- **Réglages par défaut** : confirmation (§9.17) présélectionnée sur « Retour », puis `resetSettings` (langue et progression conservées).
+- **Portrait** : catégories en ligne (← → pour changer, ↓ pour entrer), raccourcis sur une colonne, cibles d'au moins 44 px.
+- **Tests** : `tests/unit/ui/config-screen.test.ts`, `config-screen-css.test.ts`, `tests/e2e/config-screen.spec.ts`.
+
 ### 9.11 Interactions du flowchart (FLOW-06 / #202)
 
 `src/ui/flowchart-viewport.ts` (pan, zoom, mémoire du zoom), `src/ui/flowchart-detail.ts` (volet de détails, relecture), styles dans `flowchart-view.css`. Description des gestes : `ENCHAINEMENT_SCRIPTS.md` (« Interactions »).
 
-- **Mesures @1280×720** (vérifiées au navigateur, `getBoundingClientRect`) : carte 988 × 572 px à (277, 78) (zone visible 984 × 568, bordure de 2 px) ; boutons ronds de zoom et de centrage 34 px (44 px en `pointer: coarse`), pourcentage de zoom entre les deux, colonne à 22 px du bord droit et 16 px du bas de la carte ; volet de détails 280 px de large à 12 px du haut et 22 px de la droite de la carte.
+- **Disposition** : zoom dans le pied, « Ma position » dans l'en-tête ; volet de détails de 304 px de large à 14 px du haut et 18 px de la droite de la carte. Cibles de 44 px en `pointer: coarse`.
 - **Zoom** : 25 % à 300 %, cran ×1,25. Libellés de choix à 12 px à 100 % (sous les 16 px recommandés, voir 9.4) : 24 px à l'écran à 200 %, ce qui les rend lisibles ; le pincement et `Ctrl` + molette zooment sous le curseur.
-- **Tokens** : boutons et volet sur `--mh-panel-fill` / `--mh-panel-border(-light)`, survol `--mh-cyan-glint`, titre du volet `--mh-font-title` en `--mh-panel-label`, bouton « Relire depuis ici » en dégradé `--mh-teal-on-*`, nœud sélectionné en contour `--mh-text-title`. Aucune image, l'icône de centrage est dessinée en CSS.
+- **Habillage** : tokens `--mh-theme-*` et rayons « Galet » (§9.0). Aucune image, l'icône de centrage est dessinée en CSS.
 - **Curseurs** : `grab` / `grabbing` sur la carte, `pointer` seulement sur les nœuds ouverts ; silhouettes et nœuds révélés non visités gardent le curseur de la carte.
 - **Mouvement** : le zoom est instantané ; le centrage défile en douceur sauf sous `prefers-reduced-motion` (instantané) ; l'animation d'ouverture de l'écran est supprimée dans ce mode.
 - **Tactile** : `touch-action: none` sur la carte (le glissement et le pincement passent par les pointer events) ; cibles de 44 px.
@@ -471,7 +508,7 @@ Pas d'élément visuel : l'URL décrit l'écran ouvert, pour le lien direct, le 
 - **Clavier** : nœuds focalisables en `role="button"` avec roving tabindex (un seul arrêt de tabulation) ; flèches = nœud voisin par arête, `Home`/`End` = premier/dernier nœud, `Entrée`/`Espace` = volet de détails, `Échap` = retour (volet puis écran). Focus visible : anneau de 3 px `--mh-focus`, décalage 3 px, doublé d'un pointillé non coloré.
 - **Lecteur d'écran** : équivalent liste `<ul>` imbriquée par chapitre (`.mh-flow-a11y`, masqué visuellement, présent dans l'arbre), `aria-label` par nœud, région `aria-live="polite"` annonçant la position. Anti-spoiler (décision 5) : un nœud masqué est annoncé « Scène non découverte », sans identifiant, titre ni nombre d'options, en mode par défaut.
 - **Contraste** : libellés ≥ 4,5:1 ; les états ne reposent jamais sur la seule couleur (forme + pastille + texte accessible).
-- **Portrait** (`orientation: portrait`) : une seule colonne, colonne latérale (compteurs et légende) masquée, zoom ajusté à la largeur et `scroll-snap` sur les groupes de chapitre (un chapitre à la fois en défilement).
+- **Portrait** (`orientation: portrait`) : une seule colonne, en-tête sur plusieurs lignes, zoom ajusté à la largeur et `scroll-snap` sur les groupes de chapitre.
 
 ### 9.14 CG mode (`src/ui/cg-mode.ts`, HUD-15 / #208)
 
@@ -520,6 +557,16 @@ Pas d'élément visuel : l'URL décrit l'écran ouvert, pour le lien direct, le 
 - **Tests** : `tests/unit/ui/sound-mode.test.ts` (liste, métadonnées/neutralité, lecture, Espace, suivant/précédent, répétition, aléatoire, volume, progression, marqueurs, clavier, fermeture), `sound-mode-css.test.ts` (grille responsive, sélection non chromatique, absence d'asset, mouvement réduit), `tests/unit/renderer/sound-engine.test.ts` (lecteur injecté), `tests/unit/core/asset-*.test.ts` (énumération audio), `tests/unit/ui/ui-manager.test.ts` (ouverture depuis Extra, focus, fermeture), `tests/e2e/sound-mode.spec.ts` (Chromium, manifeste audio mocké).
 - **Écarts connus** : la disposition « en escalier » sur 2 pages et les 10 pastilles de volume de l'original sont remplacées par une grille responsive défilante et un curseur (pagination remplacée par le défilement, décision de l'analyse §2.10) ; le niveau de volume n'est pas persisté (le réglage BGM du jeu l'est) ; les métadonnées `title`/`composer` du manifeste ne sont pas encore générées par le pipeline (facultatives, à ajouter par l'utilisateur ou dans une tâche ultérieure) ; pas de lecture gapless ni d'analyseur visuel.
 
+### 9.17 Confirmation (`src/ui/confirm-dialog.ts`, HUD-05 / #190, « Bandeau bas »)
+
+`confirm-dialog.ts` + `confirm-dialog.css`. Un bandeau occupe le bas de l'écran, la scène reste visible au-dessus, et les clics hors du bandeau sont bloqués.
+
+- **Contenu** : la question en titre (28 px), la conséquence en dessous ; deux boutons avec icône et le rappel Échap.
+- **Libellés** : pour une question connue, *Oui/Non* devient une action (`confirm.action.*` : « Quitter / Rester », « Écraser / Retour », « Supprimer / Retour », etc.).
+- **Teinte** : action mise en avant en accent si elle est sans perte, en `--mh-theme-danger` si elle est destructrice. Le bouton présélectionné est alors celui de droite.
+- **Clavier** : Entrée valide la sélection, Échap répond non, ← ↑ sélectionnent le bouton de gauche, → ↓ celui de droite, `Tab` boucle ; le focus reste dans la boîte.
+- **Portrait** : bandeau en colonne, boutons d'au moins 44 px, rappel Échap masqué.
+
 ## 10. Accessibilité minimale à conserver
 
 - **Contraste** : texte clair sur fond sombre ≥ 7:1 (ex. `#a9c8cc` sur `#132337` ≈ 9:1). Le texte lu à 40 % d'opacité
@@ -534,7 +581,7 @@ Pas d'élément visuel : l'URL décrit l'écran ouvert, pour le lien direct, le 
 - **Clavier** : tout écran se parcourt sans souris (flèches, Entrée, Échap), focus **visible** (contour 2 px cyan
   `#5fcfc5`, décalage 2 px) ; `Échap` ferme toujours l'écran superposé. Un **filet de sécurité global**
   (`ui-manager.css`, `:where(...):focus-visible`) couvre tout contrôle sans règle dédiée ; seul l'écran titre, sur fond
-  clair, garde son contour sombre `--mh-ink-hover` (docs §9.3) ; les zones défilantes que Firefox rend
+  nuit, a son contour à l'encre claire (docs §9.3) ; les zones défilantes que Firefox rend
   focalisables au clavier (colonnes de la config, liste Archive) reçoivent aussi ce contour.
   Pour les **focus programmatiques** (ex. `Échap` ouvre le menu système et focalise « Sauvegarder »),
   Firefox ne propage pas la modalité clavier à `:focus-visible` : `src/ui/focus-modality.ts` suit la
@@ -693,3 +740,14 @@ Implémentés dans `src/ui/tokens.css` (tâche HUD-01 / #181), importés par `sr
   représente 120 emplacements : prévoir le stockage en IndexedDB pour les vignettes.
 - **Langues** : libellés d'interface séparés du code (FR/JA/EN) ; les sous-titres japonais d'origine sont décoratifs
   et facultatifs.
+
+## Sélection lumineuse et navigation des menus (#445)
+
+Le titre et Extra gardent leur papier clair et leur encre bleue. Le menu système, les onglets et la pagination utilisent le cyan sur fond nuit. La sélection combine un halo elliptique diffus, une respiration de 4,8 s et un agrandissement de 4,5 % sans recalcul de la mise en page. Le fondu de 240 ms laisse le précédent choix s’éteindre. Les réglages de mouvement réduit coupent la respiration, la mise à l’échelle et les transitions. Les contours de focus restent visibles au clavier.
+
+- Après une touche, le survol ne déplace plus la sélection lumineuse. Le prochain appui sur le pointeur rend la main à la souris. Dans les confirmations, le survol ne change alors plus la réponse choisie au clavier. Les flèches verticales fonctionnent aussi quand les boutons sont empilés.
+- Une nouvelle rubrique de configuration revient en haut du panneau et apparaît en fondu. Une modification interne ne rejoue pas cette entrée. En portrait, l’espacement plus court garde la dernière rubrique visible à 390 px.
+- Les emplacements manuels vides affichent leur numéro et leur état en chargement. Le sélecteur défile pour garder la page focalisée visible.
+- Le texte narratif et ses délais sont indépendants de ces effets.
+
+Vérifier les écrans avec les suites Playwright title-screen, config-screen, system-menu et save-load, puis sur données locales en portrait et en paysage.

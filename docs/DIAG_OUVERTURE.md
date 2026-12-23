@@ -91,3 +91,41 @@ Les chiffres du tableau ci-dessus sont **antérieurs** à ce correctif ; ils doi
 - #254 (flash/pan de l'ouverture), #158 (fidélité timeline/musique), #352 (outil).
 - Outil voisin : [`VALIDATION_VISUELLE.md`](VALIDATION_VISUELLE.md) (sprites/transitions, #315/#316/#347).
 - `tools/diag-opening.ts`, `timelines.json` (généré par `npm run timelines`), `docs/ARCHITECTURE.md`.
+
+## Fluidité : `npm run diag:opening -- --perf` (#421)
+
+Aucune capture pendant la lecture ; rapport dans `<out>/perf.json`. Le player pose
+`mh:timeline:start|end` et `mh:tl:apply` (avec `?perf=1` seulement). Le `--screencast` demandé par le
+ticket n'est pas ajouté : la passe sans `--perf` reste la passe de fidélité.
+
+Référence du 22/12/2026 (Chromium sans tête, serveur de développement, assets réels) :
+
+| Mesure | Valeur |
+|---|---|
+| Intervalle rAF p50 / p95 / p99 / max | 16,7 / 16,7 / 16,8 / 183 ms |
+| Images > 33 ms ; perdues | 2 ; 0,09 % |
+| Images longues (LoAF) > 50 ms | 1 |
+| Retard des entrées de timeline p99 / max | 4,4 / 4,5 ms |
+| Dérive audio max | 65 ms |
+| Layout / recalculs de style | 9 695 / 11 763 |
+| Peinture / rastérisation | 0,9 s / 81,5 s (rendu logiciel, cumul sur tous les fils) |
+| Décodages d'images | 84 (0,47 s) |
+| Tas JS en fin d'ouverture | 9,5 Mo |
+
+Après passage de la position des calques de timeline dans `transform` (#425) : 8 à 98 recalculs de
+mise en page au lieu d'environ 9 700. Les images > 33 ms varient de 0 à 36 d'un passage à l'autre,
+ancien code compris : ce chiffre ne départage pas les deux versions sur ce banc.
+
+`audioOffsetSignedMs` (négatif = son en retard) : -57 à -254 ms selon le passage, stable pendant un
+même passage. C'est un retard au démarrage et non une dérive qui s'accumule ; à vérifier sur un vrai
+navigateur avant de caler l'horloge sur la musique (#425, B3). Essai non retenu : un `<img>` par
+image de calque ne réduit pas les changements de `src` (76 → 75).
+
+Essai : `/?tlclock=audio` retarde les entrées de la timeline du retard de démarrage de la musique,
+mesuré une fois. Désactivé par défaut ; à juger à l'oreille sur un vrai navigateur.
+
+## Composition par pages (#423, #425)
+
+L'ouverture est composée page par page par défaut : le fond mesuré est le calque `@bgN` de la page
+entrante et l'opacité des calques est multipliée par celle de leur page. `npm run diag:opening -- --no-pages`
+mesure l'ancienne composition (`?tlpages=0`).
