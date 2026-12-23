@@ -36,6 +36,8 @@ export type SpriteMetaEntry = {
   groundLevel?: number;
   monoList?: string[];
   mono?: MonoStrip;
+  /** Corrections déduites par `sprite-align` : le TLG n'a pas de tags. */
+  estimated?: boolean;
 };
 
 export type SpriteMetaManifest = {
