@@ -1,9 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
 
 /**
- * FLOW-06 (#202) : pan, zoom, centrage, clic sur un nœud et « Relire depuis ici », à 1280×720.
+ * FLOW-06 (#202) : centrage, clic sur un nœud et « Relire depuis ici », à 1280×720.
  * Le graphe est un graphe factice original (aucun texte du jeu), servi à la place de `story-graph.json` ;
- * le script courant `1-0` (seul script des placeholders) est placé au niveau 30, donc loin à droite dans la carte.
+ * le script courant `1-0` (seul script des placeholders) est placé au niveau 30, donc loin en bas dans la carte.
  */
 
 const ids = ["pre0", ...Array.from({ length: 29 }, (_, i) => `pre${i + 1}`), "1-0", "post1", "post2", "post3", "post4", "post5"];
@@ -33,90 +33,22 @@ async function setup(page: Page): Promise<void> {
 }
 
 const scroller = (page: Page) => page.locator(".mh-flow-scroll");
-const view = (page: Page) =>
-  page.evaluate(() => {
-    const s = document.querySelector<HTMLElement>(".mh-flow-scroll")!;
-    return { zoom: s.dataset.zoom, left: s.scrollLeft, top: s.scrollTop, w: s.clientWidth, h: s.clientHeight };
-  });
 
 test.describe("Flowchart : interactions (FLOW-06)", () => {
-  test("zoom (boutons, Ctrl + molette, clavier), pan (glisser, molette horizontale, flèches, Début)", async ({ page }) => {
-    await setup(page);
-    await expect(scroller(page)).toBeFocused();
-    expect((await view(page)).zoom).toBe("100");
-
-    await page.locator(".mh-flow-zoom-in").click();
-    expect((await view(page)).zoom).toBe("125");
-    await expect(page.locator(".mh-flow-zoom-value")).toHaveText("125 %");
-
-    const box = (await scroller(page).boundingBox())!;
-    await page.mouse.move(box.x + 300, box.y + 200);
-    await page.keyboard.down("Control");
-    await page.mouse.wheel(0, -100);
-    await page.keyboard.up("Control");
-    await expect.poll(async () => (await view(page)).zoom).toBe("156");
-
-    await scroller(page).focus();
-    await page.keyboard.press("Home");
-    await expect.poll(async () => (await view(page)).left).toBe(0);
-    const before = await view(page);
-    await page.mouse.move(box.x + 300, box.y + 300);
-    await page.mouse.wheel(200, 0);
-    await expect.poll(async () => (await view(page)).left).toBeGreaterThan(before.left + 100);
-
-    const afterWheel = await view(page);
-    await page.mouse.move(box.x + 400, box.y + 400);
-    await page.mouse.down();
-    await page.mouse.move(box.x + 300, box.y + 400, { steps: 5 });
-    await page.mouse.up();
-    expect((await view(page)).left).toBeCloseTo(afterWheel.left + 100, 0);
-
-    await scroller(page).focus();
-    const beforeKey = (await view(page)).left;
-    await page.keyboard.press("ArrowRight");
-    expect((await view(page)).left).toBe(beforeKey + 96);
-    await page.keyboard.press("0");
-    expect((await view(page)).zoom).toBe("100");
-    await page.keyboard.press("-");
-    expect((await view(page)).zoom).toBe("80");
-  });
-
-  test("les libellés de choix sont lisibles : agrandis avec le zoom", async ({ page }) => {
-    await setup(page);
-    const label = page.locator(".mh-flow-choice").first();
-    await label.scrollIntoViewIfNeeded();
-    const h100 = (await label.boundingBox())!.height;
-    for (let i = 0; i < 4; i++) await page.locator(".mh-flow-zoom-in").click();
-    await label.scrollIntoViewIfNeeded();
-    const h244 = (await label.boundingBox())!.height;
-    expect(h244 / h100).toBeGreaterThan(2.3);
-    const px = await label.evaluate((el) => parseFloat(getComputedStyle(el).fontSize) * (el.getBoundingClientRect().width / (el as SVGGraphicsElement).getBBox().width));
-    expect(px).toBeGreaterThanOrEqual(24); // 12 px à l'échelle 1 : >= 24 px à l'écran à 244 %
-  });
-
-  test("« Centrer » ramène le nœud courant au centre de la carte, avec ou sans mouvement réduit", async ({ page }) => {
+  test("« Ma position » ramène le nœud courant au centre de la carte", async ({ page }) => {
     await setup(page);
     const centerOffset = () =>
       page.evaluate(() => {
         const s = document.querySelector(".mh-flow-scroll")!.getBoundingClientRect();
         const n = document.querySelector('.mh-flow-stage .mh-flow-node[data-state="current"]')!.getBoundingClientRect();
-        return { dx: n.x + n.width / 2 - (s.x + s.width / 2), dy: n.y + n.height / 2 - (s.y + s.height / 2) };
+        return Math.abs(n.y + n.height / 2 - (s.y + s.height / 2));
       });
-    // À l'ouverture, la position courante est déjà centrée (horizontalement : la carte tient en hauteur).
-    const open = await centerOffset();
-    expect(Math.abs(open.dx)).toBeLessThan(5);
+    await expect.poll(centerOffset).toBeLessThan(5);
 
-    await scroller(page).focus();
-    await page.keyboard.press("Home");
-    await expect.poll(async () => (await view(page)).left).toBe(0);
+    await scroller(page).evaluate((el) => (el.scrollTop = 0));
+    expect(await centerOffset()).toBeGreaterThan(100);
     await page.locator(".mh-flow-center").click();
-    await expect.poll(async () => Math.abs((await centerOffset()).dx)).toBeLessThan(5);
-
-    // Mouvement réduit : le défilement est immédiat.
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.keyboard.press("Home");
-    await page.locator(".mh-flow-center").click();
-    expect(Math.abs((await centerOffset()).dx)).toBeLessThan(5);
+    await expect.poll(centerOffset).toBeLessThan(5);
   });
 
   test("clic : volet pour un nœud visité, rien pour une silhouette ; Échap ferme le volet puis l'écran", async ({ page }) => {
@@ -166,16 +98,5 @@ test.describe("Flowchart : interactions (FLOW-06)", () => {
     await page.locator(".mh-ui-confirm-yes").click();
     await expect(page.locator(".mh-flow-screen")).toHaveCount(0);
     await expect(page.locator("#text")).toContainText(/\S{5}/, { timeout: 15000 });
-  });
-
-  test("le zoom est conservé quand on rouvre l'écran", async ({ page }) => {
-    await setup(page);
-    await page.locator(".mh-flow-zoom-in").click();
-    await page.locator(".mh-flow-zoom-in").click();
-    expect((await view(page)).zoom).toBe("156");
-    await page.locator(".mh-flow-back").click();
-    await page.locator('[data-entry="flowchart"]').click();
-    await page.locator(".mh-flow-node").first().waitFor();
-    expect((await view(page)).zoom).toBe("156");
   });
 });

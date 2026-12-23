@@ -237,17 +237,17 @@ test.describe("Flowchart : accessibilité (FLOW-07)", () => {
     expect(active.tabIndex).toBe(0);
     expect(active.role).toBe("button");
     expect(nodeId(active.index)).toBe("1-0"); // position courante découverte
-    expect(active.label).toContain("1-0");
+    expect(active.label).toContain("position actuelle");
     // Exactement un arrêt de tabulation sur la carte (roving tabindex).
     await expect(page.locator('.mh-flow-stage .mh-flow-node[tabindex="0"]')).toHaveCount(1);
     await expect(page.locator('.mh-flow-node[data-id="1-0"]')).toHaveAttribute("aria-current", "location");
     await expect(live).toHaveText(active.label!);
 
-    // Flèche droite : le focus passe à un voisin par arête, annoncé dans `aria-live`.
+    // Flèche bas (arbre vertical) : le focus passe à un voisin par arête, annoncé dans `aria-live`.
     const startIndex = active.index;
-    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowDown");
     const down = await activeNode(page);
-    expect(down.index, "ArrowRight doit déplacer le focus").not.toBe(startIndex);
+    expect(down.index, "ArrowDown doit déplacer le focus").not.toBe(startIndex);
     expect(
       adjacent(nodeId(startIndex), nodeId(down.index)),
       `${nodeId(startIndex)} n'est pas voisin de ${nodeId(down.index)}`,
@@ -256,9 +256,9 @@ test.describe("Flowchart : accessibilité (FLOW-07)", () => {
     await expect(page.locator('.mh-flow-stage .mh-flow-node[tabindex="0"]')).toHaveCount(1);
     await expect(live).toHaveText(down.label!);
 
-    // Flèche gauche : autre voisin par arête, jamais le nœud déjà focalisé.
+    // Flèche haut : autre voisin par arête, jamais le nœud déjà focalisé.
     const beforeUp = down.index;
-    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowUp");
     const up = await activeNode(page);
     expect(up.index).not.toBe(beforeUp);
     expect(adjacent(nodeId(beforeUp), nodeId(up.index))).toBe(true);
@@ -342,39 +342,20 @@ test.describe("Flowchart : accessibilité (FLOW-07)", () => {
       expect(a11yText, `la liste accessible ne doit pas révéler « ${leak} »`).not.toContain(leak);
     }
     // Le titre du groupe sur la carte est masqué de la même façon.
-    const lockedGroup = page.locator('.mh-flow-group[data-locked="true"]');
-    await expect(lockedGroup).toHaveCount(1);
-    await expect(lockedGroup.locator(".mh-flow-group-title")).toHaveText("???");
+    await expect(page.locator(".mh-flow-chapter-name", { hasText: "???" })).toHaveCount(1);
+    await expect(page.locator(".mh-flow-map")).not.toContainText("TITLE-SECRET");
 
     // Le chapitre visité garde bien son titre (le test ne passe pas parce que tout est masqué).
     await expect(page.locator(".mh-flow-a11y-chapter-title").first()).toHaveText("CHAPITRE-UN");
   });
 
-  test("portrait : aide masquée, aimantation verticale par chapitre, zoom réduit", async ({ page }) => {
+  test("portrait : index masqué, chapitres empilés, sans défilement horizontal", async ({ page }) => {
     await setup(page, { width: 720, height: 1280 });
 
-    expect(await page.locator(".mh-flow-hint").evaluate((el) => getComputedStyle(el).display)).toBe("none");
-    expect(await page.locator(".mh-flow-scroll").evaluate((el) => getComputedStyle(el).scrollSnapType)).toContain("y");
-    const alignments = await page
-      .locator(".mh-flow-group")
-      .evaluateAll((els) => els.map((el) => getComputedStyle(el).scrollSnapAlign));
-    expect(alignments.length).toBeGreaterThan(0);
-    for (const align of alignments) expect(align).toBe("start");
-
-    // Le zoom initial est réduit pour montrer plusieurs scènes, sans descendre sous 60 %.
-    const fit = await page.evaluate(() => {
-      const scroller = document.querySelector<HTMLElement>(".mh-flow-scroll")!;
-      return {
-        zoom: Number(scroller.dataset.zoom),
-        output: document.querySelector(".mh-flow-zoom-value")?.textContent ?? "",
-      };
-    });
-    expect(fit.zoom).toBeGreaterThanOrEqual(60);
-    expect(fit.zoom).toBeLessThanOrEqual(100);
-    expect(fit.output).toContain(`${fit.zoom} %`);
-
-    // Un chapitre par ligne : les lignes se suivent de haut en bas.
-    const tops = await page.locator(".mh-flow-group").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
+    await expect(page.locator(".mh-flow-rail")).toBeHidden();
+    const overflow = await page.locator(".mh-flow-scroll").evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
+    const tops = await page.locator(".mh-flow-chapter").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
     expect(tops[1]!).toBeGreaterThan(tops[0]!);
 
     // La liste équivalente reste dans l'arbre d'accessibilité en portrait (pas `display: none`).
@@ -387,8 +368,7 @@ test.describe("Flowchart : accessibilité (FLOW-07)", () => {
     // Le réglage est bien pris en compte : plus de silhouette, le chapitre secret est nommé.
     // (`.mh-flow-node` existe aussi dans la légende : ne compter que les nœuds de la carte.)
     await expect(page.locator('.mh-flow-stage .mh-flow-node[data-state="hidden"]')).toHaveCount(0);
-    const locked = page.locator('.mh-flow-group[data-locked="true"]');
-    await expect(locked).toHaveCount(0);
+    await expect(page.locator(".mh-flow-chapter-name", { hasText: "???" })).toHaveCount(0);
     const titles = await page.locator(".mh-flow-a11y-chapter-title").allTextContents();
     expect(titles).toContain("TITLE-SECRET");
 

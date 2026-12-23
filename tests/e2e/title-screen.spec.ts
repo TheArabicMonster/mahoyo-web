@@ -38,7 +38,8 @@ test.describe("Écran titre", () => {
     await entry.hover();
     await expect(entry).not.toHaveCSS("text-shadow", "none");
     await page.mouse.move(2, 2);
-    await page.keyboard.press("ArrowUp");
+    // La souris partie, plus rien n'est sélectionné : les flèches repartent de la première entrée.
+    await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
     const focused = page.locator(".mh-ui-title-menu .mh-ui-title-entry:focus-visible");
     await expect(focused).toHaveText("Charger");

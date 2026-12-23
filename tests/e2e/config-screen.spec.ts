@@ -10,7 +10,7 @@ async function openConfig(page: Page): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/");
   await page.locator(".mh-ui-title-screen").waitFor({ timeout: 15000 });
-  await page.getByRole("button", { name: "Config" }).first().click();
+  await page.getByRole("button", { name: "Réglages" }).first().click();
   await page.locator(".mh-cfg").waitFor();
 }
 
@@ -20,6 +20,8 @@ const storedSettings = (page: Page) =>
 test.describe("Configuration (HUD-09)", () => {
   test("catégories à gauche, panneau à droite, aperçu dessous, « Retour » en bas à droite", async ({ page }) => {
     await openConfig(page);
+    // L'aperçu n'accompagne que la catégorie des réglages de texte.
+    await page.locator('.mh-cfg-tab[data-tab="message"]').click();
     const rects = await page.evaluate(() => {
       const vp = document.querySelector("#viewport")!.getBoundingClientRect();
       const r = (el: Element) => {
@@ -118,7 +120,7 @@ test.describe("Configuration (HUD-09)", () => {
     await openConfig(page);
     await page.locator(".mh-cfg-back").click();
     await expect(page.locator(".mh-cfg")).toHaveCount(0);
-    await page.getByRole("button", { name: "Config" }).first().click();
+    await page.getByRole("button", { name: "Réglages" }).first().click();
     await page.keyboard.press("Escape");
     await expect(page.locator(".mh-cfg")).toHaveCount(0);
   });

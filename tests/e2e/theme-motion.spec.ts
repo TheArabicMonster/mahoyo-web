@@ -57,7 +57,7 @@ test.describe("Thème & animations — défauts", () => {
     expect(entry).toBe("mh-ui-title-fade-in");
   });
 
-  test("le menu système reprend le voile et le fondu tokenisés", async ({ page }) => {
+  test("le menu système s'ouvre par le dézoom de la scène, sans voile ni fondu commun", async ({ page }) => {
     await boot(page);
     await startGame(page);
     await openSystemMenu(page);
@@ -65,21 +65,15 @@ test.describe("Thème & animations — défauts", () => {
       const pause = document.querySelector<HTMLElement>(".mh-ui-pause")!;
       const menu = document.querySelector<HTMLElement>(".mh-sysmenu")!;
       return {
-        background: getComputedStyle(pause).backgroundColor,
         menuAnimation: getComputedStyle(pause).animationName,
-        menuDuration: getComputedStyle(pause).animationDuration,
         menuVisible: !!menu,
       };
     });
-    // Le menu système a son propre voile « nuit bleue » (#200) ; on vérifie que le token de voile
-    // commun existe bien et que l'écran n'est pas transparent, sans figer la couleur propre à l'écran.
     expect(await token(page, "--mh-scrim")).toBe("rgba(0, 0, 0, 0.75)");
     expect(await token(page, "--mh-dur-ui-in")).toBe("220ms");
-    expect(screen.background).not.toBe("rgba(0, 0, 0, 0)");
-    // L'animation propre du menu système reste pilotée par les tokens de mouvement.
+    // L'entrée est le dézoom de la scène : le fondu commun des écrans est neutralisé.
     expect(screen.menuVisible).toBe(true);
-    expect(screen.menuAnimation).toBe("mh-sysmenu-in");
-    expect(screen.menuDuration).toBe("0.27s");
+    expect(screen.menuAnimation).toBe("none");
   });
 
   test("focus visible : lueur sans cadre sur les entrées du menu système", async ({ page }) => {
@@ -99,7 +93,7 @@ test.describe("Thème & animations — défauts", () => {
 
   test("option « Réduire les animations » : attribut, tokens à 0 et persistance", async ({ page }) => {
     await boot(page);
-    await page.locator(".mh-ui-title-entry", { hasText: "Config" }).click();
+    await page.locator(".mh-ui-title-entry", { hasText: "Réglages" }).click();
     await expect(page.locator(".mh-cfg")).toBeVisible({ timeout: 10000 });
     await page.locator('.mh-cfg-tab[data-tab="comfort"]').click();
     const label = page.getByText("Réduire les animations de l'interface", { exact: true });

@@ -124,10 +124,10 @@ test.describe("Flowchart : parcours complet (FLOW-09)", () => {
     expect(await currentVisible(page), "le nœud courant doit être visible dans la carte").toBe(true);
     // Le prologue terminé est un nœud « terminé », la progression vient du jeu réel (pas d'état semé).
     await expect(node(page, "1-0")).toHaveAttribute("data-state", "finished");
-    await expect(page.locator('[data-counter="scenes"]')).toHaveText("Scènes lues : 2/4");
+    await expect(page.locator('[data-counter="scenes"]')).toHaveText("Scènes lues : 2 sur 4");
 
     // Le chemin emprunté est libellé ; l'option non prise reste masquée (anti-spoiler).
-    const takenLabels = await page.locator(".mh-flow-choice").allTextContents();
+    const takenLabels = await page.locator(".mh-flow-choice").evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.text ?? ""));
     expect(takenLabels.join(" ")).toContain("Accompagner Aoko");
     expect(takenLabels.join(" ")).not.toContain("Suivre Alice");
 
@@ -136,7 +136,7 @@ test.describe("Flowchart : parcours complet (FLOW-09)", () => {
     await expect(card(page).locator(".mh-flow-node[data-state='unvisited']")).toHaveCount(0);
     // La mise en page regroupe les nœuds par arc : Prologue (1-0), Chapitre 1 (1-1a + 1-1b, dont un
     // seul est découvert) et Chapitre 2 (2-0, intégralement non visité) → un seul groupe verrouillé.
-    await expect(page.locator('.mh-flow-group[data-locked="true"]')).toHaveCount(1);
+    await expect(page.locator(".mh-flow-chapter-name", { hasText: "???" })).toHaveCount(1);
     const stageText = (await card(page).innerText()).replace(/\s+/g, " ");
     for (const leak of ["Voie B", "Épilogue", "1-1b", "2-0", "Suivre Alice"]) {
       expect(stageText, `la carte ne doit pas révéler « ${leak} »`).not.toContain(leak);
@@ -169,7 +169,7 @@ test.describe("Flowchart : parcours complet (FLOW-09)", () => {
     await expect(unvisited).toHaveCount(2);
     const revealedIds = await unvisited.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.id).sort());
     expect(revealedIds).toEqual(["1-1b", "2-0"]);
-    await expect(page.locator('.mh-flow-group[data-locked="true"]')).toHaveCount(0);
+    await expect(page.locator(".mh-flow-chapter-name", { hasText: "???" })).toHaveCount(0);
     const revealedText = (await card(page).innerText()).replace(/\s+/g, " ");
     expect(revealedText).toContain("Chapitre 2 — Épilogue");
     // La position courante n'a pas bougé et reste mise en évidence.
