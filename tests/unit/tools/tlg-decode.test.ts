@@ -396,6 +396,8 @@ describe("decodeTlg (conteneur TLG0.0)", () => {
   it.each([
     ["une longueur de plage qui déborde", [0x00, 0x00, 0x00, 0x00, 0x80], /longueur de plage invalide/],
     ["un flux de résidus tronqué", [0x03], /tronqué/],
+    // Plage de 16 valeurs puis échappements à 255 : le contexte sort de la table.
+    ["un contexte de Golomb hors table", Array.from({ length: 120 }, (_, i) => (i === 0 ? 0x21 : i % 5 === 0 ? 255 : 0)), /contexte de Golomb/],
   ])("refuse un TLG6 avec %s", (_label, residuals, message) => {
     const u32 = (value: number): Buffer => {
       const b = Buffer.alloc(4);
