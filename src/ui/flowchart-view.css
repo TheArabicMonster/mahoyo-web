@@ -595,12 +595,13 @@
 /* Volet de détails : un nœud ouvert, en haut à droite de la carte. */
 .mh-flow-detail {
   position: absolute;
-  top: 14px;
+  /* Sous l'en-tête (92 px), sinon ses commandes se superposent au volet. */
+  top: 102px;
   right: 18px;
   z-index: 4;
   box-sizing: border-box;
   width: 304px;
-  max-height: calc(100% - 28px);
+  max-height: calc(100% - 116px);
   overflow-y: auto;
   padding: 12px 14px 14px;
   color: var(--mh-text-ui);
