@@ -19,7 +19,7 @@ import {
   type Appearance,
   type SvgFilterRegistry,
 } from "@/renderer/appearance.js";
-import { applyAppearance } from "@/renderer/appearance.js";
+import { applyAppearance, needsStableFilter } from "@/renderer/appearance.js";
 import type { EnvColorEffect, EnvColorTable } from "@/kag/envcolor.js";
 
 const ENV_EFFECT: EnvColorEffect = {
@@ -187,5 +187,23 @@ describe("applyAppearance", () => {
     applyAppearance(img, undefined, fakeRegistry);
     expect(img.style.filter).toBe("");
     expect(img.style.mixBlendMode).toBe("");
+  });
+
+  it("réserve la place du filtre stabilisant seulement si un filtre existe", () => {
+    const registry = { ...fakeRegistry, stableSlot: true };
+    const img = el();
+    applyAppearance(img, { effect: "nega" }, registry);
+    expect(img.style.filter).toBe("invert(1) var(--mh-stable-filter,)");
+    applyAppearance(img, { type: 11 }, registry);
+    expect(img.style.filter).toBe("");
+  });
+});
+
+describe("needsStableFilter", () => {
+  it("ne vise que Firefox", () => {
+    expect(needsStableFilter("Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:162.0) Gecko/20100101 Firefox/162.0")).toBe(true);
+    expect(
+      needsStableFilter("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"),
+    ).toBe(false);
   });
 });

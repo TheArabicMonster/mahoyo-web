@@ -42,7 +42,7 @@ import { storageKey, storageParts } from "@/core/storage-key.js";
 import { DecodableImage, decodeImage, ensureDecoded, type InflightDecodes } from "./image-decode.js";
 import { DecodedImageCache, decodedCacheLimitBytes } from "./image-cache.js";
 import {
-  appearanceBlendMode, applyAppearance,
+  appearanceBlendMode, applyAppearance, needsStableFilter, STABLE_FILTER_VAR,
   feBlendModeForLayerType,
   isEnvironmentEffect,
   type Appearance,
@@ -351,6 +351,8 @@ export class DomStageRenderer implements StageRenderer {
   private svgFilters: SVGSVGElement | null = null;
   private filterIds = new Map<string, string>();
   private filterCounter = 0;
+  /** Animations dont la fin déclenchera `refreshStableLayers`. */
+  private stableWatched = new WeakSet<Animation>();
   /** Masques alpha SVG des `@partbg` référencés par des sprites `partbgid` (ex. `1-0.ks:198-199`). */
   private partbgMasks = new Map<string, { id: string; maskEl: SVGMaskElement; groupEl: SVGGElement; imgEl: SVGImageElement }>();
   /** Effets non appliqués déjà signalés (un avertissement par nom). */
@@ -420,6 +422,7 @@ export class DomStageRenderer implements StageRenderer {
       envFilter: (name, effect) => this.svgFilter(`env:${name}`, (filter) => {
         this.buildEnvColorFilter(filter, effect);
       }),
+      stableSlot: typeof navigator !== "undefined" && needsStableFilter(navigator.userAgent),
     };
   }
 
@@ -564,6 +567,67 @@ export class DomStageRenderer implements StageRenderer {
     defs.appendChild(filter);
     this.filterIds.set(key, id);
     return `url(#${id})`;
+  }
+
+  /**
+   * Convolution 1×1 (identité). WebRender ne sait pas l'exécuter : Firefox peint alors le calque
+   * filtré une seule fois et le compose comme une image, sans le recalculer par rectangles quand le
+   * texte s'affiche.
+   */
+  private stableFilter(): string {
+    return this.svgFilter("stable", (filter) => {
+      // Marge : le flou qui précède dans la chaîne déborde de la boîte de l'élément.
+      filter.setAttribute("x", "-20%");
+      filter.setAttribute("y", "-20%");
+      filter.setAttribute("width", "140%");
+      filter.setAttribute("height", "140%");
+      const identity = document.createElementNS(SVG_NS, "feConvolveMatrix");
+      identity.setAttribute("order", "1");
+      identity.setAttribute("kernelMatrix", "1");
+      filter.appendChild(identity);
+    });
+  }
+
+  /**
+   * Fige les calques filtrés immobiles (Firefox seulement). Un calque en mouvement garde le filtre
+   * accéléré : il est de toute façon redessiné en entier à chaque image, et le figer ferait chuter la
+   * fluidité (120 → 55 images/s mesurées sur `1-2.ks` page 112).
+   */
+  private refreshStableLayers(): void {
+    const stage = this.bgEl?.parentElement;
+    if (!this.filterRegistry.stableSlot || !stage?.isConnected || typeof stage.getAnimations !== "function") return;
+    const layers = stage.querySelectorAll<HTMLElement>(`[style*="${STABLE_FILTER_VAR},"]`);
+    if (layers.length === 0) return;
+
+    const moves: { target: Element; opacityOnly: boolean }[] = [];
+    for (const animation of stage.getAnimations({ subtree: true })) {
+      const effect = animation.effect;
+      if (animation.playState !== "running" || !(effect instanceof KeyframeEffect) || !effect.target) continue;
+      moves.push({
+        target: effect.target,
+        opacityOnly: effect.getKeyframes().every((frame) =>
+          Object.keys(frame).every((key) => ["opacity", "offset", "computedOffset", "easing", "composite"].includes(key)),
+        ),
+      });
+      if (!this.stableWatched.has(animation)) {
+        this.stableWatched.add(animation);
+        const refresh = (): void => this.refreshStableLayers();
+        animation.finished.then(refresh, refresh);
+      }
+    }
+    const stageShakes = this.quakeTimer !== null || [...this.shakes.values()].some((s) => s.target === undefined);
+    const shaken = new Set([...this.shakes.values()].map((s) => (s.target === undefined ? undefined : this.spriteEls.get(s.target))));
+    for (const layer of layers) {
+      const moving =
+        stageShakes ||
+        shaken.has(layer) ||
+        // Un fondu du calque lui-même ne change pas son contenu filtré ; un fondu à l'intérieur, si.
+        moves.some(({ target, opacityOnly }) =>
+          target !== layer && layer.contains(target) ? true : !opacityOnly && target.contains(layer),
+        );
+      if (moving) layer.style.removeProperty(STABLE_FILTER_VAR);
+      else layer.style.setProperty(STABLE_FILTER_VAR, this.stableFilter());
+    }
   }
 
   /**
@@ -806,6 +870,7 @@ export class DomStageRenderer implements StageRenderer {
       if (event.kind === "audio") continue;
       await this.applyEvent(event, opts);
     }
+    this.refreshStableLayers();
 
     if (hasText || (hadText && events.some((e) => e.kind === "clearText"))) {
       return this.runTypewriter(opts);
@@ -980,6 +1045,7 @@ export class DomStageRenderer implements StageRenderer {
     this.renderScene(true);
     this.renderText(true);
     this.applyTextbox();
+    this.refreshStableLayers();
     // Restaure l'overlay des crédits éventuel (sans relancer le défilement : approximation).
     this.renderStaffroll({ instant: false, signal });
     if (signal.aborted) return;
@@ -1476,7 +1542,8 @@ export class DomStageRenderer implements StageRenderer {
         transform: translate(-50%, -50%);
       }
       /* Texte et curseur d'attente ont leur propre calque : leurs redessins ne doivent pas repeindre
-         par rectangles les images filtrées dessous (fines lignes visibles à l'écran). */
+         par rectangles les images filtrées dessous (fines lignes visibles à l'écran). Sans effet sous
+         Firefox, où refreshStableLayers s'en charge. */
       .mh-stage-textbox,
       /* #451 : séparer la frappe du cadre fixe et des images filtrées, sans rogner les ombres. */
       .mh-stage-text,
@@ -2028,6 +2095,7 @@ export class DomStageRenderer implements StageRenderer {
       const innerEl = pending.def.isPartbg ? el.querySelector<HTMLElement>(".mh-stage-partbg-img") : null;
       const ctrl = new AnimationController(pending.def, id, el, (raw) => this.animationImageSrc(id, raw), () => this.stopAnimation(id), innerEl);
       this.animations.set(id, ctrl);
+      this.refreshStableLayers();
     });
   }
 
@@ -3923,6 +3991,7 @@ export class DomStageRenderer implements StageRenderer {
     if (this.quakeTimer) clearTimeout(this.quakeTimer);
     this.quakeTimer = null;
     if (this.container) this.container.style.transform = this.baseStageTransform();
+    this.refreshStableLayers();
     if (this.quakeResolve) {
       this.quakeResolve();
       this.quakeResolve = null;
@@ -3987,6 +4056,7 @@ export class DomStageRenderer implements StageRenderer {
       if (shake.timer) clearTimeout(shake.timer);
       this.shakes.delete(key);
       this.applyShakeOffset(shake.target);
+      this.refreshStableLayers();
     }
   }
 
