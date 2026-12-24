@@ -20,7 +20,7 @@ import {
 import { parseTimelineData, usePageComposite, type TimelineData } from "@/core/timeline.js";
 import { setUiLanguage, t } from "@/ui/i18n.js";
 import { unlockedChapterIds } from "@/ui/chapter-list.js";
-import { SAVE_COMMENT_MAX_LENGTH, saveSlotIds } from "@/ui/save-pages.js";
+import { SAVE_NAME_MAX_LENGTH, SAVE_COMMENT_MAX_LENGTH, saveSlotIds } from "@/ui/save-pages.js";
 import {
   createLocalSaveStore,
   deriveSceneTitle,
@@ -146,6 +146,8 @@ const DEFAULT_SCRIPTS: ScriptSummary[] = [
 ];
 
 const HISTORY_LIMIT = 100;
+/** Points antérieurs écrits dans chaque sauvegarde (moins qu'en mémoire : la place est comptée). */
+const SAVE_HISTORY_LIMIT = 50;
 const THUMBNAIL_WIDTH = 320;
 /** Fondu de la voix coupée par un changement de page (ms). */
 const VOICE_CUT_FADE = 150;
@@ -975,7 +977,14 @@ export class Player implements PlayerCommands {
       this.predecodeSceneSnapshot(record.stage.scene),
     ]);
     this.scriptFile = record.scriptFile;
+    const past: HistoryEntry[] = (record.history ?? []).map((point) => ({
+      ...point,
+      chainQueue: point.chainQueue ?? [],
+      choices: point.choices ?? [],
+      voices: point.voices ?? [],
+    }));
     this.history = [
+      ...past,
       {
         position: record.position,
         stop: record.stop,
@@ -983,19 +992,20 @@ export class Player implements PlayerCommands {
         stage: record.stage,
         audio: record.audio,
         text: record.previewText,
-        textPage: this.textPage,
+        textPage: record.textPage ?? this.textPage,
         chainQueue: record.chainQueue ?? [],
         choices: record.choices ?? [],
         voices: record.voices ?? [],
       },
     ];
     // Ajout seul : une sauvegarde ne retire ni n'écrase jamais la progression cumulée.
-    this.progress.absorbChoices(this.history[0]!.choices);
+    const current = this.history[this.history.length - 1]!;
+    this.progress.absorbChoices(current.choices);
     try {
       // Le noir couvre la restauration ; l'écran de chargement stylé n'apparaît qu'après le fondu.
       await transition.black;
       await this.waitCapped(warmup, Player.CURTAIN_WARMUP_CAP_MS);
-      if (await this.restoreEntry(this.history[0])) {
+      if (await this.restoreEntry(current)) {
         this.overlays = [];
         perf.markScriptSwitch(
           record.scriptFile,
@@ -1032,6 +1042,7 @@ export class Player implements PlayerCommands {
   /** Commentaire et/ou verrou d'un emplacement (HUD-10, #196) ; rafraîchit toujours l'écran, même en cas d'échec. */
   async updateSave(slot: SlotId, patch: SaveMetaUpdate): Promise<void> {
     const clean: SaveMetaUpdate = {};
+    if (typeof patch.customName === "string") clean.customName = patch.customName.trim().slice(0, SAVE_NAME_MAX_LENGTH);
     if (typeof patch.comment === "string") clean.comment = patch.comment.trim().slice(0, SAVE_COMMENT_MAX_LENGTH);
     if (typeof patch.locked === "boolean") clean.locked = patch.locked;
     try {
@@ -1688,6 +1699,8 @@ export class Player implements PlayerCommands {
       chainQueue: entry.chainQueue,
       choices: entry.choices.map((c) => ({ ...c })),
       ...(entry.voices.length > 0 ? { voices: [...entry.voices] } : {}),
+      textPage: entry.textPage,
+      history: this.history.slice(0, Math.max(0, this.history.indexOf(entry))).slice(-SAVE_HISTORY_LIMIT),
     };
   }
 
@@ -1695,7 +1708,9 @@ export class Player implements PlayerCommands {
     try {
       const blob = await this.stage.captureThumbnail(THUMBNAIL_WIDTH).catch(() => null);
       const thumbnailUrl = blob ? await blobToDataUrl(blob) : null;
-      await this.deps.saveStore.put("auto", this.toRecord(entry, thumbnailUrl));
+      const record = this.toRecord(entry, thumbnailUrl);
+      // Si la place manque, la sauvegarde sans son historique vaut mieux que rien.
+      await this.deps.saveStore.put("auto", record).catch(() => this.deps.saveStore.put("auto", { ...record, history: [] }));
     } catch {
       // quota dépassé : l'autosave est facultatif
     }

@@ -407,6 +407,26 @@ describe("Player", () => {
     expect(ctx.ui.views.at(-1)).toMatchObject({ screen: "title", hasContinue: true });
   });
 
+  it("après chargement d'une sauvegarde, on peut remonter aux points précédents", async () => {
+    const first = setup();
+    await start(first);
+    first.player.advance();
+    await until(() => (first.saveStore.records.get("auto")?.history?.length ?? 0) === 1, "autosave avec historique");
+    const record = first.saveStore.records.get("auto")!;
+    await first.player.dispose();
+
+    const ctx = setup();
+    current = ctx.player;
+    await ctx.player.ready;
+    await ctx.saveStore.put("auto", record);
+    await ctx.player.load("auto");
+    await until(() => ctx.player.currentState === "waiting-click", "chargement");
+    expect(ctx.ui.statuses.at(-1)?.canRollback).toBe(true);
+    await ctx.player.rollback();
+    await until(() => ctx.player.currentState === "waiting-click");
+    expect(ctx.ui.statuses.at(-1)?.canRollback).toBe(false);
+  });
+
   it("rollback revient au point de clic précédent", async () => {
     const ctx = setup();
     await start(ctx);

@@ -44,10 +44,20 @@ export type SaveRecord = NonNullable<SaveSlot["data"]> & {
   choices?: readonly TakenChoice[];
   /** Voix de la page en cours, pour rejouer la dernière au chargement (absent sans voix). */
   voices?: readonly string[];
+  /** Numéro de la page de texte de ce point (les points d'une même page le partagent). */
+  textPage?: number;
+  /** Points précédents, du plus ancien au plus récent : retour arrière et historique après chargement. */
+  history?: SavePoint[];
+};
+
+/** Un point d'arrêt antérieur, tel que gardé dans la sauvegarde. */
+export type SavePoint = Pick<SaveRecord, "runtime" | "stage" | "audio" | "position" | "stop" | "chainQueue" | "choices" | "voices"> & {
+  text: string;
+  textPage: number;
 };
 
 /** Métadonnées modifiables sans réécrire la sauvegarde (y compris sur un emplacement verrouillé). */
-export type SaveMetaPatch = Partial<Pick<SaveRecord, "comment" | "locked">>;
+export type SaveMetaPatch = Partial<Pick<SaveRecord, "customName" | "comment" | "locked">>;
 
 /** Levée quand on tente d'écraser ou de supprimer un emplacement verrouillé. */
 export class SaveLockedError extends Error {
@@ -108,13 +118,23 @@ export function migrateSaveRecord(raw: unknown): SaveRecord | null {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
   const scriptFile = typeof r.scriptFile === "string" ? r.scriptFile : "";
+  // Un point incomplet ferait échouer le retour arrière : il est écarté.
+  const isObject = (v: unknown): boolean => typeof v === "object" && v !== null;
+  const history = Array.isArray(r.history)
+    ? (r.history as Partial<SavePoint>[]).filter(
+        (p) => isObject(p) && [p.runtime, p.stage, p.audio, p.position, p.stop].every(isObject),
+      )
+    : [];
   return {
     ...r,
     sceneTitle: typeof r.sceneTitle === "string" && r.sceneTitle !== "" ? r.sceneTitle : scriptFile,
+    customName: typeof r.customName === "string" ? r.customName.trim() : "",
     comment: typeof r.comment === "string" ? r.comment : "",
     locked: r.locked === true,
     // Réduit à des paires de scripts : aucun autre champ (libellé, texte) n'est conservé.
     choices: normalizeStoryProgress({ choices: r.choices }).choices,
+    // Champ absent des sauvegardes antérieures : on ne l'invente pas.
+    ...(r.history !== undefined ? { history } : {}),
   } as SaveRecord;
 }
 
@@ -205,6 +225,7 @@ export function createMemorySaveStore(): SaveStore & { records: Map<string, Save
 export function applyMetaPatch(record: SaveRecord, patch: SaveMetaPatch): SaveRecord {
   return {
     ...record,
+    ...(typeof patch.customName === "string" ? { customName: patch.customName } : {}),
     ...(typeof patch.comment === "string" ? { comment: patch.comment } : {}),
     ...(typeof patch.locked === "boolean" ? { locked: patch.locked } : {}),
   };
