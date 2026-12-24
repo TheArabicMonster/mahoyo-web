@@ -533,6 +533,7 @@ export class DomUIManager implements UIManager {
     });
     this.soundEl.appendChild(view.element);
     this.soundMode = view;
+    this.commands?.setTitleMusic?.(false);
     view.focusFirst();
   }
 
@@ -541,6 +542,7 @@ export class DomUIManager implements UIManager {
     const view = this.soundMode;
     if (!view) return;
     this.soundMode = null;
+    this.commands?.setTitleMusic?.(true);
     view.destroy();
     this.soundEl.replaceChildren();
     if (restoreFocus) {
@@ -752,6 +754,8 @@ export class DomUIManager implements UIManager {
     // Ctrl/Shift/configurée servent à l'avance rapide maintenue ; Entrée configurée doit laisser
     // passer ses répétitions (appui simple = avance normale, maintien = skip, #382).
     const fastEnterRepeat = this.status.fastForwardKey === "enter" && e.key === "Enter";
+    // En plein écran, Échap appartient au jeu (voir `toggleFullscreen`).
+    if (e.key === "Escape" && document.fullscreenElement) e.preventDefault();
     if (e.repeat && !fastEnterRepeat && e.key !== "Control" && e.key !== "Shift") return;
     if (!this.inputEnabled || this.confirmEl) {
       if (e.key === "Escape") this.onEscape();

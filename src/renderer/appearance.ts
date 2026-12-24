@@ -88,6 +88,23 @@ export interface SvgFilterRegistry {
   blurFilter(sigmaX: number, sigmaY: number): string;
   /** Effet d'ambiance `envcolor.ksc` (gamma/grayscale + calques de couleur avec mode de fusion). */
   envFilter(name: string, effect: EnvColorEffect): string;
+  /** Réserve en fin de chaîne la place du filtre stabilisant (voir `needsStableFilter`). */
+  readonly stableSlot?: boolean;
+}
+
+/**
+ * Variable CSS lue en fin de `filter` : le renderer y met le filtre stabilisant quand le calque est
+ * immobile et la vide quand il bouge.
+ */
+export const STABLE_FILTER_VAR = "--mh-stable-filter";
+
+/**
+ * Vrai pour Firefox : son compositeur (WebRender) recalcule les filtres rectangle par rectangle à
+ * chaque redessin partiel, par exemple à chaque lettre affichée. Le flou d'un rectangle repeint ne
+ * tombe alors plus exactement au même endroit que celui des voisins : blocs décalés, lignes droites.
+ */
+export function needsStableFilter(userAgent: string): boolean {
+  return /\bGecko\/\d.*\bFirefox\/\d/.test(userAgent);
 }
 
 /**
@@ -202,7 +219,7 @@ export function applyAppearance(
   env?: EnvColorTable,
 ): void {
   const filter = appearance ? appearanceFilter(appearance, svg, env) : "";
-  if (filter) el.style.filter = filter;
+  if (filter) el.style.filter = svg.stableSlot ? `${filter} var(${STABLE_FILTER_VAR},)` : filter;
   else el.style.removeProperty("filter");
   const blend = appearance ? appearanceBlendMode(appearance.type) : "";
   if (blend) el.style.mixBlendMode = blend;

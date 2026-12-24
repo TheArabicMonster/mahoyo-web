@@ -485,3 +485,11 @@ via le moteur KAG et produit un rapport JSON + Markdown dans `reports/`.
 ```bash
 npm run audit      # Génère reports/scenario-audit.json et .md
 ```
+
+## Sprites sans tags de position
+
+Quelques TLG extraits n'ont pas de tags (`centerCorrect`, `verticalCorrect`) et s'afficheraient trop
+bas ou décalés. Après `assets:sprite-meta`, lancer `npm run assets:sprite-align` (nécessite `dwebp`) :
+la position est déduite en alignant le visage sur la même pose dans une autre tenue, et marquée
+`estimated` dans `sprite-meta.json`. Contrôle sur les sprites connus : avec au moins deux références
+concordantes, 96 cas sur 97 tombent à 2 px près. Relancer la commande après toute régénération.

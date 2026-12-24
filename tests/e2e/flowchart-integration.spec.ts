@@ -139,14 +139,14 @@ test.describe("Flowchart : intégration (FLOW-08)", () => {
     expect(await hash(page)).toBe("#/title");
   });
 
-  test("en jeu : menu système (entre backlog et graphic) ; position courante mise en évidence", async ({ page }) => {
+  test("en jeu : menu système (après backlog) ; position courante mise en évidence", async ({ page }) => {
     await boot(page);
     await startGame(page);
     await openSystemMenu(page);
 
     // Entrée présente à sa place (HUD-06) et branchée sur la nouvelle vue.
     const ids = await page.locator(".mh-sysmenu-entry").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.entry));
-    expect(ids).toEqual(["save", "load", "config", "auto", "skip", "backlog", "flowchart", "graphic", "fullscreen", "title"]);
+    expect(ids).toEqual(["resume", "save", "load", "backlog", "flowchart", "config", "auto", "skip", "graphic", "fullscreen", "title"]);
     await page.locator('[data-entry="flowchart"]').click();
     await expect(overlay(page)).toHaveAttribute("data-screen", "flowchart");
     await expect(page.locator(".mh-flow-screen")).toBeVisible();
@@ -162,7 +162,7 @@ test.describe("Flowchart : intégration (FLOW-08)", () => {
     const placement = await currentOffset(page);
     expect(placement.visible, "le nœud courant doit être dans la zone visible de la carte").toBe(true);
     // Le compteur reflète la progression réelle de la partie (4 scènes lues).
-    await expect(page.locator('[data-counter="scenes"]')).toHaveText("Scènes lues : 4/6");
+    await expect(page.locator('[data-counter="scenes"]')).toHaveText("Scènes lues : 4 sur 6");
 
     // Échap referme l'écran et rend le menu système (écran empilé, pas la partie).
     await page.keyboard.press("Escape");

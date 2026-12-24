@@ -358,8 +358,9 @@ test.describe("Focus programmatique clavier (Firefox, #257)", () => {
     await startGame(page);
     await page.keyboard.press("Escape");
     await expect(page.locator(".mh-sysmenu")).toBeVisible();
-    // Entrées : reprendre, sauvegarder, charger, historique, flowchart, réglages.
-    for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowDown");
+    // Colonne : reprendre, sauvegarder, charger, historique, flowchart ; réglages est à sa droite.
+    for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowRight");
     await page.keyboard.press("Enter");
     await expect(overlay(page)).toHaveAttribute("data-screen", "settings");
     await expect(page.locator(".mh-cfg")).toBeVisible();
