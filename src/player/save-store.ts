@@ -57,7 +57,7 @@ export type SavePoint = Pick<SaveRecord, "runtime" | "stage" | "audio" | "positi
 };
 
 /** Métadonnées modifiables sans réécrire la sauvegarde (y compris sur un emplacement verrouillé). */
-export type SaveMetaPatch = Partial<Pick<SaveRecord, "customName" | "comment" | "locked">>;
+export type SaveMetaPatch = Partial<Pick<SaveRecord, "comment" | "locked">>;
 
 /** Levée quand on tente d'écraser ou de supprimer un emplacement verrouillé. */
 export class SaveLockedError extends Error {
@@ -128,7 +128,6 @@ export function migrateSaveRecord(raw: unknown): SaveRecord | null {
   return {
     ...r,
     sceneTitle: typeof r.sceneTitle === "string" && r.sceneTitle !== "" ? r.sceneTitle : scriptFile,
-    customName: typeof r.customName === "string" ? r.customName.trim() : "",
     comment: typeof r.comment === "string" ? r.comment : "",
     locked: r.locked === true,
     // Réduit à des paires de scripts : aucun autre champ (libellé, texte) n'est conservé.
@@ -225,7 +224,6 @@ export function createMemorySaveStore(): SaveStore & { records: Map<string, Save
 export function applyMetaPatch(record: SaveRecord, patch: SaveMetaPatch): SaveRecord {
   return {
     ...record,
-    ...(typeof patch.customName === "string" ? { customName: patch.customName } : {}),
     ...(typeof patch.comment === "string" ? { comment: patch.comment } : {}),
     ...(typeof patch.locked === "boolean" ? { locked: patch.locked } : {}),
   };

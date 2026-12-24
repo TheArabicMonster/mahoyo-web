@@ -108,6 +108,9 @@ function toImportableRecord(raw: unknown): SaveRecord | null {
   const record = migrateSaveRecord(raw);
   if (!record) return null;
   const url = record.thumbnailUrl;
+  // Un point d'historique porte des macros, évaluées comme du code à la reprise : ceux d'un fichier importé
+  // sont écartés (le retour arrière se reconstitue en jouant).
+  delete record.history;
   return { ...record, thumbnailUrl: typeof url === "string" && THUMBNAIL_PATTERN.test(url) ? url : null };
 }
 

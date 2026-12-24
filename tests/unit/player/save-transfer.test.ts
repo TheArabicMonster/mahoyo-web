@@ -6,6 +6,8 @@ import {
   exportSaves,
   importSavesFromText,
   parseSaveExport,
+  SAVE_EXPORT_FORMAT,
+  SAVE_EXPORT_VERSION,
   serializeSaveExport,
   type ProgressAccess,
 } from "@/player/save-transfer.js";
@@ -258,5 +260,16 @@ describe("export / import JSON", () => {
     const result = await importSavesFromText(target, text, broken);
     expect(result.ok && result.report).toMatchObject({ imported: [1], progressMerged: false });
     expect(await target.get(1)).not.toBeNull();
+  });
+});
+
+describe("parseSaveExport : historique", () => {
+  it("écarte les points d'historique d'un fichier importé", () => {
+    const part = { runtime: {}, audio: {}, position: {}, stop: {}, stage: {} };
+    const record = { ...part, scriptFile: "t.ks", timestamp: 1, history: [part] };
+    const text = JSON.stringify({ format: SAVE_EXPORT_FORMAT, version: SAVE_EXPORT_VERSION, saves: [{ slot: 1, record }] });
+    const result = parseSaveExport(text);
+    expect(result.ok && result.data.saves[0]!.record.history).toBeUndefined();
+    expect(result.ok && result.data.saves).toHaveLength(1);
   });
 });

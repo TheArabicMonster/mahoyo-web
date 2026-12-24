@@ -20,7 +20,7 @@ import {
 import { parseTimelineData, usePageComposite, type TimelineData } from "@/core/timeline.js";
 import { setUiLanguage, t } from "@/ui/i18n.js";
 import { unlockedChapterIds } from "@/ui/chapter-list.js";
-import { SAVE_NAME_MAX_LENGTH, SAVE_COMMENT_MAX_LENGTH, saveSlotIds } from "@/ui/save-pages.js";
+import { SAVE_COMMENT_MAX_LENGTH, saveSlotIds } from "@/ui/save-pages.js";
 import {
   createLocalSaveStore,
   deriveSceneTitle,
@@ -1042,7 +1042,6 @@ export class Player implements PlayerCommands {
   /** Commentaire et/ou verrou d'un emplacement (HUD-10, #196) ; rafraîchit toujours l'écran, même en cas d'échec. */
   async updateSave(slot: SlotId, patch: SaveMetaUpdate): Promise<void> {
     const clean: SaveMetaUpdate = {};
-    if (typeof patch.customName === "string") clean.customName = patch.customName.trim().slice(0, SAVE_NAME_MAX_LENGTH);
     if (typeof patch.comment === "string") clean.comment = patch.comment.trim().slice(0, SAVE_COMMENT_MAX_LENGTH);
     if (typeof patch.locked === "boolean") clean.locked = patch.locked;
     try {
