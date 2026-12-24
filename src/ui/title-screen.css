@@ -54,32 +54,85 @@
 
 .mh-ui-title-light {
   background: inherit;
-  filter: brightness(1.9) saturate(1.25);
-  animation: mh-ui-title-flicker 19s ease-in-out infinite;
+  filter: brightness(2.1) saturate(1.3);
+  animation: mh-ui-title-flicker 7.3s linear infinite;
 }
 
-/* Une durée par fenêtre, assez longue pour qu'elles ne battent jamais ensemble. */
-.mh-ui-title-light:nth-child(2) { animation-duration: 27s; animation-delay: -11s; }
-.mh-ui-title-light:nth-child(3) { animation-duration: 23s; animation-delay: -5s; }
-.mh-ui-title-light:nth-child(4) { animation-duration: 31s; animation-delay: -17s; }
-.mh-ui-title-light:nth-child(5) { animation-duration: 17s; animation-delay: -8s; }
+/* Une durée par fenêtre, sans multiple commun proche : elles ne vacillent jamais ensemble. */
+.mh-ui-title-light:nth-child(2) { animation-duration: 9.7s; animation-delay: -4s; }
+.mh-ui-title-light:nth-child(3) { animation-duration: 6.1s; animation-delay: -2s; }
+.mh-ui-title-light:nth-child(4) { animation-duration: 11.3s; animation-delay: -7s; }
+.mh-ui-title-light:nth-child(5) { animation-duration: 8.3s; animation-delay: -5s; }
 
 .mh-ui-title-glow {
-  background: radial-gradient(ellipse 17% 15% at 46% 68%, rgb(255 180 100 / 0.5), transparent 100%);
+  background: radial-gradient(ellipse 19% 17% at 46% 68%, rgb(255 176 92 / 0.62), transparent 100%);
   mix-blend-mode: screen;
-  animation: mh-ui-title-flicker 29s ease-in-out infinite;
+  animation: mh-ui-title-flicker 10.1s linear infinite;
 }
 
-/* Maison habitée : une lueur presque stable, qui ondule lentement, avec de rares creux doux. */
+/* Lumière de flamme : elle tremble, baisse franchement par moments, puis reprend. */
 @keyframes mh-ui-title-flicker {
-  0%, 100% { opacity: 0.6; }
-  14% { opacity: 0.72; }
-  31% { opacity: 0.55; }
-  47% { opacity: 0.66; }
-  58% { opacity: 0.42; }
-  66% { opacity: 0.64; }
-  83% { opacity: 0.74; }
+  0%, 100% { opacity: 0.7; }
+  9% { opacity: 0.88; }
+  13% { opacity: 0.55; }
+  17% { opacity: 0.8; }
+  31% { opacity: 0.66; }
+  44% { opacity: 0.95; }
+  52% { opacity: 0.3; }
+  55% { opacity: 0.62; }
+  58% { opacity: 0.22; }
+  66% { opacity: 0.78; }
+  79% { opacity: 0.6; }
+  84% { opacity: 0.92; }
+  90% { opacity: 0.48; }
 }
+
+/* ── Neige poussée par le vent ──
+   Trois plans de flocons en dégradés répétés ; chaque boucle parcourt un nombre entier de tuiles,
+   donc sans raccord visible. Seul `transform` est animé. */
+.mh-ui-title-snow {
+  position: absolute;
+  top: -460px;
+  right: -520px;
+  bottom: 0;
+  left: 0;
+  background-repeat: repeat;
+  will-change: transform;
+}
+
+.mh-ui-title-snow:nth-of-type(1) {
+  opacity: 0.5;
+  background-image:
+    radial-gradient(1.2px 1.2px at 23px 41px, #fff 60%, transparent),
+    radial-gradient(1px 1px at 97px 13px, #fff 60%, transparent),
+    radial-gradient(1.1px 1.1px at 151px 119px, #fff 60%, transparent),
+    radial-gradient(1px 1px at 61px 163px, #fff 60%, transparent);
+  background-size: 190px 190px;
+  animation: mh-ui-title-snow-far 19s linear infinite;
+}
+
+.mh-ui-title-snow:nth-of-type(2) {
+  opacity: 0.65;
+  background-image:
+    radial-gradient(2px 2px at 40px 70px, #fff 50%, transparent),
+    radial-gradient(1.7px 1.7px at 183px 211px, #fff 50%, transparent),
+    radial-gradient(2.1px 2.1px at 251px 29px, #fff 50%, transparent);
+  background-size: 310px 310px;
+  animation: mh-ui-title-snow-mid 13s linear infinite;
+}
+
+.mh-ui-title-snow:nth-of-type(3) {
+  opacity: 0.55;
+  background-image:
+    radial-gradient(3.6px 3.6px at 110px 90px, #fff 20%, transparent),
+    radial-gradient(3px 3px at 370px 330px, #fff 20%, transparent);
+  background-size: 520px 460px;
+  animation: mh-ui-title-snow-near 8s linear infinite;
+}
+
+@keyframes mh-ui-title-snow-far { to { transform: translate(-190px, 380px); } }
+@keyframes mh-ui-title-snow-mid { to { transform: translate(-310px, 310px); } }
+@keyframes mh-ui-title-snow-near { to { transform: translate(-520px, 460px); } }
 
 .mh-ui-title-shade {
   position: absolute;
@@ -340,6 +393,16 @@
   .mh-ui-title-glow {
     animation: none;
   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mh-ui-title-snow {
+    display: none;
+  }
+}
+
+:root[data-reduce-motion="true"] .mh-ui-title-snow {
+  display: none;
 }
 
 /* Réduction des animations choisie dans le jeu (#99) : même neutralisation. */

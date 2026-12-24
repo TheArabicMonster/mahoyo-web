@@ -225,6 +225,7 @@ function backdrop(url: string | null): HTMLElement {
     art.appendChild(h("span", "mh-ui-title-glow"));
   }
   box.append(art, h("div", "mh-ui-title-shade"));
+  for (let plane = 0; plane < 3; plane++) box.appendChild(h("span", "mh-ui-title-snow"));
   return box;
 }
 
