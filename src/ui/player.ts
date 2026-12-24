@@ -150,7 +150,7 @@ const HISTORY_LIMIT = 100;
 const SAVE_HISTORY_LIMIT = 50;
 const THUMBNAIL_WIDTH = 320;
 /** Musique de l'écran titre, lue dans les fichiers de l'utilisateur (volume et coupure des réglages BGM). */
-const TITLE_BGM = { storage: "m35", volume: 0.45, fadeIn: 2500 };
+const TITLE_BGM = { storage: "m35", volume: 0.45, fadeIn: 300 };
 /** Fondu de la voix coupée par un changement de page (ms). */
 const VOICE_CUT_FADE = 150;
 /** Mode auto : respiration après la fin d'une voix (ms). */
