@@ -265,11 +265,12 @@ describe("export / import JSON", () => {
 
 describe("parseSaveExport : historique", () => {
   it("écarte les points d'historique d'un fichier importé", () => {
-    const part = { runtime: {}, audio: {}, position: {}, stop: {}, stage: {} };
+    const part = { runtime: { macros: { x: [] } }, audio: {}, position: {}, stop: {}, stage: {} };
     const record = { ...part, scriptFile: "t.ks", timestamp: 1, history: [part] };
     const text = JSON.stringify({ format: SAVE_EXPORT_FORMAT, version: SAVE_EXPORT_VERSION, saves: [{ slot: 1, record }] });
     const result = parseSaveExport(text);
     expect(result.ok && result.data.saves[0]!.record.history).toBeUndefined();
     expect(result.ok && result.data.saves).toHaveLength(1);
+    expect(result.ok && result.data.saves[0]!.record.runtime.macros).toEqual({});
   });
 });

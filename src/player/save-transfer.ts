@@ -111,6 +111,9 @@ function toImportableRecord(raw: unknown): SaveRecord | null {
   // Un point d'historique porte des macros, évaluées comme du code à la reprise : ceux d'un fichier importé
   // sont écartés (le retour arrière se reconstitue en jouant).
   delete record.history;
+  // Même raison pour les macros de l'état courant. Aucune perte : les scripts qui en définissent
+  // (`first.ks`, `receiver.ks`) sont hors du parcours jouable.
+  if (record.runtime.macros) record.runtime = { ...record.runtime, macros: {} };
   return { ...record, thumbnailUrl: typeof url === "string" && THUMBNAIL_PATTERN.test(url) ? url : null };
 }
 
