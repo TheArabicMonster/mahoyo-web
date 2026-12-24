@@ -1091,7 +1091,14 @@ export class Player implements PlayerCommands {
 
   toggleFullscreen(): void {
     if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen?.().catch(() => {});
+      // Échap ouvre le menu au lieu de quitter le plein écran (un appui long en sort) :
+      // option `keyboardLock` sous Firefox et Safari, Keyboard Lock API sous Chromium.
+      const options = { keyboardLock: "browser" } as FullscreenOptions;
+      const keyboard = (navigator as { keyboard?: { lock?: (keys: string[]) => Promise<void> } }).keyboard;
+      document.documentElement
+        .requestFullscreen?.(options)
+        .then(() => keyboard?.lock?.(["Escape"]))
+        .catch(() => {});
     } else {
       document.exitFullscreen?.().catch(() => {});
     }
