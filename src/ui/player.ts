@@ -37,7 +37,7 @@ import {
   mergeSettings,
   type SettingsStore,
 } from "@/player/settings-store.js";
-import type {
+import type { AudioEvent,
   AudioChannel,
   AudioSnapshot,
   Ms,
@@ -149,6 +149,8 @@ const HISTORY_LIMIT = 100;
 /** Points antérieurs écrits dans chaque sauvegarde (moins qu'en mémoire : la place est comptée). */
 const SAVE_HISTORY_LIMIT = 50;
 const THUMBNAIL_WIDTH = 320;
+/** Musique de l'écran titre, lue dans les fichiers de l'utilisateur (volume et coupure des réglages BGM). */
+const TITLE_BGM = { storage: "m35", volume: 0.45, fadeIn: 2500 };
 /** Fondu de la voix coupée par un changement de page (ms). */
 const VOICE_CUT_FADE = 150;
 /** Mode auto : respiration après la fin d'une voix (ms). */
@@ -2437,6 +2439,18 @@ export class Player implements PlayerCommands {
       unlockedChapters,
       quick: { audio: this.settings.audio, language: this.settings.language, languages: this.availableLanguages() },
     });
+    this.setTitleMusic(true);
+    // Sans geste préalable le navigateur refuse la lecture : elle démarre au premier clic ou à la première touche.
+    const unlock = () => void this.audio.unlock().catch(() => {});
+    for (const type of ["pointerdown", "keydown"]) window.addEventListener(type, unlock, { once: true, capture: true });
+  }
+
+  setTitleMusic(on: boolean): void {
+    if (this.state !== "title") return;
+    const event: AudioEvent = on
+      ? { kind: "play", channel: "bgm", loop: true, ...TITLE_BGM }
+      : { kind: "stop", channel: "bgm", fadeOut: 600 };
+    this.audio.apply(event, { instant: false });
   }
 
   /** Vignette de secours pour d'anciennes sauvegardes sans capture (fond ou `@partbg` de la scène). */

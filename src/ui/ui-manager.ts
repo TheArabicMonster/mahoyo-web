@@ -533,6 +533,7 @@ export class DomUIManager implements UIManager {
     });
     this.soundEl.appendChild(view.element);
     this.soundMode = view;
+    this.commands?.setTitleMusic?.(false);
     view.focusFirst();
   }
 
@@ -541,6 +542,7 @@ export class DomUIManager implements UIManager {
     const view = this.soundMode;
     if (!view) return;
     this.soundMode = null;
+    this.commands?.setTitleMusic?.(true);
     view.destroy();
     this.soundEl.replaceChildren();
     if (restoreFocus) {

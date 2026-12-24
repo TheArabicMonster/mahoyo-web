@@ -103,6 +103,8 @@ export interface PlayerCommands {
   replayVoices?(voices: readonly string[]): void;
   /** Joue un bip de test au volume SE courant. */
   testSe(): void;
+  /** Coupe ou relance la musique du titre (la galerie sonore a son propre lecteur). */
+  setTitleMusic?(on: boolean): void;
   /** Préchargement opportuniste sur intention UI (survol / focus Titre, Flowchart, Charger). */
   prefetchTarget?(target: PrefetchTarget): void;
 }

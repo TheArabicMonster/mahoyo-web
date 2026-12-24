@@ -1186,7 +1186,8 @@ describe("Player — séquence minutée (@playtimeline)", () => {
     events: [{ kind: "text", segments: [{ text: "après" }] }],
     stop: { kind: "click", style: "page" },
   });
-  const plays = (ctx: ReturnType<typeof setup>) => ctx.audio.events.filter((e) => e.kind === "play");
+  // La musique de l'écran titre (`m35`) ne fait pas partie de la séquence.
+  const plays = (ctx: ReturnType<typeof setup>) => ctx.audio.events.filter((e) => e.kind === "play" && e.storage !== "m35");
   const bgs = (ctx: ReturnType<typeof setup>) =>
     ctx.stage.applyCalls.flatMap((c) => c.events).filter((e) => e.kind === "scene").map((e) => (e as Extract<RenderEvent, { kind: "scene" }>).scene.bg);
 
