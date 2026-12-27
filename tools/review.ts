@@ -8,7 +8,7 @@
  *   journalisée (`page.close`/`page.crash`/`browser.disconnected`) ;
  * - **manuel** (`--manual` / `--no-open`) : **pas de Playwright** ; sert l'app et affiche l'URL
  *   `?review=1` à ouvrir dans le navigateur du propriétaire, jusqu'à Ctrl+C. Le JSON est récupéré
- *   par **F3** (téléchargement) ; F4 copie le JSON.
+ *   par **Maj+E** (téléchargement) ; Maj+J copie le JSON.
  *
  * Journal continu (console warn/error, `pageerror`, HTTP ≥ 400) dans `reports/review-console.log`.
  * Aucun asset du jeu n'est commité : le build local lie `public/assets` dans `dist/assets`.
@@ -170,18 +170,18 @@ async function main(): Promise<void> {
   if (options.manual) {
     logLine("[review] MODE MANUEL : aucune fenêtre Playwright ne sera lancée.");
     logLine(`[review] Ouvrez cette URL dans votre navigateur : ${url}`);
-    logLine("[review] F2 = marquer un passage · F3 = exporter review-session.json (téléchargement) · F4 = copier le JSON.");
-    logLine("[review] Quand vous avez terminé, récupérez le JSON via F3 (ou F4), puis Ctrl+C ici pour arrêter le serveur.");
+    logLine("[review] Maj+M = marquer un passage · Maj+E = exporter review-session.json (téléchargement) · Maj+J = copier le JSON.");
+    logLine("[review] Quand vous avez terminé, récupérez le JSON via Maj+E (ou Maj+J), puis Ctrl+C ici pour arrêter le serveur.");
     logLine("[review] Le mode manuel est recommandé si la fenêtre automatique se ferme toute seule.");
     await waitForSignal();
     await server?.stop();
     logLine(`[review] serveur arrêté — session manuelle terminée (${new Date().toISOString()}).`);
-    logLine("[review] Le JSON de session vient de F3 dans votre navigateur (dossier Téléchargements).");
+    logLine("[review] Le JSON de session vient de Maj+E dans votre navigateur (dossier Téléchargements).");
     return;
   }
 
   console.log(`[review] URL : ${url}`);
-  console.log("[review] F2 = poser un flag · F3 = exporter · F4 = copier · fermer le navigateur pour terminer la session.");
+  console.log("[review] Maj+M = poser un flag · Maj+E = exporter · Maj+J = copier · fermer le navigateur pour terminer la session.");
 
   const browserType = options.browser === "firefox" ? firefox : chromium;
   let browser: Browser | null = null;
@@ -283,7 +283,7 @@ async function main(): Promise<void> {
 
     const disconnected = new Promise<void>((done) => browser!.once("disconnected", () => done()));
     await page.goto(url, { waitUntil: "domcontentloaded" }).catch((error) => logLine(`[review] navigation : ${String(error)}`));
-    // Donne le focus à la page pour que F2/F3/F4 fonctionnent sans clic préalable de l'utilisateur.
+    // Donne le focus à la page pour que Maj+M/Maj+E/Maj+J fonctionnent sans clic préalable de l'utilisateur.
     await page.bringToFront().catch(() => undefined);
     await page.mouse.click(6, 6).catch(() => undefined);
     logLine("[review] focus page donné (si aucune touche ne répond : cliquez une fois dans la page)");

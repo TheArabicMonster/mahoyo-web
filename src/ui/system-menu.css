@@ -78,6 +78,12 @@
   transform-origin: 0 0;
 }
 
+/* La vignette revient en fondu, sans rectangle noir ni nouvel agrandissement. */
+.mh-sysmenu-shot.is-returning {
+  transition: opacity var(--mh-dur-ui-in) var(--mh-ease-out);
+}
+.mh-sysmenu-shot.is-pending { opacity: 0; }
+
 .mh-sysmenu-image {
   display: block;
   width: 100%;
@@ -90,10 +96,22 @@
   left: 48px;
   top: 478px;
   width: 620px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content max-content;
 }
 
 .mh-sysmenu-chapter {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.85rem;
   font-size: 1.4rem;
+}
+.mh-sysmenu-remaining {
+  flex: none;
+  color: var(--mh-pause-accent);
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .mh-sysmenu .mh-sysmenu-quote {
@@ -107,13 +125,17 @@
 
 /* ── Jauge : un filet de lumière, profond par ses plans de halo. ── */
 .mh-sysmenu-progress {
-  display: flex;
+  display: grid;
+  grid-template-columns: subgrid;
   align-items: center;
   gap: 22px;
-  height: 34px;
-  margin-top: 14px;
+  height: 31px;
+  margin-top: 8px;
 }
 
+.mh-sysmenu-progress + .mh-sysmenu-progress { margin-top: 0.2rem; }
+.mh-sysmenu-summary > * { grid-column: 1 / -1; }
+.mh-sysmenu-remaining { text-align: end; }
 .mh-sysmenu-count {
   white-space: nowrap;
   color: var(--mh-pause-ink-soft);
@@ -402,11 +424,16 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
+    justify-content: safe center;
+    overflow-y: auto;
     gap: 0.75rem;
   }
   .mh-sysmenu-shot,
-  .mh-sysmenu-summary { display: none; }
+  .mh-sysmenu-quote { display: none; }
+  .mh-sysmenu-summary { position: static; width: min(90%, 32rem); }
+  .mh-sysmenu-chapter { justify-content: center; font-size: 1.15rem; }
+  .mh-sysmenu-progress { gap: 0.65rem; margin-top: 0.2rem; }
+  .mh-sysmenu-remaining, .mh-sysmenu-count { font-size: 0.9rem; }
   .mh-sysmenu-head,
   .mh-sysmenu-main,
   .mh-sysmenu-more,
@@ -419,4 +446,73 @@
   .mh-sysmenu-entry,
   .mh-sysmenu-back { min-height: 44px; }
   .mh-sysmenu-main .mh-sysmenu-entry { font-size: 1.5rem; }
+}
+
+/* Indication hors du flux pour garder tous les libellés immobiles. */
+.mh-sysmenu-key {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  bottom: calc(100% - 2px);
+  padding: 0.2rem 0.55rem;
+  border: 1px solid rgb(143 208 255 / 55%);
+  border-radius: 0.3rem;
+  background: #0b2034;
+  color: #d5eeff;
+  font: 500 1rem/1.2 system-ui, sans-serif;
+  text-shadow: none;
+  pointer-events: none;
+  visibility: hidden;
+}
+.mh-sysmenu-key::after { content: attr(data-keys); }
+.mh-sysmenu-back .mh-sysmenu-key { left: auto; right: 0; }
+
+/* Le délai appartient au survol seul. Sortir de la ligne annule aussitôt l'indication. */
+:root:not([data-mh-keyboard]) .mh-sysmenu button:enabled:hover .mh-sysmenu-key {
+  transition: visibility 0s 350ms;
+}
+:root[data-mh-keyboard] .mh-sysmenu button:enabled:focus .mh-sysmenu-key[data-keys]:not([data-keys=""]),
+:root:not([data-mh-keyboard]) .mh-sysmenu button:enabled:hover .mh-sysmenu-key[data-keys]:not([data-keys=""]) { visibility: visible; }
+@media (orientation: landscape) {
+  .mh-sysmenu-main .mh-sysmenu-key,
+  .mh-sysmenu-more .mh-sysmenu-key,
+  .mh-sysmenu > .mh-sysmenu-entry .mh-sysmenu-key {
+    left: calc(100% + 1rem);
+    bottom: 50%;
+    transform: translateY(50%);
+  }
+  /* L’action à deux touches termine la première colonne. Garder la seconde libre. */
+  .mh-sysmenu-more [data-entry="graphic"] .mh-sysmenu-key {
+    left: 0;
+    top: 100%;
+    bottom: auto;
+    transform: none;
+  }
+}
+@media (orientation: portrait) {
+  .mh-sysmenu > .mh-sysmenu-entry { position: relative; left: auto; bottom: auto; }
+}
+
+/* En portrait, le raccourci de reprise reste à côté du bouton, sous le compteur. */
+@media (orientation: portrait) {
+  .mh-sysmenu-main [data-entry="resume"] .mh-sysmenu-key {
+    left: calc(100% + 0.5rem);
+    bottom: 50%;
+    transform: translateY(50%);
+  }
+  .mh-sysmenu-more {
+    column-gap: min(4vw, 2rem);
+  }
+  .mh-sysmenu-more .mh-sysmenu-entry {
+    font-size: clamp(0.875rem, 4.35vw, 1.25rem);
+  }
+}
+
+@media (orientation: portrait) and (max-height: 640px) {
+  .mh-sysmenu { gap: 0.1rem; }
+  .mh-sysmenu-head { font-size: 1.6rem; }
+  .mh-sysmenu-progress { height: 26px; margin-top: 0; }
+  .mh-sysmenu-progress + .mh-sysmenu-progress { margin-top: 0; }
+  .mh-sysmenu-read { font-size: 1.25rem; }
+  .mh-sysmenu-count, .mh-sysmenu-remaining { font-size: 0.82rem; }
 }

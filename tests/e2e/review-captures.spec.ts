@@ -17,7 +17,7 @@ test.describe("captures du mode revue (#415)", () => {
     // Laisse la scène + le cadre (image de fond CSS) se poser.
     await page.waitForTimeout(2000);
 
-    await page.keyboard.press("F2");
+    await page.keyboard.press("Shift+m");
     await expect(page.locator('#mh-review-panel[data-open="true"]')).toBeVisible();
     await page.keyboard.press("1");
     await page.keyboard.press("Enter");

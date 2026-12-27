@@ -21,7 +21,7 @@ export type ReviewLauncherOptions = {
   consoleLog: boolean;
   /**
    * Mode manuel (`--manual` / `--no-open`) : ne lance pas Playwright ; sert l'app et affiche
-   * l'URL à ouvrir dans le navigateur du propriétaire (F3 exporte le JSON), jusqu'à Ctrl+C.
+   * l'URL à ouvrir dans le navigateur du propriétaire (Maj+E exporte le JSON), jusqu'à Ctrl+C.
    */
   manual: boolean;
   /**
@@ -188,10 +188,10 @@ export function endReasonMessage(reason: ReviewEndReason | null, flagsCount: num
 export function zeroFlagHelpLines(flagsCount: number, durationMs: number): string[] {
   if (flagsCount > 0) return [];
   const lines = ["[review] AUCUN FLAG — hypothèses :"];
-  lines.push("  1. focus fenêtre : cliquez une fois dans la page, puis F2 → catégorie (1-7) → Entrée ;");
+  lines.push("  1. focus fenêtre : cliquez une fois dans la page, puis Maj+M → catégorie (1-7) → Entrée ;");
   lines.push("  2. fermeture externe (Cmd+W/Cmd+Q, croix, gestionnaire) ou crash : voir la raison de fin ci-dessus ;");
   lines.push("  3. dans tous les cas, essayez le mode manuel (fenêtre Playwright non utilisée) :");
-  lines.push("     npm run review -- --manual   (ouvrez l'URL affichée dans votre navigateur, F3 exporte le JSON)");
+  lines.push("     npm run review -- --manual   (ouvrez l'URL affichée dans votre navigateur, Maj+E exporte le JSON)");
   if (durationMs < 60_000) {
     lines.push("  4. session courte (< 60 s) : la fenêtre s'est probablement fermée seule — le mode manuel est recommandé.");
   }

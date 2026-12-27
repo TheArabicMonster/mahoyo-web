@@ -12,21 +12,30 @@ import {
 const bindings = defaultShortcuts();
 
 describe("raccourcis (#177)", () => {
-  it("reprend les défauts de la capture d'origine", () => {
-    expect(bindings.saveMenu).toEqual(["s", "F2"]);
-    expect(bindings.loadMenu).toEqual(["l", "F3"]);
-    expect(bindings.quickSave).toEqual(["F11"]);
-    expect(bindings.fullscreen).toEqual(["F4"]);
+  it("laisse les touches de fonction au navigateur", () => {
+    expect(bindings.saveMenu).toEqual(["s"]);
+    expect(bindings.loadMenu).toEqual(["l"]);
+    expect(bindings.quickSave).toEqual(["q"]);
+    expect(bindings.fullscreen).toEqual(["g"]);
     expect(bindings.menu).toEqual(["Escape"]);
-    expect(bindings.quit).toEqual(["Alt+F4"]);
+    expect(bindings.quit).toEqual([]);
   });
 
   it("trouve l'action d'une touche ou d'une combinaison", () => {
     expect(actionForEvent({ key: "s" }, bindings)).toBe("saveMenu");
-    expect(actionForEvent({ key: "F4" }, bindings)).toBe("fullscreen");
+    expect(actionForEvent({ key: "F4" }, bindings)).toBeNull();
     expect(actionForEvent({ key: "Escape" }, bindings)).toBe("menu");
-    expect(actionForEvent({ key: "F11" }, bindings)).toBe("quickSave");
-    expect(actionForEvent({ key: "F4", altKey: true }, bindings)).toBe("quit");
+    expect(actionForEvent({ key: "F11" }, bindings)).toBeNull();
+    expect(actionForEvent({ key: "F4", altKey: true }, bindings)).toBeNull();
+  });
+
+  it("migre les anciennes préférences et respecte les touches déjà choisies", () => {
+    const keys = mergeShortcuts(bindings, { saveMenu: ["g", "F2"], fullscreen: ["F4"], quickSave: ["F11"] });
+    expect(keys.saveMenu).toEqual(["g"]);
+    expect(keys.fullscreen).toEqual([]);
+    expect(keys.quickSave).toEqual(["q"]);
+    expect(actionForEvent({ key: "g" }, keys)).toBe("saveMenu");
+    expect(actionForEvent({ key: "F2" }, { ...keys, saveMenu: ["F2"] })).toBeNull();
   });
 
   it("exige les modificateurs exacts", () => {
@@ -39,7 +48,7 @@ describe("raccourcis (#177)", () => {
   it("normalise les liaisons capturées", () => {
     expect(bindingFromEvent({ key: "a" })).toBe("a");
     expect(bindingFromEvent({ key: "A", shiftKey: true })).toBe("a");
-    expect(bindingFromEvent({ key: "F4" })).toBe("F4");
+    expect(bindingFromEvent({ key: "F4" })).toBeNull();
     expect(bindingFromEvent({ key: "ArrowLeft", ctrlKey: true })).toBe("Ctrl+ArrowLeft");
     expect(bindingFromEvent({ key: "Alt" })).toBeNull();
   });

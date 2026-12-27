@@ -19,8 +19,8 @@ import {
 } from "@/core/chapter-warmer.js";
 import { parseTimelineData, usePageComposite, type TimelineData } from "@/core/timeline.js";
 import { setUiLanguage, t } from "@/ui/i18n.js";
-import { unlockedChapterIds } from "@/ui/chapter-list.js";
-import { SAVE_COMMENT_MAX_LENGTH, saveSlotIds } from "@/ui/save-pages.js";
+import { chapterProgress, mainStoryFiles, unlockedChapterIds } from "@/ui/chapter-list.js";
+import { SAVE_NAME_MAX_LENGTH, SAVE_COMMENT_MAX_LENGTH, saveSlotIds } from "@/ui/save-pages.js";
 import {
   createLocalSaveStore,
   deriveSceneTitle,
@@ -28,6 +28,7 @@ import {
   type SaveRecord,
   type SaveStore,
 } from "@/player/save-store.js";
+import { pageProgress, positionKey, storyPageProgress, type PageIndex } from "@/player/page-progress.js";
 import { ProgressTracker, reachableEndings, scriptIdOf } from "@/player/progress-tracker.js";
 import { overlayOfRoute, resolveRoute, viewRoute, type Route, type ScreenRouter } from "./router.js";
 import { createScreenTransitions, type ScreenTransitions, type TransitionKind } from "./transitions.js";
@@ -108,6 +109,7 @@ export type PlayerState =
   | "paused";
 
 export type PlayerDeps = {
+  pageIndex?: PageIndex;
   root: HTMLElement;
   resolver: AssetResolver;
   createStageRenderer: StageRendererFactory;
@@ -270,10 +272,6 @@ function blobToDataUrl(blob: Blob): Promise<string | null> {
   });
 }
 
-function positionKey(p: Position): string {
-  return `${p.scriptName}:${p.page}:${p.instruction}:${p.segment ?? ""}`;
-}
-
 /** Signal enfant : annulé avec le parent ou via son propre contrôleur (un par apply()). */
 function childController(parent: AbortSignal): { controller: AbortController; dispose: () => void } {
   const controller = new AbortController();
@@ -322,6 +320,8 @@ export class Player implements PlayerCommands {
   private autoPaused = false;
   private userHidden = false;
   private overlays: OverlayScreen[] = [];
+  /** Une seule capture pour toute la pile de menus de cette pause (#458). */
+  private pauseImage?: PauseInfo["image"];
   private stateBeforePause: PlayerState = "playing";
   /** Détache le routeur d'URL (WEB-04) ; null tant qu'il n'est pas démarré. */
   private stopRouter: (() => void) | null = null;
@@ -427,6 +427,7 @@ export class Player implements PlayerCommands {
     if (!deps.createStageRenderer) throw new Error("Player: createStageRenderer est requis");
     if (!deps.createUIManager) throw new Error("Player: createUIManager est requis");
     this.deps = {
+      pageIndex: deps.pageIndex,
       root: deps.root ?? document.getElementById("app") ?? document.body,
       resolver,
       createStageRenderer: deps.createStageRenderer,
@@ -892,6 +893,7 @@ export class Player implements PlayerCommands {
       void this.showTitle();
       return;
     }
+    this.pauseImage = undefined;
     this.setState(this.stateBeforePause);
     this.ui.show({ screen: "game" });
     this.rearm?.();
@@ -1008,6 +1010,7 @@ export class Player implements PlayerCommands {
       await transition.black;
       await this.waitCapped(warmup, Player.CURTAIN_WARMUP_CAP_MS);
       if (await this.restoreEntry(current)) {
+        this.pauseImage = undefined;
         this.overlays = [];
         perf.markScriptSwitch(
           record.scriptFile,
@@ -1044,6 +1047,7 @@ export class Player implements PlayerCommands {
   /** Commentaire et/ou verrou d'un emplacement (HUD-10, #196) ; rafraîchit toujours l'écran, même en cas d'échec. */
   async updateSave(slot: SlotId, patch: SaveMetaUpdate): Promise<void> {
     const clean: SaveMetaUpdate = {};
+    if (typeof patch.customName === "string") clean.customName = patch.customName.trim().slice(0, SAVE_NAME_MAX_LENGTH);
     if (typeof patch.comment === "string") clean.comment = patch.comment.trim().slice(0, SAVE_COMMENT_MAX_LENGTH);
     if (typeof patch.locked === "boolean") clean.locked = patch.locked;
     try {
@@ -2292,6 +2296,7 @@ export class Player implements PlayerCommands {
   }
 
   private enterGame(): void {
+    this.pauseImage = undefined;
     this.overlays = [];
     this.ui.show({ screen: "game" });
     this.pushStatus();
@@ -2420,6 +2425,7 @@ export class Player implements PlayerCommands {
   }
 
   private async showTitle(): Promise<void> {
+    this.pauseImage = undefined;
     this.overlays = [];
     this.setState("title");
     this.syncRoute();
@@ -2550,23 +2556,23 @@ export class Player implements PlayerCommands {
 
   /** Rappel de la partie affiché par le menu « Pause » : scène capturée, dernière page, avancement. */
   private pauseInfo(): PauseInfo | undefined {
-    // Avant le premier point d'historique (toute première page), le script courant suffit.
-    const scriptFile = this.history.at(-1)?.runtime.scriptName ?? this.scriptFile;
+    // Au changement de scène, le dernier arrêt peut encore appartenir à la précédente.
+    const scriptFile = this.scriptFile || this.history.at(-1)?.runtime.scriptName;
     if (!scriptFile) return undefined;
-    // Scènes du chapitre : les scripts de la table d'enchaînement qui partagent son numéro (`1-…`).
-    const prefix = /^[^-]+-/.exec(scriptFile)?.[0];
-    const scenes = prefix ? Object.keys(this.chain?.next ?? {}).filter((f) => f.startsWith(prefix)) : [];
-    const seen = new Set(this.progress.snapshot.visited);
+    const script = this.scriptCache.get(this.scriptCacheKey(scriptFile));
+    const { finished } = this.progress.snapshot;
+    const { arc, files } = chapterProgress(scriptFile, this.chain, finished);
     return {
-      image: this.stage
+      image: this.pauseImage ??= this.stage
         .captureThumbnail(1280)
         .then((blob) => (blob ? blobToDataUrl(blob) : null))
         .catch(() => null),
       scriptFile,
-      sceneTitle: deriveSceneTitle(scriptFile, this.deps.scripts),
+      sceneTitle: arc || deriveSceneTitle(scriptFile, this.deps.scripts),
       quote: this.backlog().at(-1)?.text.trim() ?? "",
-      read: scenes.filter((f) => seen.has(f) || seen.has(f.replace(/\.ks$/i, ""))).length,
-      total: scenes.length,
+      storyPages: this.chain ? storyPageProgress(mainStoryFiles(this.chain), this.deps.pageIndex, this.settings.language, this.readSet) : undefined,
+      chapterPages: storyPageProgress(files, this.deps.pageIndex, this.settings.language, this.readSet),
+      pages: script ? pageProgress(scriptFile, script, this.readSet) : undefined,
     };
   }
 

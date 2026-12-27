@@ -751,3 +751,17 @@ Le titre et Extra gardent leur papier clair et leur encre bleue. Le menu systèm
 - Le texte narratif et ses délais sont indépendants de ces effets.
 
 Vérifier les écrans avec les suites Playwright title-screen, config-screen, system-menu et save-load, puis sur données locales en portrait et en paysage.
+
+### Progression du chapitre dans Pause (#459)
+
+Le rappel indique le chapitre et le code de la scène active, y compris en portrait. Le compteur de scènes compte chaque scène numérotée terminée une seule fois, toutes lectures confondues. La deuxième jauge indique le pourcentage de pages distinctes lues dans ces scènes, y compris la scène en cours. Si l’index est incomplet, le compteur reste visible et la jauge est masquée. Le générique, les interludes partagés et les bonus indépendants sont exclus du parcours numéroté. Les deux parties du chapitre 5 ont des compteurs distincts, comme dans les archives. Sans table de scénario ou hors chapitre numéroté, le menu conserve le code de scène sans inventer de total.
+
+### Pages de la scène dans Pause (#460)
+
+La troisième jauge compte les pages de texte de la scène active dans le script chargé. Les ruptures `@pg` et `[p]` séparent les pages. Les sections de commandes sans texte ni image en ligne sont exclues. Le compteur s'appuie sur les points de lecture déjà mémorisés par le jeu. Une page compte à son arrêt final, une seule fois, même après un retour arrière. Les pauses intermédiaires `[l]` ne font pas avancer le compteur. La jauge disparaît si le script ne contient aucune page à lire.
+
+### Progression globale dans Pause (#461, #462)
+
+La première jauge divise le nombre de pages distinctes lues par le nombre total de pages de lecture du parcours principal. Le pourcentage affiche jusqu’à deux décimales. Le compteur de chapitres reste indépendant, à côté de la scène active. Une fois toutes ses scènes numérotées terminées, il est acquis pour les lectures suivantes. Le parcours principal comporte 13 chapitres, les parties 5a et 5b comptant ensemble. Le total est calculé depuis le point de départ de la table d’enchaînement, sans compter les bonus isolés, le générique ni les interludes partagés.
+
+Les commandes `npm run dev` et `npm run build` préparent automatiquement `assets/page-index.json` dans le dossier public local. Après une modification de scénario en cours de session, relancer `npm run pages:index` et actualiser le jeu. L’index contient les positions des pages par script et langue, sans texte. Une scène non traduite utilise les positions japonaises. Si les données d’une scène manquent dans les deux langues, le menu masque la jauge globale pour éviter un total partiel.

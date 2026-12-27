@@ -22,6 +22,7 @@ import {
   isSpecialSlot,
   paginate,
   SAVE_COMMENT_MAX_LENGTH,
+  SAVE_NAME_MAX_LENGTH,
   SAVE_SLOTS_PER_PAGE,
   SAVE_SLOTS_PER_PAGE_PORTRAIT,
   pageCountFor,
@@ -80,7 +81,7 @@ function signature(slot: SaveSlot): string {
   const d = slot.data;
   return JSON.stringify([
     slot.id,
-    d && [d.timestamp, d.sceneTitle ?? "", d.scriptFile, d.comment ?? "", d.locked === true, d.thumbnailUrl ?? ""],
+    d && [d.timestamp, d.customName ?? "", d.sceneTitle ?? "", d.scriptFile, d.comment ?? "", d.locked === true, d.thumbnailUrl ?? ""],
   ]);
 }
 
@@ -91,6 +92,7 @@ function copySlot(slot: SaveSlot): SaveSlot {
 const ICONS = {
   back: "M14 6l-6 6 6 6",
   lock: "M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 017 0v3",
+  rename: "M4 16 16 4l4 4L8 20H4z M13 7l4 4",
   delete: "M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13",
 } as const;
 
@@ -321,7 +323,7 @@ export class SaveLoadScreen {
     card.setAttribute(
       "aria-label",
       d
-        ? t("slot.ariaFilled", { name, title: sceneLabel(d), date: formatSaveDate(d.timestamp) })
+        ? t("slot.ariaFilled", { name, title: d.customName || sceneLabel(d), date: formatSaveDate(d.timestamp) })
         : t("slot.ariaEmpty", { name }),
     );
     if (isSpecialSlot(slot.id)) card.classList.add("mh-sl-card--special", `mh-sl-card--${slot.id}`);
@@ -364,7 +366,7 @@ export class SaveLoadScreen {
       return card;
     }
 
-    const scene = h("h3", "mh-sl-scene", sceneLabel(d));
+    const scene = h("h3", "mh-sl-scene", d.customName || sceneLabel(d));
     scene.title = scene.textContent ?? "";
     const meta = h("p", "mh-sl-date");
     const time = h("time", undefined, formatSaveDate(d.timestamp));
@@ -376,7 +378,7 @@ export class SaveLoadScreen {
     row.appendChild(lockMark);
 
     const head = h("div", "mh-sl-head");
-    head.append(h("p", "mh-sl-detail-title", sceneLabel(d)), h("span", "mh-sl-detail-date", formatSaveDate(d.timestamp)));
+    head.append(this.makeName(slot, index, card, scene), h("span", "mh-sl-detail-date", formatSaveDate(d.timestamp)));
     detail.append(
       preview,
       head,
@@ -404,6 +406,42 @@ export class SaveLoadScreen {
       card.addEventListener("pointerleave", cancel);
     }
     return card;
+  }
+
+  private makeName(slot: SaveSlot, index: number, card: El, scene: El): El {
+    const d = slot.data as SlotData;
+    const chapter = sceneLabel(d);
+    const name = slotName(slot.id);
+    const label = h("label", "mh-sl-rename");
+    label.title = t("slot.rename", { name });
+    const input = h("input", "mh-sl-detail-title");
+    input.type = "text";
+    input.autocomplete = "off";
+    input.maxLength = SAVE_NAME_MAX_LENGTH;
+    input.placeholder = chapter;
+    input.value = d.customName ?? "";
+    input.dataset.focusKey = `card-${index}:name`;
+    input.setAttribute("aria-label", label.title);
+    input.addEventListener("focus", () => input.select());
+    input.addEventListener("keydown", (event) => {
+      if (event.isComposing || !["Escape", "Enter"].includes(event.key)) return;
+      event.stopPropagation();
+      event.preventDefault();
+      if (event.key === "Escape") input.value = d.customName ?? "";
+      card.focus();
+    });
+    input.addEventListener("change", () => {
+      const value = input.value.trim().slice(0, SAVE_NAME_MAX_LENGTH);
+      input.value = value;
+      if (value === (d.customName ?? "")) return;
+      d.customName = value;
+      scene.textContent = scene.title = value || chapter;
+      card.setAttribute("aria-label", t("slot.ariaFilled", { name, title: scene.title, date: formatSaveDate(d.timestamp) }));
+      this.sigs[index] = signature(slot);
+      void this.deps.commands.updateSave(slot.id, { customName: value });
+    });
+    label.append(icon("rename"), input);
+    return label;
   }
 
   private makeComment(slot: SaveSlot, index: number): HTMLInputElement {

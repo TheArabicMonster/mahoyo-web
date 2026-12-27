@@ -137,7 +137,7 @@ export type StoryProgress = {
 };
 
 /** Métadonnées d'un emplacement modifiables par le joueur (commentaire, verrou). */
-export type SaveMetaUpdate = { comment?: string; locked?: boolean };
+export type SaveMetaUpdate = { customName?: string; comment?: string; locked?: boolean };
 
 export type SaveSlot = {
   id: SlotId;
@@ -152,6 +152,8 @@ export type SaveSlot = {
     sceneTitle?: string;
     /** Commentaire du joueur (absent : aucun). */
     comment?: string;
+    /** Nom choisi par le joueur, indépendant du chapitre. */
+    customName?: string;
     /** Emplacement verrouillé : écrasement et suppression refusés (absent : non). */
     locked?: boolean;
   } | null;
@@ -165,9 +167,12 @@ export type PauseInfo = {
   sceneTitle?: string;
   /** Dernière page de texte lue. */
   quote: string;
-  /** Scènes lues / total du chapitre courant. */
-  read: number;
-  total: number;
+  /** Pages de lecture terminées sur le parcours principal. */
+  storyPages?: { read: number; total: number };
+  /** Pages lues dans les scènes du chapitre courant. */
+  chapterPages?: { read: number; total: number };
+  /** Pages de texte lues / total de la scène active. */
+  pages?: { read: number; total: number };
 };
 
 export type BacklogEntry = {

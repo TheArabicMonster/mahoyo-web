@@ -5,9 +5,9 @@
  * aucun écouteur, aucune écriture** (no-op total).
  *
  * - HUD discret (« Revue », bouton ⚑, compteur) ;
- * - **F2** : pose un flag (le jeu est brièvement mis en pause) → panneau catégorie
+ * - **Maj+M** : pose un flag (le jeu est brièvement mis en pause) → panneau catégorie
  *   (Texte/Sprite/Fond/Transition/Son/Icône/Autre, touches 1-7) + note libre ; Entrée enregistre ;
- * - **F3** : export `review-session.json` (téléchargement, captures inline) ; **F4** : copie JSON ;
+ * - **Maj+E** : export `review-session.json` (téléchargement, captures inline) ; **Maj+J** : copie JSON ;
  * - métadonnées en `localStorage` (`mahoyo-review-flags`), captures JPEG (html2canvas, q0.8,
  *   largeur max 960) en IndexedDB (`mahoyo-review` / `captures`) ;
  * - `window.__mhReview.dump()` expose l'export complet (utilisé par `tools/review.ts`).
@@ -480,9 +480,9 @@ export function mountReviewMode(deps: ReviewModeDeps): ReviewModeHandle {
   hud.setAttribute("role", "toolbar");
   hud.setAttribute("aria-label", "Mode revue");
   hud.innerHTML = `
-    <button type="button" class="mh-review-mark" title="Marquer un passage (F2)">⚑ Marquer (F2)</button>
+    <button type="button" class="mh-review-mark" title="Marquer un passage (Maj+M)">⚑ Marquer (Maj+M)</button>
     <span class="mh-review-count" aria-label="Nombre de flags">0</span>
-    <button type="button" class="mh-review-export" title="Exporter la session (F3)">Exporter (F3)</button>
+    <button type="button" class="mh-review-export" title="Exporter la session (Maj+E)">Exporter (Maj+E)</button>
     <button type="button" class="mh-review-help" title="Aide du mode revue">?</button>`;
   const panel = document.createElement("div");
   panel.id = PANEL_ID;
@@ -494,8 +494,8 @@ export function mountReviewMode(deps: ReviewModeDeps): ReviewModeHandle {
     <div class="mh-review-help-box" role="dialog" aria-modal="true" aria-label="Aide du mode revue">
       <h2>⚑ Mode revue actif</h2>
       <ul>
-        <li><kbd>F2</kbd> (ou le bouton <strong>⚑ Marquer</strong>) : marquer le passage — catégorie avec <kbd>1</kbd>–<kbd>7</kbd> (Texte/Sprite/Fond/Transition/Son/Icône/Autre), note libre, <kbd>Entrée</kbd> valide.</li>
-        <li><kbd>F3</kbd> : exporter <code>review-session.json</code> ; <kbd>F4</kbd> : copier le JSON.</li>
+        <li><kbd>Maj+M</kbd> (ou le bouton <strong>⚑ Marquer</strong>) : marquer le passage — catégorie avec <kbd>1</kbd>–<kbd>7</kbd> (Texte/Sprite/Fond/Transition/Son/Icône/Autre), note libre, <kbd>Entrée</kbd> valide.</li>
+        <li><kbd>Maj+E</kbd> : exporter <code>review-session.json</code> ; <kbd>Maj+J</kbd> : copier le JSON.</li>
         <li><strong>Fermez le navigateur pour terminer la session</strong> : le lanceur récupère les flags automatiquement.</li>
         <li>Si les touches ne répondent pas, cliquez une fois dans la page (focus).</li>
       </ul>
@@ -702,6 +702,10 @@ export function mountReviewMode(deps: ReviewModeDeps): ReviewModeHandle {
   };
 
   const onKeyDown = (event: KeyboardEvent): void => {
+    // Les touches de fonction restent au navigateur, même en revue.
+    const shortcut = event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey &&
+      !(event.target instanceof Element && event.target.closest("input,textarea,select,[contenteditable]"))
+      ? event.key.toLowerCase() : "";
     if (help.dataset.open === "true") {
       if (event.key === "Enter" || event.key === "Escape" || event.key === " ") {
         event.preventDefault();
@@ -709,23 +713,23 @@ export function mountReviewMode(deps: ReviewModeDeps): ReviewModeHandle {
         hideHelp();
         return;
       }
-      if (event.key !== "F2" && event.key !== "F3" && event.key !== "F4") return;
+      if (!["m", "e", "j"].includes(shortcut)) return;
       hideHelp();
     }
-    if (event.key === "F2") {
+    if (shortcut === "m") {
       event.preventDefault();
       event.stopPropagation();
       if (panel.dataset.open === "true") closePanel();
       else openPanel();
       return;
     }
-    if (event.key === "F3") {
+    if (shortcut === "e") {
       event.preventDefault();
       event.stopPropagation();
       void downloadSession();
       return;
     }
-    if (event.key === "F4") {
+    if (shortcut === "j") {
       event.preventDefault();
       event.stopPropagation();
       void copySession();

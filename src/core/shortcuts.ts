@@ -18,6 +18,7 @@ export type ShortcutAction =
   | "menu"
   | "auto"
   | "advanceRead"
+  | "flowchart"
   | "history"
   | "returnTitle"
   | "quit";
@@ -32,20 +33,21 @@ export type ShortcutDefinition = {
 
 /** Libellés et valeurs par défaut, dans l'ordre de la capture d'origine. */
 export const SHORTCUT_DEFINITIONS: readonly ShortcutDefinition[] = [
-  { id: "saveMenu", label: "Ouvrir le menu de sauvegarde", defaults: ["s", "F2"] },
-  { id: "loadMenu", label: "Ouvrir le menu de chargement", defaults: ["l", "F3"] },
-  { id: "quickSave", label: "Sauvegarde rapide", defaults: ["F11"] },
-  { id: "quickLoad", label: "Chargement rapide", defaults: ["o", "F9"] },
-  { id: "loadLatest", label: "Charger la sauvegarde la plus récente", defaults: ["F12"] },
+  { id: "saveMenu", label: "Ouvrir le menu de sauvegarde", defaults: ["s"] },
+  { id: "loadMenu", label: "Ouvrir le menu de chargement", defaults: ["l"] },
+  { id: "quickSave", label: "Sauvegarde rapide", defaults: ["q"] },
+  { id: "quickLoad", label: "Chargement rapide", defaults: ["o"] },
+  { id: "loadLatest", label: "Charger la sauvegarde la plus récente", defaults: ["u"] },
   { id: "hideText", label: "Masquer le texte", defaults: ["Delete", "Backspace"] },
-  { id: "fullscreen", label: "Mode fenêtré / plein écran", defaults: ["F4"] },
+  { id: "fullscreen", label: "Mode fenêtré / plein écran", defaults: ["g"] },
   { id: "options", label: "Ouvrir les options", defaults: ["c"] },
   { id: "menu", label: "Ouvrir le menu", defaults: ["Escape"] },
-  { id: "auto", label: "Lecture automatique", defaults: ["a", "F6"] },
-  { id: "advanceRead", label: "Avancer jusqu'au dernier texte lu", defaults: ["f", "F7"] },
-  { id: "history", label: "Ouvrir l'historique", defaults: ["r", "F5"] },
+  { id: "auto", label: "Lecture automatique", defaults: ["a"] },
+  { id: "advanceRead", label: "Avancer jusqu'au dernier texte lu", defaults: ["f"] },
+  { id: "flowchart", label: "Ouvrir l’organigramme", defaults: ["m"] },
+  { id: "history", label: "Ouvrir l'historique", defaults: ["r"] },
   { id: "returnTitle", label: "Retour à l'écran titre", defaults: ["p"] },
-  { id: "quit", label: "Quitter le jeu", defaults: ["Alt+F4"] },
+  { id: "quit", label: "Quitter le jeu", defaults: [] },
 ] as const;
 
 /** Raccourcis effectivement utilisables dans un navigateur (exclut « Quitter le jeu » / Alt+F4). */
@@ -57,6 +59,11 @@ export function defaultShortcuts(): ShortcutBindings {
   return Object.fromEntries(
     SHORTCUT_DEFINITIONS.map((d) => [d.id, [...d.defaults]]),
   ) as ShortcutBindings;
+}
+
+/** Le navigateur garde ses touches de fonction, même avec un ancien profil. */
+export function isFunctionKey(binding: string): boolean {
+  return /(?:^|[+])F(?:[1-9]|1[0-9]|2[0-4])$/i.test(binding);
 }
 
 /** Normalise une touche seule, sans modificateur. */
@@ -75,6 +82,7 @@ export function bindingFromEvent(event: {
   shiftKey?: boolean;
 }): string | null {
   const key = normalizeKey(event.key);
+  if (isFunctionKey(key)) return null;
   if (!key || key === "Control" || key === "Shift" || key === "Alt" || key === "Meta") return null;
   const parts: string[] = [];
   if (event.ctrlKey) parts.push("Ctrl");
@@ -124,6 +132,7 @@ export function actionForEvent(
   },
   bindings: Readonly<ShortcutBindings>,
 ): ShortcutAction | null {
+  if (isFunctionKey(event.key)) return null;
   for (const definition of SHORTCUT_DEFINITIONS) {
     for (const binding of bindings[definition.id] ?? []) {
       if (binding && matchesBinding(event, binding)) return definition.id;
@@ -156,7 +165,16 @@ export function mergeShortcuts(
   if (!patch) return merged;
   for (const definition of SHORTCUT_DEFINITIONS) {
     const value = patch[definition.id];
-    if (Array.isArray(value)) merged[definition.id] = [...value];
+    if (!Array.isArray(value)) continue;
+    const kept = value.filter((key) => typeof key === "string" && !isFunctionKey(key));
+    // Une action autrefois liée uniquement à F4/F11/F12 reçoit son nouveau défaut.
+    if (kept.length || !value.length) merged[definition.id] = kept;
+  }
+  // Les touches personnalisées ont priorité sur les nouvelles valeurs par défaut.
+  for (const id of ["flowchart", "fullscreen", "quickSave", "loadLatest"] as const) {
+    const saved = patch[id];
+    if (Array.isArray(saved) && saved.some((key) => !isFunctionKey(key))) continue;
+    merged[id] = merged[id].filter((key) => !Object.entries(merged).some(([other, keys]) => other !== id && keys.includes(key)));
   }
   return merged;
 }

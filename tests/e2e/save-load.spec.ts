@@ -37,6 +37,14 @@ test.describe("Écrans de sauvegarde et de chargement (#196)", () => {
     await expect(slot3.locator(".mh-sl-scene")).not.toBeEmpty();
     const title = (await slot3.locator(".mh-sl-scene").textContent()) ?? "";
 
+    const name = slot3.locator(".mh-sl-detail-title");
+    await name.fill("  Mon passage  ");
+    await name.press("Enter");
+    await expect(slot3.locator(".mh-sl-scene")).toHaveText("Mon passage");
+    await name.fill("Brouillon");
+    await name.press("Escape");
+    await expect(name).toHaveValue("Mon passage");
+
     // Commentaire et verrou persistent après rechargement.
     await slot3.locator(".mh-sl-comment").fill("Avant le choix");
     await slot3.locator(".mh-sl-comment").press("Enter");
@@ -48,6 +56,9 @@ test.describe("Écrans de sauvegarde et de chargement (#196)", () => {
     await page.locator("[data-entry='load']").click();
     const loaded = page.locator("[data-slot='3']");
     await loaded.locator(".mh-sl-row").click();
+    await expect(loaded.locator(".mh-sl-scene")).toHaveText("Mon passage");
+    await loaded.locator(".mh-sl-detail-title").fill("");
+    await loaded.locator(".mh-sl-detail-title").press("Enter");
     await expect(loaded.locator(".mh-sl-scene")).toHaveText(title);
     await expect(loaded.locator(".mh-sl-comment")).toHaveValue("Avant le choix");
     await expect(loaded.locator(".mh-sl-lock input")).toBeChecked();

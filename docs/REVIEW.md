@@ -1,6 +1,6 @@
 # Mode revue : flags en jeu + lanceur `npm run review` (#400)
 
-Mode destiné au **propriétaire** : jouer au jeu et marquer les passages à problème (F2), puis
+Mode destiné au **propriétaire** : jouer au jeu et marquer les passages à problème (Maj+M), puis
 envoyer une session JSON exploitable (script, position d'instruction, état scène, capture).
 Tout reste **local** (localStorage + IndexedDB) : aucun envoi réseau, aucun asset/texte commité.
 
@@ -30,14 +30,14 @@ npm run review -- --manual
 ```
 
 **Aucune fenêtre Playwright** n'est lancée : le script démarre le serveur (ou utilise `--url`) et
-affiche l'URL `?review=1` à ouvrir dans **votre** navigateur. Marquez avec F2, puis récupérez le JSON
-avec **F3** (téléchargement de `review-session.json`, captures incluses) ou **F4** (copie). `Ctrl+C`
+affiche l'URL `?review=1` à ouvrir dans **votre** navigateur. Marquez avec Maj+M, puis récupérez le JSON
+avec **Maj+E** (téléchargement de `review-session.json`, captures incluses) ou **Maj+J** (copie). `Ctrl+C`
 arrête le serveur. C'est le mode recommandé en cas de fermeture intempestive de la fenêtre
 automatique (bug connu non reproduit localement, #405).
 
 | Option | Effet |
 |---|---|
-| `--manual` / `--no-open` | pas de Playwright : URL à ouvrir soi-même, JSON via F3 |
+| `--manual` / `--no-open` | pas de Playwright : URL à ouvrir soi-même, JSON via Maj+E |
 | `--url <url>` | teste une URL existante (aucun build/serveur local) |
 | `--port N` | port du serveur local (`vite preview`) ; défaut : port libre |
 | `--browser chromium\|firefox` | navigateur **visible** (défaut chromium) |
@@ -50,11 +50,11 @@ Alternative : ouvrir le jeu avec `?review=1` (alias `?mark=1`) dans un navigateu
 
 ## Aide et focus (premier lancement)
 
-Au premier lancement d'une session, un **overlay d'aide** rappelle : **F2**/bouton ⚑ Marquer, catégories **1–7**,
-**Entrée** valide, **F3** export, **F4** copie, et « **fermez le navigateur pour terminer** ».
+Au premier lancement d'une session, un **overlay d'aide** rappelle : **Maj+M**/bouton ⚑ Marquer, catégories **1–7**,
+**Entrée** valide, **Maj+E** export, **Maj+J** copie, et « **fermez le navigateur pour terminer** ».
 Il est dismissible (Entrée/Échap/clic) et n'est plus réaffiché avant la prochaine session
-(`sessionStorage`). Le HUD reste visible en permanence : « ⚑ Marquer (F2) », compteur de flags,
-« Exporter (F3) » et « ? » (réafficher l'aide).
+(`sessionStorage`). Le HUD reste visible en permanence : « ⚑ Marquer (Maj+M) », compteur de flags,
+« Exporter (Maj+E) » et « ? » (réafficher l'aide).
 
 Le lanceur donne le focus à la page après chargement (`bringToFront()` + clic dans la page).
 **Si aucune touche ne répond, cliquez une fois dans la page** : le jeu reçoit alors le clavier.
@@ -65,12 +65,12 @@ En mode revue, le **service worker PWA n'est pas enregistré** : la console du l
 
 ## Marquer un passage
 
-1. **F2** : le jeu se met en pause courte, un panneau s'ouvre.
+1. **Maj+M** : le jeu se met en pause courte, un panneau s'ouvre.
 2. Touches **1–7** : catégorie — **Texte / Sprite / Fond / Transition / Son / Icône / Autre**.
 3. Note libre optionnelle (ce qui cloche, attendu…).
 4. **Entrée** enregistre le flag (capture d'écran html2canvas, JPEG q0.8, largeur max 960).
    **Échap** annule, le jeu reprend.
-5. **F3** télécharge `review-session.json` (captures inline) ; **F4** copie le même JSON.
+5. **Maj+E** télécharge `review-session.json` (captures inline) ; **Maj+J** copie le même JSON.
 
 Le HUD discret en haut à droite (« Revue ⚑ n ») permet aussi d'ouvrir le panneau et de consulter /
 supprimer les derniers flags. **Sans `?review=1`, rien n'est monté** (aucun nœud, aucun écouteur).
@@ -107,7 +107,7 @@ ces fichiers. Les deux formats sont ignorés par git (`reports/`).
 
 ## Récupérer la session
 
-- **F3 / F4** dans le jeu : JSON complet avec captures (bouton « Exporter (F3) » équivalent) —
+- **Maj+E / Maj+J** dans le jeu : JSON complet avec captures (bouton « Exporter (Maj+E) » équivalent) —
   c'est la **seule** récupération en mode manuel ;
 - **Mode automatique** : `reports/review-session.json` est réécrit **à chaque flag** (sauvegarde
   incrémentale) puis à la fermeture, avec `reports/review-shots/<id>.jpg` et le résumé
@@ -121,7 +121,7 @@ Le propriétaire peut alors envoyer `reports/review-session.json` (captures incl
 
 Le lanceur affiche une aide explicite au lieu d'un simple « Aucun flag posé » :
 démarrer une partie (Start) ou charger une sauvegarde, cliquer une fois dans la page si les touches
-ne répondent pas, puis **F2 → catégorie (1–7) → note → Entrée** ; fermer le navigateur termine la
+ne répondent pas, puis **Maj+M → catégorie (1–7) → note → Entrée** ; fermer le navigateur termine la
 session et récupère les flags.
 
 ## Développement

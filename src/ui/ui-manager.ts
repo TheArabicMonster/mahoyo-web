@@ -1,6 +1,7 @@
 import {
   actionForEvent,
   bindingFromEvent,
+  isFunctionKey,
   defaultShortcuts,
   type ShortcutAction,
 } from "@/core/shortcuts.js";
@@ -235,6 +236,7 @@ export class DomUIManager implements UIManager {
     if (this.root) {
       this.overlay.replaceChildren();
       this.uiAssets.clear(this.overlay);
+      this.overlay.removeAttribute("data-between-menus");
       this.overlay.classList.remove("mh-ui-overlay", "mh-ui-user-hidden", "mh-ui-disabled");
       this.overlay.removeAttribute("lang");
       if (this.previousDocumentLang !== null) document.documentElement.lang = this.previousDocumentLang;
@@ -251,6 +253,8 @@ export class DomUIManager implements UIManager {
   // ── API UIManager ──
 
   show(view: UIView): void {
+    const fromGame = this.view.screen === "game";
+    const betweenMenus = !fromGame && this.view.screen !== "title" && view.screen !== "game" && view.screen !== "title";
     this.view = view;
     if (!this.root) return;
     // #385 : marqueurs de démarrage — titre peint après deux rAF, fin du chargement à l'affichage
@@ -276,6 +280,7 @@ export class DomUIManager implements UIManager {
     const leaving = view.screen === "game" && leaveSystemMenu(this.pause, () => syncSystemMenuVeil(this.pause));
     if (!leaving) this.pause.replaceChildren();
     syncNightDemo(this.menu, view.screen);
+    this.overlay.toggleAttribute("data-between-menus", betweenMenus);
     this.overlay.dataset.screen = view.screen;
 
     switch (view.screen) {
@@ -285,7 +290,7 @@ export class DomUIManager implements UIManager {
         this.renderTitle(view);
         break;
       case "pause":
-        if (this.commands) this.pause.appendChild(this.renderSystemMenu(this.commands, view.info));
+        if (this.commands) this.pause.appendChild(this.renderSystemMenu(this.commands, fromGame, view.info));
         break;
       case "save":
       case "load":
@@ -603,7 +608,7 @@ export class DomUIManager implements UIManager {
     screen.focusMenu();
   }
 
-  private renderSystemMenu(commands: PlayerCommands, info?: PauseInfo): El {
+  private renderSystemMenu(commands: PlayerCommands, fromGame: boolean, info?: PauseInfo): El {
     return renderSystemMenu(
       {
         commands,
@@ -615,6 +620,7 @@ export class DomUIManager implements UIManager {
       },
       () => this.inputEnabled,
       info ? { ...info, label: sceneLabel(info) } : undefined,
+      fromGame,
     );
   }
 
@@ -746,6 +752,7 @@ export class DomUIManager implements UIManager {
     // Les galeries CG et sonore gèrent elles-mêmes leur clavier (Échap, flèches, zoom, Espace)
     // et le stoppent en phase capture.
     if (this.cgMode || this.soundMode) return;
+    if (isFunctionKey(e.key)) return;
     if (this.capturing) {
       this.handleCapture(e);
       return;
@@ -919,6 +926,12 @@ export class DomUIManager implements UIManager {
   private runShortcut(action: ShortcutAction): void {
     if (!this.commands) return;
     const screen = this.view.screen;
+    if (screen === "pause") {
+      // Même action et mêmes verrouillages au clavier et au clic.
+      const button = this.pause.querySelector<HTMLButtonElement>(`button[data-shortcut="${action}"]`);
+      button?.click();
+      return;
+    }
     if (screen === "title") {
       if (action !== "fullscreen" && action !== "options") return;
     } else if (screen !== "game" && !["fullscreen", "options", "menu", "history"].includes(action)) {
@@ -957,6 +970,9 @@ export class DomUIManager implements UIManager {
         break;
       case "advanceRead":
         this.commands.setMode("skip");
+        break;
+      case "flowchart":
+        this.commands.openScreen("flowchart");
         break;
       case "history":
         this.commands.openScreen("backlog");

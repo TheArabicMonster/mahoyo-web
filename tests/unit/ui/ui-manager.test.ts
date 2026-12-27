@@ -250,8 +250,10 @@ describe("DomUIManager", () => {
       key("Escape");
       expect(cmd.closeScreen).toHaveBeenCalled();
     });
-    it("F4 plein écran, F avance, S sauvegarde, O charge rapide, Alt+F4 ignoré (#177)", () => {
+    it("G plein écran, F avance, S sauvegarde, O charge rapide, Alt+F4 ignoré (#177)", () => {
       key("F4");
+      expect(cmd.toggleFullscreen).not.toHaveBeenCalled();
+      key("g");
       expect(cmd.toggleFullscreen).toHaveBeenCalled();
       key("f");
       expect(cmd.setMode).toHaveBeenLastCalledWith("skip");
@@ -399,7 +401,7 @@ describe("DomUIManager", () => {
       (q('[data-tab="message"]') as HTMLButtonElement).click();
       expect(root.textContent).toContain("Vitesse des scènes non lues");
       (q('[data-tab="shortcuts"]') as HTMLButtonElement).click();
-      expect(qa(".mh-ui-key")).toHaveLength(26);
+      expect(qa(".mh-ui-key")).toHaveLength(28);
       expect(q('[data-action="quit"]')).toBeNull();
       expect(q(".mh-kbd")).not.toBeNull();
       (q('[data-tab="sound"]') as HTMLButtonElement).click();
@@ -411,7 +413,7 @@ describe("DomUIManager", () => {
       (q('[data-action="saveMenu"][data-index="0"]') as HTMLButtonElement).click();
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true, cancelable: true }));
       expect(cmd.updateSettings).toHaveBeenCalledWith({
-        shortcuts: { ...settings.shortcuts, saveMenu: ["x", "F2"] },
+        shortcuts: { ...settings.shortcuts, saveMenu: ["x"] },
       });
     });
     it("settings : test du volume SE et réinitialisation avec confirmation (#177, #200)", async () => {

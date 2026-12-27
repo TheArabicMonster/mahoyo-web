@@ -28,6 +28,7 @@ import { createLocalSettingsStore } from "./player/settings-store.js";
 import type { ProgressAccess } from "./player/save-transfer.js";
 import { downloadSaveExport, importSaveFile, pickSaveFile } from "./ui/save-transfer.js";
 import { installFocusRingFallback } from "./ui/focus-modality.js";
+import { parsePageIndex } from "@/player/page-progress.js";
 import { installPwa } from "./pwa/register.js";
 
 const ASSET_BASE = "/assets";
@@ -175,7 +176,7 @@ async function main() {
     }),
   );
 
-  const chain = await loadChain(resolver);
+  const [chain, pageIndex] = await Promise.all([loadChain(resolver), loadOptionalJson("page-index.json")]);
 
   // Instancie le player avec les vraies factories. L'écran titre propose Start, Load,
   // « Continuer » (autosave), Flowchart, Config et Extra (liste des chapitres).
@@ -185,6 +186,7 @@ async function main() {
 
   const player = new Player({
     root: viewport,
+    pageIndex: parsePageIndex(pageIndex),
     resolver,
     // Effets d'ambiance `envcolor.ksc` (données installées par le pipeline).
     createStageRenderer: (deps) => createDomStageRenderer({ ...deps, envEffects, imageDimensions, spriteMeta }),

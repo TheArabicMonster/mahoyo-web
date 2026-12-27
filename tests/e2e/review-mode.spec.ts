@@ -1,11 +1,11 @@
 import { test, expect, type ConsoleMessage } from "@playwright/test";
 
 /**
- * Mode revue (#403) : HUD/overlay d'aide visibles, F2 fonctionne **sans clic préalable**,
+ * Mode revue (#403) : HUD/overlay d'aide visibles, Maj+M fonctionne **sans clic préalable**,
  * flag enregistré (catégorie + note + toast), et aucune erreur service worker/MIME.
  */
 test.describe("mode revue (#403)", () => {
-  test("?review=1 : aide, F2 sans clic → flag présent, console propre", async ({ page }) => {
+  test("?review=1 : aide, Maj+M sans clic → flag présent, console propre", async ({ page }) => {
     const errors: string[] = [];
     page.on("console", (message: ConsoleMessage) => {
       if (message.type() === "error") errors.push(message.text());
@@ -15,8 +15,8 @@ test.describe("mode revue (#403)", () => {
     await page.goto("/?review=1");
     const hud = page.locator("#mh-review-hud");
     await expect(hud).toBeVisible();
-    await expect(hud).toContainText("Marquer (F2)");
-    await expect(hud).toContainText("Exporter (F3)");
+    await expect(hud).toContainText("Marquer (Maj+M)");
+    await expect(hud).toContainText("Exporter (Maj+E)");
 
     // Overlay d'aide au premier lancement, dismissible au clavier.
     const help = page.locator("#mh-review-help");
@@ -25,8 +25,8 @@ test.describe("mode revue (#403)", () => {
     await page.keyboard.press("Enter");
     await expect(help).toBeHidden();
 
-    // F2 sans clic préalable : le panneau s'ouvre, 1 = catégorie Texte, Entrée valide.
-    await page.keyboard.press("F2");
+    // Maj+M sans clic préalable : le panneau s'ouvre, 1 = catégorie Texte, Entrée valide.
+    await page.keyboard.press("Shift+m");
     const panel = page.locator('#mh-review-panel[data-open="true"]');
     await expect(panel).toBeVisible();
     await page.keyboard.press("1");
@@ -48,7 +48,7 @@ test.describe("mode revue (#403)", () => {
     // En jeu, le flag porte bien le script et la position d'instruction.
     await page.locator(".mh-ui-new-game").click();
     await expect(page.locator("#ui-overlay")).toHaveAttribute("data-screen", "game", { timeout: 15000 });
-    await page.keyboard.press("F2");
+    await page.keyboard.press("Shift+m");
     await expect(page.locator('#mh-review-panel[data-open="true"]')).toBeVisible();
     await page.keyboard.press("2"); // Sprite
     await page.keyboard.press("Enter");

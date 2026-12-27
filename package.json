@@ -4,6 +4,9 @@
   "description": "Port web de Mahoutsukai no Yoru (Mahoyo) — projet réel",
   "type": "module",
   "scripts": {
+    "pages:index": "tsx tools/page-index.ts",
+    "predev": "npm run pages:index",
+    "prebuild": "npm run pages:index",
     "dev": "vite",
     "build": "tsc && vite build && tsx tools/pwa-sw.ts",
     "preview": "vite preview",

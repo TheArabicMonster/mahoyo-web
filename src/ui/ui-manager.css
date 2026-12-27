@@ -32,6 +32,12 @@
   animation: mh-ui-screen-in var(--mh-dur-ui-in) var(--mh-ease-out) both;
 }
 
+/* #458 — entre menus, seul le contenu entre en fondu. Si le fond repart de zéro,
+   la scène de jeu redevient visible pendant que le nouveau panneau apparaît. */
+.mh-ui-overlay[data-between-menus] > :is(.mh-ui-menu, .mh-ui-flowchart):not(:empty) {
+  animation: none;
+}
+
 /* Écrans plein cadre récents (save/load #196, historique #201) : même fondu d'ouverture. */
 .mh-ui-overlay .mh-sl,
 .mh-ui-overlay .mh-bl {

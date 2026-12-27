@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { chaptersToScripts, DEFAULT_CHAPTERS, unlockedChapterIds } from "@/ui/chapter-list.js";
+import { chapterProgress, chaptersToScripts, DEFAULT_CHAPTERS, unlockedChapterIds } from "@/ui/chapter-list.js";
 import type { StoryChain } from "@/core/story-chain.js";
 
 const chain = (chapters?: StoryChain["chapters"]): StoryChain => ({ version: 1, first: "1-0.ks", next: {}, chapters });
@@ -63,5 +63,30 @@ describe("unlockedChapterIds (règle de déverrouillage de l'Archive, HUD-08)", 
 
   it("sans chapitre, rien à déverrouiller", () => {
     expect(unlockedChapterIds([], { visited: ["x"], hasContinue: true })).toEqual([]);
+  });
+});
+
+describe("chapterProgress — pause", () => {
+  it("compte les scènes terminées une seule fois, y compris une destination terminale", () => {
+    const story = chain([{ id: "1-0", file: "1-0.ks", label: "Un", arc: "Un" }]);
+    story.next = {
+      "1-0.ks": [{ to: "1-1.ks" }],
+      "1-1.ks": [{ to: "opening.ks" }],
+      "opening.ks": [{ to: "1-2.ks" }],
+      "1-ex.ks": [],
+      "1.5-1.ks": [],
+    };
+    expect(chapterProgress("1-2.ks", story, ["1-0", "1-0.ks", "1-1", "1-ex", "opening"]))
+      .toEqual({ read: 2, total: 3, arc: "Un", files: ["1-2.ks", "1-0.ks", "1-1.ks"] });
+    expect(chapterProgress("1-2.ks", story, ["1-2"]).read).toBe(1);
+  });
+
+  it("sépare les parties du chapitre et inclut les scènes à suffixe", () => {
+    const story = chain();
+    story.next = { "5a-1.ks": [], "5b-1.ks": [], "9-3.ks": [{ to: "9-3c.ks" }] };
+    expect(chapterProgress("5b-1.ks", story, ["5a-1"])).toMatchObject({ read: 0, total: 1 });
+    expect(chapterProgress("9-3c.ks", story, ["9-3"])).toMatchObject({ read: 1, total: 2 });
+    expect(chapterProgress("teatime.ks", story, []).total).toBe(0);
+    expect(chapterProgress("1-1.ks", null, []).total).toBe(0);
   });
 });

@@ -74,7 +74,7 @@ npm run preview
 | `npm run test:e2e` | Playwright, player dans un vrai navigateur (voir ci-dessous) |
 | `npm run lint` | ESLint 9 (flat config) sur `src/`, `tools/`, `tests/` et les configs (voir [`docs/LINT.md`](docs/LINT.md)) |
 | `npm run validate:visual` | validation visuelle locale des sprites/transitions sur assets réels (voir [`docs/VALIDATION_VISUELLE.md`](docs/VALIDATION_VISUELLE.md)) |
-| `npm run review` | mode revue in-game (flags F2/F3/F4) + lanceur navigateur visible (voir [`docs/REVIEW.md`](docs/REVIEW.md)) |
+| `npm run review` | mode revue in-game (flags Maj+M/Maj+E/Maj+J) + lanceur navigateur visible (voir [`docs/REVIEW.md`](docs/REVIEW.md)) |
 | `npm run diag:opening` | diagnostic de l'ouverture : flash blanc, panoramique final, synchro musique (voir [`docs/DIAG_OUVERTURE.md`](docs/DIAG_OUVERTURE.md)) |
 | `npm run perf` | budgets de performance chiffrés : bundle, premier rendu, fluidité, mémoire (voir [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md)) |
 | `npm run perf:scenes` | banc des temps de chargement entre scènes (vite preview, profils desktop/mobile, cache froid/chaud ; voir [`docs/PERF_BENCH.md`](docs/PERF_BENCH.md)) |
@@ -354,26 +354,28 @@ Une fois `public/assets/` généré et le site servi en **HTTPS** (ou sur `local
 
 ## Commandes et configuration
 
-Les raccourcis par défaut reprennent la configuration du jeu d'origine et sont modifiables dans **Config → Raccourcis**.
+Les touches de fonction restent disponibles pour le navigateur. Dans le menu Pause, laissez le pointeur 350 ms sur une action pour voir son raccourci. La navigation au clavier affiche la touche immédiatement. Les associations se modifient dans **Config → Raccourcis**.
+
+Pour renommer une sauvegarde, sélectionnez sa fiche dans Sauvegarder ou Charger puis cliquez sur son titre, près du crayon. Entrée ou un clic ailleurs valide, Échap annule. Effacez le nom pour restaurer le titre automatique. Le commentaire reste indépendant.
 
 | Touche | Action |
 |---|---|
 | Clic, Espace, Entrée, molette bas | Avancer (une touche maintenue n'avance qu'une seule fois) |
 | Molette haut, flèche gauche | Retour arrière |
-| `S` / `F2` | Menu de sauvegarde |
-| `L` / `F3` | Menu de chargement |
-| `F11` | Sauvegarde rapide |
-| `O` / `F9` | Menu de chargement rapide |
-| `F12` | Charger la sauvegarde la plus récente |
+| `S` | Menu de sauvegarde |
+| `L` | Menu de chargement |
+| `Q` | Sauvegarde rapide |
+| `O` | Menu de chargement rapide |
+| `U` | Charger la sauvegarde la plus récente |
 | `Delete` / `Backspace` | Masquer / réafficher le texte |
-| `F4` | Fenêtré / plein écran |
+| `G` | Fenêtré / plein écran |
 | `C` | Ouvrir les options |
 | `Échap` | Ouvrir le menu / fermer l'écran courant |
-| `A` / `F6` | Lecture automatique |
-| `F` / `F7` | Avancer jusqu'au dernier texte lu |
-| `R` / `F5` | Historique |
+| `A` | Lecture automatique |
+| `F` | Avancer jusqu'au dernier texte lu |
+| `R` | Historique |
 | `P` | Retour à l'écran titre |
-| `Alt+F4` | Quitter le jeu (si le navigateur l'autorise) |
+| `M` | Organigramme |
 | `1`…`9` | Choisir une option |
 | Clic droit | Menu, ou masquer le texte puis menu selon le réglage |
 | Ctrl (maintenu) | Skip temporaire (raccourci de confort du port) |

@@ -73,6 +73,21 @@ describe("renderSystemMenu", () => {
     document.body.appendChild(menu);
   });
 
+  it("pondère la jauge du chapitre par les pages, sans compteurs ni code de scène", () => {
+    const root = renderSystemMenu({ commands: cmd, getStatus: () => current, confirmReturnToTitle }, undefined, {
+      label: "Chapitre 1", scriptFile: "1-1.ks", image: Promise.resolve(null), quote: "",
+      chapterPages: { read: 3, total: 12 },
+    }, false);
+    expect(root.textContent).not.toContain("Scènes 1/2");
+    expect(root.textContent).not.toContain("Chapitres 0/13");
+    expect(root.textContent).not.toContain("Scène 1-1");
+    expect(root.textContent).toMatch(/25\s*%/);
+    const bar = root.querySelector<HTMLElement>('[role="progressbar"]')!;
+    expect(bar.getAttribute("aria-valuenow")).toBe("3");
+    expect(bar.getAttribute("aria-valuemax")).toBe("12");
+    expect(bar.style.getPropertyValue("--p")).toBe("0.25");
+  });
+
   it("énumère les boutons dans l'ordre : « Reprendre », 10 entrées puis le retour en dernier", () => {
     const buttons = [...menu.querySelectorAll<HTMLButtonElement>("button")];
     expect(buttons.map((b) => b.dataset.entry)).toEqual([

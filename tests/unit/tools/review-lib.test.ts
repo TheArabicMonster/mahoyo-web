@@ -127,7 +127,7 @@ describe("lanceur review — mode manuel et session (#405)", () => {
     const short = zeroFlagHelpLines(0, 40_000).join("\n");
     expect(short).toContain("--manual");
     expect(short).toContain("session courte");
-    expect(short).toContain("F2");
+    expect(short).toContain("Maj+M");
     const long = zeroFlagHelpLines(0, 120_000).join("\n");
     expect(long).toContain("--manual");
     expect(long).not.toContain("session courte");

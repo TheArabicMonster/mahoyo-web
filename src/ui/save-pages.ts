@@ -20,6 +20,7 @@ export const SPECIAL_SLOT_IDS = ["auto", "quick"] as const satisfies readonly Sl
 export const SAVE_POSITION_COUNT = SAVE_SLOTS_PER_PAGE * SAVE_PAGE_COUNT;
 /** Emplacements numérotés : 1 à 118. */
 export const NUMBERED_SLOT_COUNT = SAVE_POSITION_COUNT - SPECIAL_SLOT_IDS.length;
+export const SAVE_NAME_MAX_LENGTH = 48;
 /** Longueur maximale d'un commentaire (la zone de la fiche est étroite). */
 export const SAVE_COMMENT_MAX_LENGTH = 60;
 

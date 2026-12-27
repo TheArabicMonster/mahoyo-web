@@ -1,4 +1,5 @@
-import { t, type MessageKey } from "@/ui/i18n.js";
+import { formatBinding, isFunctionKey, type ShortcutAction } from "@/core/shortcuts.js";
+import { t, uiLocale, type MessageKey } from "@/ui/i18n.js";
 import { NIGHT_CLASS, NIGHT_VEIL_CLASS } from "@/ui/night.js";
 import type { PauseInfo, PlayerCommands, PlayerStatus } from "@/ui/types.js";
 import "./system-menu.css";
@@ -87,6 +88,12 @@ export const SYSTEM_MENU_ENTRIES: readonly SystemMenuEntry[] = [
   { id: "title", labelKey: "systemMenu.entry.title", run: (c) => c.confirmReturnToTitle() },
 ];
 
+const MENU_KEYS: Record<SystemMenuEntryId | "resume" | "back", ShortcutAction> = {
+  resume: "menu", back: "menu", save: "saveMenu", load: "loadMenu", backlog: "history",
+  config: "options", auto: "auto", skip: "advanceRead", graphic: "hideText",
+  fullscreen: "fullscreen", flowchart: "flowchart", title: "returnTitle",
+};
+
 const SELECTOR_BUTTONS = "button:not(:disabled)";
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
@@ -132,7 +139,7 @@ export type PauseSummary = PauseInfo & { readonly label: string };
 const TEXT_FADE_MS = 150;
 
 /** Fiche de gauche : la scène (qui dézoome depuis le plein cadre), le chapitre, la dernière page. */
-function renderSummary(root: HTMLElement, info: PauseSummary): void {
+function renderSummary(root: HTMLElement, info: PauseSummary, animate: boolean): void {
   const shot = el("div", "mh-sysmenu-shot");
   shot.setAttribute("aria-hidden", "true");
   const image = el("img", "mh-sysmenu-image");
@@ -140,31 +147,48 @@ function renderSummary(root: HTMLElement, info: PauseSummary): void {
   shot.appendChild(image);
 
   const caption = el("div", "mh-sysmenu-summary");
-  caption.appendChild(el("p", "mh-sysmenu-chapter", info.label));
+  const chapter = el("p", "mh-sysmenu-chapter", info.label);
+  caption.appendChild(chapter);
   if (info.quote) caption.appendChild(el("p", "mh-sysmenu-quote", info.quote));
-  if (info.total > 1) {
+  const progress = (key: "systemMenu.storyPages" | "systemMenu.chapterPages" | "systemMenu.pages", read: number, total: number) => {
+    if (!total) return;
     const row = el("div", "mh-sysmenu-progress");
-    const text = t("systemMenu.progress", { read: info.read, total: info.total });
-    const state = info.read <= 0 ? " is-empty" : info.read >= info.total ? " is-full" : "";
+    const locale = uiLocale();
+    const text = t(key, { read: read.toLocaleString(locale), total: total.toLocaleString(locale) });
+    const state = read <= 0 ? " is-empty" : read >= total ? " is-full" : "";
     // Filet de lumière : nappe, trait pâle, halo, fil incandescent et tête, du plus lointain au plus proche.
     const bar = el("div", `mh-sysmenu-bar${state}`);
     bar.setAttribute("role", "progressbar");
     bar.setAttribute("aria-label", text);
     bar.setAttribute("aria-valuemin", "0");
-    bar.setAttribute("aria-valuemax", String(info.total));
-    bar.setAttribute("aria-valuenow", String(info.read));
-    bar.style.setProperty("--p", String(info.read / info.total));
+    bar.setAttribute("aria-valuemax", String(total));
+    bar.setAttribute("aria-valuenow", String(read));
+    bar.style.setProperty("--p", String(read / total));
     for (const layer of ["aura", "track", "halo", "core", "spark"]) bar.appendChild(el("i", `mh-sysmenu-${layer}`));
     // Le nombre lu est mis en valeur sans changer la phrase traduite.
     const count = el("span", "mh-sysmenu-count");
-    const [before = "", after = ""] = t("systemMenu.progress", { read: "\u0000", total: info.total }).split("\u0000");
-    count.append(before, el("b", "mh-sysmenu-read", String(info.read)), after);
-    row.append(bar, count);
+    const [before = "", after = ""] = t(key, { read: "\u0000", total: total.toLocaleString(locale) }).split("\u0000");
+    count.append(before, el("b", "mh-sysmenu-read", read.toLocaleString(locale)), after);
+    const detail = key !== "systemMenu.pages"
+      ? t("systemMenu.percent", { n: (100 * read / total).toLocaleString(locale, { maximumFractionDigits: 2 }) })
+      : t("systemMenu.remaining", { n: total - read });
+    row.append(bar, count, el("span", "mh-sysmenu-remaining", detail));
     caption.appendChild(row);
-  }
+  };
+  if (info.storyPages) progress("systemMenu.storyPages", info.storyPages.read, info.storyPages.total);
+  if (info.chapterPages) progress("systemMenu.chapterPages", info.chapterPages.read, info.chapterPages.total);
+  if (info.pages) progress("systemMenu.pages", info.pages.read, info.pages.total);
   root.append(shot, caption);
 
   // Le dézoom part quand l'image est prête ; sans image, le menu s'affiche directement.
+  // Au retour d'un sous-menu, la scène est déjà en retrait.
+  if (!animate) {
+    // Garder le fond bleu derrière la vignette tant que ses pixels ne sont pas disponibles.
+    shot.classList.add("is-returning", "is-pending");
+    image.addEventListener("load", () => shot.classList.remove("is-pending"), { once: true });
+    void info.image.then((url) => { if (url) image.src = url; });
+    return;
+  }
   root.classList.add("is-waiting");
   const ready = (zoom: boolean) => {
     root.classList.remove("is-waiting");
@@ -190,6 +214,7 @@ export function renderSystemMenu(
   ctx: SystemMenuContext,
   isEnabled: () => boolean = () => true,
   info?: PauseSummary,
+  animate = true,
 ): HTMLElement {
   const root = el("section", "mh-sysmenu");
   root.setAttribute("role", "dialog");
@@ -200,12 +225,16 @@ export function renderSystemMenu(
   header.appendChild(el("span", "mh-sysmenu-title", t("systemMenu.title")));
   root.setAttribute("aria-labelledby", header.id);
   root.appendChild(header);
-  if (info) renderSummary(root, info);
+  if (info) renderSummary(root, info, animate);
 
-  const button = (cls: string, id: string, label: string, run: () => void): HTMLButtonElement => {
+  const button = (cls: string, id: keyof typeof MENU_KEYS, label: string, run: () => void): HTMLButtonElement => {
     const btn = el("button", cls, label);
     btn.type = "button";
     btn.dataset.entry = id;
+    btn.dataset.shortcut = MENU_KEYS[id];
+    const hint = el("kbd", "mh-sysmenu-key");
+    hint.setAttribute("aria-hidden", "true");
+    btn.appendChild(hint);
     btn.addEventListener("click", () => {
       if (isEnabled()) run();
     });
@@ -247,6 +276,16 @@ export function renderSystemMenu(
  * bascules auto et skip). Sans effet si `root` ne contient pas de menu.
  */
 export function syncSystemMenu(root: ParentNode, status: Readonly<PlayerStatus>): void {
+  for (const btn of root.querySelectorAll<HTMLButtonElement>("button[data-shortcut]")) {
+    const action = btn.dataset.shortcut as ShortcutAction;
+    const keys = action === "menu" ? ["Escape"] : status.shortcuts?.[action] ?? [];
+    const active = keys.filter((key) => key && !isFunctionKey(key));
+    const hint = btn.querySelector("kbd")!;
+    const text = active.map((key) => key === "Escape" ? t("slot.escKey") : formatBinding(key)).join(" / ");
+    if (hint.dataset.keys !== text) hint.dataset.keys = text;
+    if (active.length) btn.setAttribute("aria-keyshortcuts", active.join(" ").replaceAll("Ctrl+", "Control+"));
+    else btn.removeAttribute("aria-keyshortcuts");
+  }
   for (const entry of SYSTEM_MENU_ENTRIES) {
     const btn = root.querySelector<HTMLButtonElement>(`.mh-sysmenu-entry[data-entry="${entry.id}"]`);
     if (!btn) continue;
@@ -276,7 +315,7 @@ const LEAVE_MS = 850;
  */
 export function leaveSystemMenu(slot: HTMLElement, done: () => void): boolean {
   const root = slot.querySelector<HTMLElement>(".mh-sysmenu");
-  if (!root?.querySelector(".mh-sysmenu-image[src]") || root.classList.contains("is-waiting")) return false;
+  if (!root?.querySelector(".mh-sysmenu-image[src]") || root.classList.contains("is-waiting") || root.querySelector(".mh-sysmenu-shot.is-pending")) return false;
   const reduced =
     document.documentElement.dataset.reduceMotion === "true" ||
     (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce), (orientation: portrait)").matches);

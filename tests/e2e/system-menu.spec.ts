@@ -95,3 +95,52 @@ test.describe("Menu système (HUD-06)", () => {
     expect(animation).toBe("none");
   });
 });
+
+test("Pause affiche les touches personnalisées et ne rejoue pas le dézoom après les réglages", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("mahoyo.settings", JSON.stringify({
+    shortcuts: { saveMenu: ["x", "F2"] },
+  })));
+  await startGame(page);
+  await page.keyboard.press("Escape");
+  await expect(menu(page)).toHaveClass(/is-zooming/);
+  const save = page.locator('[data-entry="save"]');
+  await save.hover();
+  const hint = save.locator("kbd");
+  expect(await hint.isVisible()).toBe(false);
+  await expect(hint).toHaveCSS("transition-delay", "0.35s");
+  await expect(hint).toBeVisible();
+  await page.mouse.move(400, 300);
+  expect(await hint.isVisible()).toBe(false);
+  await expect(save).toHaveAttribute("aria-keyshortcuts", "x");
+  await page.keyboard.press("c");
+  await expect(page.locator(".mh-cfg")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu(page)).toBeVisible();
+  await expect(menu(page).locator(".mh-sysmenu-image")).toHaveAttribute("src", /.+/);
+  await expect(menu(page)).not.toHaveClass(/is-waiting|is-zooming/);
+  await expect(menu(page).locator(".mh-sysmenu-shot")).toHaveCSS("animation-name", "none");
+  await page.keyboard.press("x");
+  await expect(page.locator(".mh-sl")).toBeVisible();
+});
+
+test("Réglages, historique et pause gardent un fond opaque et la même vignette", async ({ page }) => {
+  await startGame(page);
+  await expect(page.locator("#textbox-indicator[data-style]")).toBeVisible({ timeout: 15000 });
+  await page.keyboard.press("Escape");
+  const preview = menu(page).locator(".mh-sysmenu-image");
+  await expect(menu(page)).toHaveClass(/is-zooming/);
+  const source = await preview.getAttribute("src");
+  for (const [key, screen] of [["c", "settings"], ["r", "backlog"], ["Escape", "settings"],
+    ["Escape", "pause"], ["r", "backlog"], ["Escape", "pause"]]) {
+    await page.keyboard.press(key);
+    await expect(page.locator("#ui-overlay")).toHaveAttribute("data-screen", screen);
+    if (screen !== "pause") {
+      await expect(page.locator("#ui-menu")).toHaveCSS("animation-name", "none");
+      await expect(page.locator("#ui-menu")).toHaveCSS("opacity", "1");
+    } else {
+      await expect(preview).toHaveAttribute("src", source!);
+      await expect(menu(page).locator(".mh-sysmenu-shot")).toHaveCSS("opacity", "1");
+      await expect(menu(page)).not.toHaveClass(/is-zooming/);
+    }
+  }
+});

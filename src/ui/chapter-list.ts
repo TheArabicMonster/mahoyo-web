@@ -4,6 +4,7 @@
  * Fonction pure : transforme la table d'enchaînement (`story-chain.json`) en
  * `ScriptSummary`. Sans table, le jeu se limite à son prologue.
  */
+import { scriptIdOf } from "@/player/progress-tracker.js";
 import type { StoryChain } from "@/core/story-chain.js";
 import type { ScriptSummary } from "./types.js";
 
@@ -45,4 +46,51 @@ export function unlockedChapterIds(chapters: readonly ScriptSummary[], input: Ch
   const first = chapters[0];
   if (input.hasContinue && first && !unlocked.includes(first.id)) unlocked.unshift(first.id);
   return unlocked;
+}
+
+function group(id: string): string | undefined {
+  return /^([a-z0-9.]+)-\d+[a-z]?$/.exec(id)?.[1];
+}
+
+/** Seules les scènes numérotées accessibles depuis le début de la partie
+ * contribuent au total. La table inclut aussi les extras de l'archive. */
+export function mainStoryFiles(chain: StoryChain): string[] {
+  const reached = new Set<string>();
+  const pending = [chain.first];
+  while (pending.length) {
+    const file = pending.pop()!;
+    if (reached.has(file)) continue;
+    reached.add(file);
+    for (const route of chain.next[file] ?? []) pending.push(route.to, ...(route.then ?? []));
+  }
+  return [...reached].filter((file) => group(scriptIdOf(file)));
+}
+
+
+export function chapterProgress(file: string, chain: StoryChain | null, finished: readonly string[]) {
+  const current = scriptIdOf(file);
+  const chapter = group(current);
+  const scenes = new Set([current]);
+  if (chain && chapter) {
+    const include = (name: string) => {
+      const id = scriptIdOf(name);
+      if (group(id) === chapter) scenes.add(id);
+    };
+    // Une scène terminale peut être uniquement une destination, sans entrée dans next.
+    for (const [source, routes] of Object.entries(chain.next)) {
+      include(source);
+      for (const route of routes) {
+        include(route.to);
+        route.then?.forEach(include);
+      }
+    }
+  }
+  const arc = chain?.chapters?.find((entry) =>
+    chapter ? group(scriptIdOf(entry.file)) === chapter : scriptIdOf(entry.file) === current,
+  )?.arc;
+  const done = new Set(finished.map(scriptIdOf));
+  const total = chapter && chain ? scenes.size : 0;
+  const read = total ? [...scenes].filter((id) => done.has(id)).length : 0;
+  const files = total ? [...scenes].map((id) => `${id}.ks`) : [];
+  return { arc, read, total, files };
 }
