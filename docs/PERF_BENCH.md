@@ -1,7 +1,7 @@
 # Banc de mesure des scènes (#361, PERF-02)
 
 Banc reproductible pour établir la **référence avant correction** (#362) des temps de chargement
-entre scènes, conformément au plan [`PERF_PLAN_OPUS.md`](PERF_PLAN_OPUS.md). Il mesure le rendu
+entre scènes, conformément au plan [`PLAN_PERFORMANCE.md`](PLAN_PERFORMANCE.md). Il mesure le rendu
 réel (assets réels locaux ou placeholders lourds synthétiques) sur **`vite preview` uniquement**,
 jamais le serveur de développement.
 

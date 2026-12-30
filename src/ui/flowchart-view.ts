@@ -61,9 +61,7 @@ export type FlowchartData = {
   onPrefetch?: (node: { id: string; file: string }) => void;
 };
 
-// ---------------------------------------------------------------------------
 // Calculs purs
-// ---------------------------------------------------------------------------
 
 /** État de chaque nœud du graphe (clé : `GraphNode.id`). */
 export function computeNodeStates(
@@ -145,9 +143,7 @@ export function visibleChoiceLabels(
   return out;
 }
 
-// ---------------------------------------------------------------------------
 // Accessibilité : navigation par arêtes et équivalent liste (FLOW-07, #206)
-// ---------------------------------------------------------------------------
 
 /** Direction d'une flèche du clavier sur la carte. */
 export type FlowDirection = "left" | "right" | "up" | "down";
@@ -305,9 +301,7 @@ export function layoutOf(graph: StoryGraph): TreeLayout {
   return layout;
 }
 
-// ---------------------------------------------------------------------------
 // DOM
-// ---------------------------------------------------------------------------
 
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag);

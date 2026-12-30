@@ -231,36 +231,11 @@ Une arête non-choix est dite parcourue quand ses deux extrémités ont été ou
 seules les fins atteignables depuis le début comptent ; masqué quand y = 0). Pas de « x/4 ». Les isolés et pages annexes
 sont dans la section « Bonus ».
 
-### Interactions (`flowchart-viewport.ts`, `flowchart-detail.ts`, FLOW-06 / #202)
+### Interactions
 
-La carte `.mh-flow-scroll` garde son **défilement natif** (barres, molette, `PageUp`/`PageDown`, région focalisable nommée) ; le zoom met à
-l'échelle un conteneur `.mh-flow-sizer` (taille `contenu × zoom`, centré) qui contient la scène (`transform: scale`). La vue est `{ scale, x, y }`
-(`x`/`y` = `scrollLeft`/`scrollTop`). Les calculs sont des fonctions pures (`zoomAround`, `centerOn`, `pinchView`, `panBy`, `keyAction`,
-`wheelZoomFactor`), testées sans DOM ; `attachViewport` les branche sur la région.
+Chaque chapitre se replie et se déplie indépendamment. La barre latérale permet de rejoindre un chapitre. Les flèches déplacent le focus entre les scènes. Début et Fin rejoignent les extrémités du parcours. Entrée ou Espace ouvre le détail d’une scène accessible et Échap le ferme.
 
-| Geste | Effet |
-|---|---|
-| Glisser (souris, doigt, stylet) | Pan, après 5 px de déplacement (en deçà c'est un clic). Le clic qui suit un glissement est ignoré. Le clic droit et la barre de défilement ne déclenchent rien. |
-| Molette | Défilement natif (`Maj` + molette : horizontal). |
-| `Ctrl` + molette, pincement du pavé tactile | Zoom sous le curseur (un cran de souris = ×1,25). |
-| Pincement à deux doigts | Zoom ancré sur le milieu des doigts ; le glissement à deux doigts déplace aussi la carte. |
-| Boutons `+` / `−` (ronds, en bas à droite de la carte) | Zoom ×1,25 / ÷1,25 sur le centre, désactivés aux bornes (25 % à 300 %), pourcentage affiché entre les deux. |
-| Bouton « Centrer sur ma position » | Centre le nœud courant (défilement animé, instantané sous `prefers-reduced-motion`) ; inactif sans position courante (écran titre). |
-| Clavier (région focalisée, focus donné à l'ouverture) | Flèches (96 px, `Maj` ×3), `+` / `-` / `0` (zoom, retour à 100 %), `Début` / `Fin`. `Ctrl`/`Alt`/`Méta` + touche restent au navigateur. |
-
-Le zoom est **mémorisé** pour la session (variable du module) : l'écran rouvert reprend le zoom précédent, puis centre le nœud courant (ou reste en
-haut sans position). Les libellés de choix (12 px à 100 %) deviennent lisibles en zoomant : 24 px à l'écran à 200 %.
-
-**Clic sur un nœud** : seul un nœud **ouvert** (visité, terminé ou courant, `data-interactive="true"`) ouvre le **volet de détails** (en haut à
-droite de la carte, `Échap` ou × pour le fermer, l'écran ne se ferme qu'à l'`Échap` suivant). Il affiche l'arc, le chapitre, l'état et « Fins
-atteintes depuis ici » (x/y, seulement les fins atteignables depuis le début, comme le compteur global ; masqué si y = 0 ; jamais le nom
-d'une fin). Une silhouette, un nœud « révélé » non visité (mode « tout révéler ») et le fond n'ouvrent rien ; les silhouettes restent sans
-identifiant ni attribut ajouté.
-
-**« Relire depuis ici »** (bouton du volet, présent seulement si l'écran reçoit `confirm` et `replay`) : boîte de confirmation (`UIManager.confirm`,
-**Non** par défaut), puis `PlayerCommands.startScript(file)` du nœud. Comme tout démarrage de script, cela remet le chemin de partie à zéro
-(`operate` non repris, voir « Limites connues »), marque le script comme visité et **n'efface rien** de la progression globale. Sur Non, Échap
-ou entrées bloquées, rien ne démarre.
+La disposition des branches est calculée dans `src/ui/flowchart-tree.ts`. La navigation et le volet de détail sont gérés par `flowchart-view.ts` et `flowchart-detail.ts`.
 
 ### Accessibilité (FLOW-07 / #206)
 

@@ -1,6 +1,6 @@
 # Architecture
 
-Vue technique du projet `mahoyo-web`.
+Le lecteur sépare la conversion des fichiers, l’interprétation du scénario et le rendu. Le moteur KAG produit des événements que le lecteur transmet au navigateur.
 
 ## Pipeline global
 
@@ -142,7 +142,7 @@ src/renderer/ + src/ui/  ── rendu navigateur
   clavier/lecteur d'écran/portrait FLOW-07, #206 : navigation par arêtes, équivalent liste `<ul>`, `aria-live`,
   anti-spoiler de l'arbre d'accessibilité) ; voir `ENCHAINEMENT_SCRIPTS.md` (« Rendu du flowchart »).
   `DomUIManager` n'y délègue que `renderFlowchartScreen`.
-- **`flowchart-viewport.ts`** : pan et zoom de la carte (FLOW-06, #202) : fonctions pures (`zoomAround`, `centerOn`, `pinchView`, `keyAction`…) et `attachViewport` (pointeur, molette, pincement, clavier), zoom mémorisé pour la session. **`flowchart-detail.ts`** : volet de détails d'un nœud visité (`describeNode`) et « Relire depuis ici » (`requestReplay` : confirmation Non par défaut puis `startScript`). `DomUIManager` ne branche que `confirm` et `replay`.
+- `flowchart-tree.ts` calcule la disposition des scènes par chapitre. `flowchart-view.ts` gère la navigation et `flowchart-detail.ts` affiche le détail et propose la relecture.
   `Player` charge `story-graph.json` (`AssetResolver.graph()`) à la première ouverture de l'écran, puis le fournit à
   la vue `flowchart` avec `revealAll` (réglage), `currentScript`, `story` et `thumbnail` (clé du manifeste -> URL,
   `AssetResolver.uiImage`). Les entrées titre/menu système et la route ouvrent tous cette vue (FLOW-08 / #207).
@@ -216,20 +216,13 @@ src/renderer/ + src/ui/  ── rendu navigateur
    - menus/flowchart via `UIManager`
 5. Le **player** attend l'interaction utilisateur selon `stop`, puis rappelle `runtime.step()`.
 
-## Agents parallèles
+## Contrats entre modules
 
-Les prompts et contrats pour les agents sont dans `docs/agents/{A,B,C,D}.md` :
-
-- **A** : `StageRenderer` DOM (`src/renderer/stage-renderer.ts`)
-- **B** : `AudioPlayer` (`src/renderer/audio-manager.ts`)
-- **C** : `UIManager` (`src/ui/ui-manager.ts`)
-- **D** : orchestrateur `Player` (`src/ui/player.ts`)
-
-Les contrats `src/kag/events.ts`, `src/renderer/types.ts` et `src/ui/types.ts` sont figés (`contracts-v1`). Toute modification doit passer par `docs/agents/*-QUESTIONS.md` et une revue humaine.
+Les événements du moteur sont définis dans `src/kag/events.ts`. Les interfaces de rendu et de navigation se trouvent dans `src/renderer/types.ts` et `src/ui/types.ts`. Documentez les changements de contrat et faites-les relire avant la fusion.
 
 ## Tests et fixtures
 
-- `tests/unit/` : **2181 tests unitaires** (143 fichiers) sur le moteur KAG, le rendu, les écrans, la
+- `tests/unit/` : tests unitaires sur le moteur KAG, le rendu, les écrans, la
   persistance et les outils ; `tests/unit/mocks/` fournit les mocks partagés (`FakeAudioPlayer`,
   `FakeUIManager`, `FakeRuntime`) et `tests/fixtures/*.json` les séquences de `Step` générées à partir de samples.
 - `tests/integration/` : lecture complète du corpus (`full-read.test.ts`, 221 scripts, 0 erreur, 0 boucle),
@@ -263,11 +256,7 @@ Les contrats `src/kag/events.ts`, `src/renderer/types.ts` et `src/ui/types.ts` s
 - `playwright.config.ts` définit deux projets, `chromium` et `firefox`. Les skips par navigateur
   (émulation tactile CDP/`isMobile`, ascenseur `::-webkit-scrollbar`) sont déclarés dans les specs
   avec leur justification.
-- `.github/workflows/ci.yml` comporte **3 jobs** : `build-and-test` (`npm ci`, `npm run lint`, contrôle
-  anti-assets, `npm run build`, tests unitaires, tests d'intégration en skip propre sur checkout nu, puis
-  corpus de placeholders et lecture complète des 221 scripts, Prettier non bloquant) et la matrice
-  `e2e (chromium)` / `e2e (firefox)` (`fail-fast: false`) qui exécute la suite en mode placeholders et
-  téléverse `test-results/` par navigateur en cas d'échec.
+- La [configuration de la CI](CI.md) précise les tests exécutés selon la branche et les fichiers modifiés.
 
 ### Tests d'intégration et lecture complète (#269)
 

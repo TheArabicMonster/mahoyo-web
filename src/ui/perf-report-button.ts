@@ -1,5 +1,5 @@
 /**
- * Bouton « Copier le rapport perf » (PERF-V2-01 / #385, docs/PERF_PLAN_V2_OPUS.md §A).
+ * Bouton « Copier le rapport perf » (PERF-V2-01 / #385, docs/PLAN_PERFORMANCE_V2.md §A).
  *
  * Affiché **uniquement** quand `?perf=1` est actif (`probe.enabled`) : sans le flag, aucun nœud
  * n'est créé. Il copie dans le presse-papiers un JSON lisible par le propriétaire (même sans

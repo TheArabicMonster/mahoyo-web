@@ -166,7 +166,7 @@ type TextUnit = {
 /**
  * Implémentation DOM de StageRenderer.
  *
- * Hypothèses simplificatrices (documentées dans docs/agents/A-QUESTIONS.md) :
+ * Hypothèses simplificatrices (documentées dans docs/NOTES_IMPLEMENTATION.md) :
  * - `universal` (image de règle) : masque SVG de luminance animé sur l'ancienne scène
  *   (`startRuleMask`) ; repli en fondu enchaîné si la règle est introuvable.
  * - Les animations se résolvent immédiatement en mode instant ; sinon elles

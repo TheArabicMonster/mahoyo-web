@@ -34,7 +34,7 @@ export const PERF_BUDGETS: PerfBudgets = {
 };
 
 /**
- * Budgets `scene-ready` (#375, PERF-09) — seuils du plan [`docs/PERF_PLAN_OPUS.md`](../docs/PERF_PLAN_OPUS.md)
+ * Budgets `scene-ready` (#375, PERF-09) — seuils du plan [`docs/PLAN_PERFORMANCE.md`](../docs/PLAN_PERFORMANCE.md)
  * (§1). Mesurés par le banc local `npm run perf:scenes` (`reports/perf-scenes.json`) puis évalués par
  * `npm run perf` de façon **non bloquante** (avertissement explicite ; CI : voir `docs/CI.md`).
  *
