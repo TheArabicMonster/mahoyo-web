@@ -23,7 +23,7 @@
  */
 import { spawn, spawnSync } from "child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
-import { createServer } from "net";
+import { freePort, waitForHttp } from "./local-server.js";
 import { tmpdir } from "os";
 import { dirname, join, resolve } from "path";
 import { chromium, type Browser } from "playwright";
@@ -105,33 +105,6 @@ function build(assetsDir: string): number {
   return elapsed;
 }
 
-/** Port libre choisi par l'OS. */
-function freePort(): Promise<number> {
-  return new Promise((resolvePort, rejectPort) => {
-    const server = createServer();
-    server.once("error", rejectPort);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      const port = typeof address === "object" && address ? address.port : 0;
-      server.close(() => resolvePort(port));
-    });
-  });
-}
-
-async function waitForServer(url: string, timeoutMs = 15000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(1000) });
-      if (response.ok) return;
-    } catch {
-      // serveur pas encore prêt
-    }
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  throw new Error(`serveur preview non disponible : ${url}`);
-}
-
 /** Démarre `vite preview` sur `dist/` et renvoie le process + l'URL. */
 async function startPreview(): Promise<{ url: string; stop: () => Promise<void> }> {
   const port = await freePort();
@@ -142,7 +115,7 @@ async function startPreview(): Promise<{ url: string; stop: () => Promise<void> 
   });
   const url = `http://127.0.0.1:${port}/`;
   try {
-    await waitForServer(url);
+    await waitForHttp(url, 15000);
   } catch (err) {
     child.kill("SIGTERM");
     throw err;

@@ -1,7 +1,7 @@
 /**
  * Étage 2 — Comparaison Motion-Diff (Original vs Port Web) par clips dynamiques recalés.
  *
- * Pipeline v2 (0 token LLM) :
+ * Étapes de la comparaison
  * 1. Indexe la vidéo walkthrough originale (ffmpeg → flux RGB 64×36 à 5 fps) : empreinte couleur
  *    16×9 hors-texte, empreinte gradients Sobel 16×9 (insensible au black-lift PS5), luminance L(t),
  *    énergie de mouvement M(t) et flux optique grossier (dx, dy). Cache sur disque dans `reports/`.

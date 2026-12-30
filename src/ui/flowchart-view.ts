@@ -5,7 +5,7 @@
  *
  * - `layoutTree` (pure) place les scènes ; ce module rend les intertitres, les liens (SVG), les scènes (DOM) et
  *   l'index des chapitres. Le défilement est natif.
- * - Anti-spoiler (décision 5) : un nœud non visité est une silhouette **sans** identifiant de script, vignette ni
+ * - Anti-spoiler : un nœud non visité est une silhouette **sans** identifiant de script, vignette ni
  *   libellé de choix (seul son rang « Scène n » dans le chapitre est affiché), sauf si `revealAll`.
  * - Un état n'est jamais codé par la seule couleur : forme de la carte, mention « Vous êtes ici », `aria-label`.
  * - Aucune image du jeu embarquée : les vignettes et le fond viennent des assets de l'utilisateur.
@@ -69,8 +69,8 @@ export function computeNodeStates(
   story: StoryProgress,
   currentScript: string | null,
   revealAll: boolean,
+  visited: ReadonlySet<string> = new Set(story.visited),
 ): Map<string, FlowNodeState> {
-  const visited = new Set(story.visited);
   const finished = new Set(story.finished);
   const states = new Map<string, FlowNodeState>();
   for (const n of graph.nodes) {
@@ -225,7 +225,7 @@ export function neighborNode(
  * Chapitre de l'équivalent liste pour lecteurs d'écran : un par groupe de la mise en page, puis un
  * dernier pour les interludes partagés (qui n'appartiennent à aucun chapitre).
  *
- * Anti-spoiler (décision 5) : le titre d'un chapitre dont aucun nœud n'est découvert (et hors mode
+ * Anti-spoiler : le titre d'un chapitre dont aucun nœud n'est découvert (et hors mode
  * « tout révéler ») est remplacé par « ??? » ; les nœuds masqués sont listés « scène non découverte ».
  */
 export type FlowA11yChapter = {
@@ -333,7 +333,7 @@ function generated(cls: string, text: string): HTMLSpanElement {
 }
 
 function nodeLabel(node: GraphNode, name: string, state: FlowNodeState, choiceCount: number, endingReached: boolean): string {
-  // Anti-spoiler (décision 5) : un nœud masqué n'est décrit que par son état.
+  // Anti-spoiler : un nœud masqué n'est décrit que par son état.
   if (state === "hidden") return t("flowchart.node.hidden");
   const base = t(
     state === "current"
@@ -422,7 +422,8 @@ function renderTree(band: FlowBand, graph: StoryGraph, taken: ReadonlySet<number
   svg.setAttribute("aria-hidden", "true");
   svg.setAttribute("focusable", "false");
   const lit: SVGElement[] = [];
-  graph.edges.forEach((edge, i) => {
+  band.edgeIndices.forEach((i) => {
+    const edge = graph.edges[i]!;
     const chain = band.chains.get(`${edge.from}\u0000${edge.to}`);
     if (!chain || edge.from === edge.to) return;
     const top = (level: number): number => TREE.pad + level * stepY;
@@ -459,10 +460,8 @@ function progressBar(read: number, total: number): HTMLElement {
   return bar;
 }
 
-function renderCounters(graph: StoryGraph, layout: FlowLayout, story: StoryProgress): HTMLElement {
+function renderCounters(graph: StoryGraph, layout: FlowLayout, story: StoryProgress, read: number): HTMLElement {
   const box = h("div", "mh-flow-counters");
-  const ids = new Set(graph.nodes.map((n) => n.id));
-  const read = new Set(story.visited.filter((id) => ids.has(id))).size;
   const scenes = h("p", "mh-flow-counter", t("flowchart.counter.scenes", { read, total: graph.nodes.length }));
   scenes.dataset.counter = "scenes";
   box.appendChild(scenes);
@@ -497,7 +496,7 @@ type A11yTreeConfig = {
 
 /**
  * Équivalent liste de la carte pour les lecteurs d'écran : `<ul>` imbriquée par chapitre, un bouton par
- * nœud (`aria-label`), dans le même ordre que le parcours clavier. Anti-spoiler (décision 5) : un nœud
+ * nœud (`aria-label`), dans le même ordre que le parcours clavier. Anti-spoiler : un nœud
  * masqué n'y apparaît que comme « scène non découverte », sans identifiant, titre ni nombre d'options.
  */
 function renderA11yTree(config: A11yTreeConfig): HTMLElement {
@@ -582,7 +581,8 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
   }
 
   const layout = layoutOf(graph);
-  const states = computeNodeStates(graph, data.story, data.currentScript, data.revealAll);
+  const visited = new Set(data.story.visited);
+  const states = computeNodeStates(graph, data.story, data.currentScript, data.revealAll, visited);
   const taken = takenEdgeIndexes(graph, data.story, states);
   const choices = new Map<string, { label: string; more: number }>();
   for (const [index, info] of visibleChoiceLabels(graph, taken, data.revealAll)) choices.set(graph.edges[index]!.to, info);
@@ -592,7 +592,9 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
   const nodeIndex = new Map<string, number>(graph.nodes.map((n, i) => [n.id, i]));
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
 
-  title.after(renderCounters(graph, layout, data.story));
+  let readScenes = 0;
+  for (const id of visited) if (byId.has(id)) readScenes++;
+  title.after(renderCounters(graph, layout, data.story, readScenes));
 
   const map = h("div", "mh-flow-map");
   const scroller = h("div", "mh-flow-scroll");
@@ -633,7 +635,7 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
   const stage = h("div", "mh-flow-stage");
   scroller.appendChild(stage);
 
-  // ── Chapitres ──
+  // Chapitres
   const sections: HTMLElement[] = [];
   const railButtons: HTMLButtonElement[] = [];
   let currentSection = -1;
@@ -652,7 +654,8 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
     }
     const chapterTitle = a11yChapters[i]!.title;
     const total = band.nodeIds.length;
-    const read = band.nodeIds.filter((id) => data.story.visited.includes(id)).length;
+    let read = 0;
+    for (const id of band.nodeIds) if (visited.has(id)) read++;
     const section = h("section", "mh-flow-chapter");
     section.dataset.chapter = String(i);
 
@@ -716,7 +719,7 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
   };
   scroller.addEventListener("scroll", spy);
 
-  // ── Commandes de l'en-tête ──
+  // Commandes de l'en-tête
   const current = data.currentScript !== null && isDiscovered(states.get(data.currentScript)) ? data.currentScript : null;
   const goHere = (): void => {
     if (current === null) return;
@@ -772,7 +775,7 @@ export function renderFlowchartScreen(data: FlowchartData, onBack: () => void): 
     detail.focus({ preventScroll: true });
   };
 
-  // ── Clavier par nœud (FLOW-07, #206) : flèches = scène voisine, Entrée = volet, Home/End ──
+  // Clavier par nœud (FLOW-07, #206) : flèches = scène voisine, Entrée = volet, Home/End
   const live = renderLiveRegion();
   const rove = (el: HTMLElement): void => {
     for (const node of allNodes) node.tabIndex = node === el ? 0 : -1;

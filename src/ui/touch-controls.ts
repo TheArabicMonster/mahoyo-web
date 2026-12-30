@@ -11,8 +11,7 @@ import "./touch-controls.css";
  * - un bouton de menu persistant et discret (coin haut-droit, plus visible juste après un toucher) ;
  * - l'appui long sur la scène = menu système, le balayage vers le haut = historique ; l'appui simple
  *   garde son comportement (le `click` natif fait avancer le texte, géré par `DomUIManager`) ;
- * - une barre d'actions rapides (Q.Save, Q.Load, Auto, Skip, Historique, Plein écran). Pas de bouton Exit
- *   (décision 3 du propriétaire).
+ * - une barre d'actions rapides (Q.Save, Q.Load, Auto, Skip, Historique, Plein écran).
  *
  * Tout cela n'existe **que** sur appareil tactile : `pointer: coarse`, ou un toucher réellement observé
  * (appareil hybride) tant qu'aucun clic de souris ne l'a démenti. Sur desktop souris, aucun nœud n'est
@@ -161,7 +160,7 @@ export function createTouchControls(
 
   const isActive = (): boolean => coarse || touchSeen;
 
-  // ── Construction ──
+  // Construction
 
   function build(): HTMLElement {
     const host = el("div", "mh-touch");
@@ -270,7 +269,7 @@ export function createTouchControls(
     awakeTimer = setTimeout(() => root?.classList.remove("is-awake"), AWAKE_MS);
   }
 
-  // ── Gestes ──
+  // Gestes
 
   function runGesture(gesture: GestureKind | null): void {
     if (!gesture) return;

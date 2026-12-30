@@ -288,6 +288,17 @@ describe("compteurs et structure", () => {
 });
 
 describe("arbre vertical", () => {
+  it("conserve l’ordre et les indices des choix parallèles dans chaque chapitre", () => {
+    const edges = [...graph.edges, { ...graph.edges[1]!, choice: "AUTRE" }];
+    const layout = layoutOf({ ...graph, edges });
+    for (const band of layout.bands) {
+      const ids = new Set(band.nodeIds);
+      const expected = edges.flatMap(({ from, to }, i) => ids.has(from) && ids.has(to) ? [i] : []);
+      expect(band.edgeIndices).toEqual(expected);
+    }
+    expect(layout.bands.find((b) => b.nodeIds.includes("menu"))?.edgeIndices).toEqual([0, 1, 2, 8]);
+  });
+
   const box = (id: string) => layoutOf(graph).nodes.find((n) => n.id === id)!;
 
   it("se lit de haut en bas, le tronc sur l'axe et les branches de part et d'autre", () => {

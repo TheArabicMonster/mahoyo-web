@@ -2425,10 +2425,6 @@ export class Runtime {
     return { events, stop: { kind: "waitFor", what: "transition", skippable: instruction.canskip ?? true } };
   }
 
-  private buildAudioEvent(action: AudioEvent["kind"], channel: AudioChannel, args: Omit<AudioEvent & { kind: typeof action }, "kind" | "channel">): AudioEvent {
-    return { kind: action, channel, ...args } as AudioEvent;
-  }
-
   /**
    * @playtimeline : rejoue une timeline d'animation sous forme de calendrier.
    *
@@ -3879,7 +3875,7 @@ export class Runtime {
     return true;
   }
 
-  // ── Save/Load ──
+  // Save/Load
 
   getSaveData(): RuntimeSaveData {
     return {

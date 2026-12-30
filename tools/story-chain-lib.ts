@@ -10,7 +10,7 @@
 import { inflateSync } from "zlib";
 import type { ChainChapter, ChainRoute, StoryChain } from "../src/core/story-chain.js";
 
-// ── Lecture du format ──
+// Lecture du format
 
 export type TjsValue = string | number | boolean | null | TjsValue[] | { [key: string]: TjsValue };
 
@@ -123,7 +123,7 @@ export function parseTjs(text: string): TjsValue {
   return new TjsReader(text).value();
 }
 
-// ── Construction de la table ──
+// Construction de la table
 
 function isDict(v: TjsValue | undefined): v is { [key: string]: TjsValue } {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -364,7 +364,7 @@ export function buildStoryChainFromGc(buffer: Buffer): ChainBuild {
   return buildStoryChain(parseTjs(decodeGc(buffer)));
 }
 
-// ── Rattachement des scripts aux chapitres (pour le graphe de scénario) ──
+// Rattachement des scripts aux chapitres (pour le graphe de scénario)
 
 /** Page (arc) et chapitre auxquels appartient un script. */
 export type ScriptPlacement = { chapter?: string; arc: string };

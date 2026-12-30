@@ -20,7 +20,7 @@ import {
 } from "./audit-lib.js";
 import type { AuditReport, ScriptAuditResult } from "./audit-lib.js";
 
-// ── Configuration ──
+// Configuration
 
 const REPORTS_DIR = join(import.meta.dirname, "../reports");
 
@@ -40,7 +40,7 @@ const ASSETS_DIR = resolveAssetsDir();
 const SCENARIO_DIR = join(ASSETS_DIR, "scenario");
 const MANIFEST_PATH = join(ASSETS_DIR, "asset-manifest.json");
 
-// ── CLI ──
+// CLI
 
 async function main(): Promise<void> {
   if (!existsSync(SCENARIO_DIR)) {

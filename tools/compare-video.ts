@@ -1,5 +1,5 @@
 /**
- * Outil de comparaison vidéo mathématique frame par frame (0 token LLM) — SSIM + PSNR via ffmpeg.
+ * Comparaison image par image avec les filtres SSIM et PSNR de FFmpeg.
  *
  * Deux modes d'entrée :
  * 1. Mode 2 vidéos manuelles : `--ref-video <path> --web-video <path>` (+ timestamps optionnels)

@@ -22,7 +22,7 @@
 import { spawn } from "child_process";
 import { existsSync, mkdirSync, openSync, readFileSync, readdirSync, writeFileSync } from "fs";
 import { createServer as createHttpServer } from "http";
-import { createServer as createNetServer } from "net";
+import { freePort, waitForHttp } from "./local-server.js";
 import { extname, join, resolve } from "path";
 import { chromium } from "playwright";
 
@@ -74,32 +74,6 @@ function parseArgs(argv: readonly string[]): Cli {
   return cli;
 }
 
-function freePort(): Promise<number> {
-  return new Promise((ok, ko) => {
-    const srv = createNetServer();
-    srv.once("error", ko);
-    srv.listen(0, "127.0.0.1", () => {
-      const address = srv.address();
-      const port = typeof address === "object" && address ? address.port : 0;
-      srv.close(() => ok(port));
-    });
-  });
-}
-
-async function waitForHttp(url: string, timeoutMs = 20000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(1000) });
-      if (res.ok) return;
-    } catch {
-      // pas prêt
-    }
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  throw new Error(`serveur non disponible : ${url}`);
-}
-
 /** Serveur statique minimal pour les images d'analyse (fichiers externes, hors dépôt). */
 function startFileServer(rootDir: string): Promise<{ url: string; stop: () => Promise<void> }> {
   return new Promise((ok) => {
@@ -148,7 +122,7 @@ async function capture(cli: Cli): Promise<{
     env: { ...process.env, MAHOYO_E2E_ASSETS: cli.assets, MAHOYO_E2E_REAL_ASSETS: "1", MAHOYO_E2E_ASSETS_MODE: "real" },
   });
   const baseUrl = `http://127.0.0.1:${port}/`;
-  await waitForHttp(baseUrl);
+  await waitForHttp(baseUrl, 20000);
 
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
@@ -446,7 +420,7 @@ async function main(): Promise<void> {
     }
     const analysis = (await page.evaluate(`window.__mahoyoAnalyze(${JSON.stringify({ referenceUrl, sceneUrl: `${fileServer.url}/scene-big.png`, decor: DECOR_BOX, sprite: SPRITE_BOX, tie: TIE_POINT, frames: frameUrls })})`)) as AnalysisResult;
 
-    // ── Mesures transitions (#316) : animations WAAPI (durée demandée = time=) + phases rideau ──
+    // Mesures transitions (#316) : animations WAAPI (durée demandée = time=) + phases rideau
     const sessions = animationSessions(captureResult.timeline);
     const animationMatches = matchAnimationSessions(sessions);
     const phases = curtainPhases(captureResult.timeline);
@@ -465,7 +439,7 @@ async function main(): Promise<void> {
     }
     console.log(`  appariement time= : ${matched}/${animationMatches.length} durées exactes ; ${transitionsOk ? "aucun cut parasite" : "vérifier cuts"}`);
 
-    // ── Mesure sprite ──
+    // Mesure sprite
     if (referenceExists && analysis.tie && analysis.matches) {
       const tie = analysis.tie;
       const matches = analysis.matches;

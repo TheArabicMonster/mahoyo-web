@@ -392,6 +392,7 @@ type GroupInfo = {
   id: string;
   section: FlowSectionId;
   members: number[];
+  pairs: Array<[number, number]>;
   arc?: string;
   chapter?: string;
   local?: GroupLocal;
@@ -472,7 +473,7 @@ export function layoutFlowchart(graph: StoryGraph, options: FlowLayoutOptions = 
     const id = `${sectionOf(i)}:${key === "" ? "_" : key}`;
     let g = groupById.get(id);
     if (!g) {
-      g = { id, section: sectionOf(i), members: [], width: 0, height: 0, x: 0, y: 0 };
+      g = { id, section: sectionOf(i), members: [], pairs: [], width: 0, height: 0, x: 0, y: 0 };
       groupById.set(id, g);
       groups.push(g);
     }
@@ -484,17 +485,17 @@ export function layoutFlowchart(graph: StoryGraph, options: FlowLayoutOptions = 
 
   // Mise en page de chaque groupe.
   const header = o.groupHeaderHeight;
+  const seenPairs = new Set<string>();
+  for (const { f, t } of edges) {
+    const group = groupOf[f];
+    if (!group || f === t || group !== groupOf[t]) continue;
+    const key = `${f}>${t}`;
+    if (seenPairs.has(key)) continue;
+    seenPairs.add(key);
+    group.pairs.push([f, t]);
+  }
   for (const g of groups) {
-    const seen = new Set<string>();
-    const pairs: Array<[number, number]> = [];
-    for (const { f, t } of edges) {
-      if (f === t || groupOf[f] !== g || groupOf[t] !== g) continue;
-      const key = `${f}>${t}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      pairs.push([f, t]);
-    }
-    g.local = layoutGroup(g.members, pairs, o);
+    g.local = layoutGroup(g.members, g.pairs, o);
     g.width = g.local.width + 2 * o.groupPadding;
     g.height = 2 * o.groupPadding + header + o.gapY + g.local.rowsHeight;
   }

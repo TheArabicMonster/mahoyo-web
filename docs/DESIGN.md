@@ -367,15 +367,11 @@ Premier composant à suivre ce principe : `src/ui/night.css` (importé par `src/
 - **Menu** : `<nav aria-label>` de `<button>` : *Start*, *Load*, *Continuer* (si autosave), *Flowchart*, *Config*, *Extra*. Pas d'Exit. Serif, interlettrage 0,25 em, repos `--mh-ink`, survol et focus `--mh-ink-hover` avec lueur, sans contour. Flèches, Début, Fin déplacent le focus ; Entrée et Espace activent (natif).
 - **Extra** : remplace sur place les entrées du menu par Archive, Cgmode, Soundmode, Back (HUD-08, #199, voir §9.9). Les classes `mh-ui-scripts` / `mh-ui-script` et l'attribut `data-file` de la liste des chapitres sont conservés.
 
-### 9.4 Écran « Flowchart » (FLOW-05 / #197, « Chapitres en lignes »)
+### 9.4 Organigramme
 
-`src/ui/flowchart-view.ts` + `flowchart-view.css`, fond `mh-ui-night` (§9.0).
+L’écran affiche les scènes de haut en bas, regroupées par chapitre. L’index latéral permet de rejoindre un chapitre. Une branche indique les choix possibles et un interlude partagé relie deux chapitres. Les bonus se trouvent en fin de parcours.
 
-- **Disposition** : en-tête (titre, compteurs, « Ma position », interrupteur « Tout révéler »), carte sur toute la largeur, pied (aide « Clic sur une scène lue pour la rejouer », légende repliée dans un `<details>`, zoom, « Retour » et rappel Échap). Il n'y a plus de colonne latérale.
-- **Carte** : un chapitre par ligne, lecture de gauche à droite (`layoutRows`), section Bonus en fin ; un interlude partagé entre deux chapitres devient une carte hexagonale.
-- **Nœuds** : 148 × 84 (unités de mise en page), colonnes espacées de 56, branches de 40. Libellés de choix à 12 px : le zoom les agrandit (§9.11).
-
-Détail des états et de l'anti-spoiler : `ENCHAINEMENT_SCRIPTS.md`.
+La grille de `src/ui/flowchart-tree.ts` réserve 112 × 88 unités par scène, avec un espacement de 28 unités entre les colonnes et de 26 entre les niveaux. Voir les [règles de visibilité](ENCHAINEMENT_SCRIPTS.md).
 
 ### 9.5 Écrans de sauvegarde et de chargement (HUD-10 / #196, « Liste et aperçu »)
 

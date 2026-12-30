@@ -638,6 +638,21 @@ describe("Player", () => {
       expect(ctx.player.currentState).toBe("waiting-click");
     });
 
+    it("la pause retrouve la dernière page lisible après une page vide", async () => {
+      const step = (page: number, value: string): Step => ({
+        position: { scriptName: "t.ks", page, instruction: 0 },
+        events: [{ kind: "clearText" }, { kind: "text", segments: [{ text: value }] }],
+        stop: { kind: "click", style: "page" },
+      });
+      const ctx = setup([step(0, "  Nuit  "), step(1, "  ")]);
+      await start(ctx);
+      ctx.player.advance();
+      await until(() => ctx.stage.applyCalls.length >= 2 && ctx.player.currentState === "waiting-click");
+      ctx.player.openScreen("pause");
+      await until(() => ctx.ui.views.at(-1)?.screen === "pause");
+      expect(ctx.ui.views.at(-1)).toMatchObject({ info: { quote: "Nuit" } });
+    });
+
     it("une entrée par page, alinéas et retours à la ligne conservés", async () => {
       const step = (events: Step["events"]): Step => ({
         position: { scriptName: "t.ks", page: 0, instruction: 0 },

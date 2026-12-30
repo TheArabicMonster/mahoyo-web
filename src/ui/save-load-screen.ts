@@ -226,7 +226,7 @@ export class SaveLoadScreen {
     this.sync(focusKey);
   }
 
-  // ── Rendu ──
+  // Rendu
 
   private sync(forceFocusKey?: string): void {
     const focusKey = forceFocusKey ?? this.activeFocusKey();
@@ -537,7 +537,7 @@ export class SaveLoadScreen {
     return btn;
   }
 
-  // ── Actions ──
+  // Actions
 
   /** Action principale d'une fiche : charger (avec confirmation) ou sauvegarder. */
   private async primaryAction(slot: SaveSlot): Promise<void> {
@@ -558,7 +558,7 @@ export class SaveLoadScreen {
     await this.deps.commands.save(slot.id);
   }
 
-  // ── Clavier et focus ──
+  // Clavier et focus
 
   private onFocusIn(e: FocusEvent): void {
     const card = e.target instanceof Element ? e.target.closest<El>(".mh-sl-card") : null;

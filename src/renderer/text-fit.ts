@@ -12,12 +12,12 @@
  *
  * ## Capture = oracle
  *
- * La capture vidéo du jeu original (référence visuelle du propriétaire) donne un texte à ≈6,7 % de
+ * La capture vidéo du jeu original donne un texte à ≈6,7 % de
  * largeur (≈69 px logiques), une marge verticale de 8,1 % (46,7 px) et un pas de ligne de 40,8 px
  * (51 px écran). Elle **contredit donc la config** sur l'axe horizontal (69 vs 142), vertical
  * (46,7 vs 69) et l'interligne (40,8 vs 44). Cause probable : version localisée/override,
  * `@position frame=` ou graphique de cadre — **non tranchée**. Le port applique les valeurs
- * calibrées sur la capture, pas celles de la config, pour ressembler au jeu du propriétaire.
+ * calibrées sur la capture, pas celles de la config.
  *
  * ## Valeurs appliquées (aucune constante par scène)
  *

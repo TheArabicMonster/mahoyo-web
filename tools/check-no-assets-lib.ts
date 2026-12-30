@@ -260,7 +260,7 @@ export function formatViolations(violations: readonly Violation[]): string {
   return lines.join("\n");
 }
 
-// ── Cohérence d'un manifeste de placeholders (#417) ─────────────────────────
+// Cohérence d'un manifeste de placeholders (#417)
 
 export type PlaceholderIntegrityIssue = {
   reason: "placeholder-mismatch" | "unreadable-manifest";

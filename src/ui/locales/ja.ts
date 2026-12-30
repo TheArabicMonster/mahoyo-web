@@ -2,13 +2,13 @@ import type { fr } from "./fr.js";
 
 /** Libellés d'interface en japonais. Mêmes clés et mêmes `{paramètres}` que `fr.ts`. */
 export const ja: Readonly<Record<keyof typeof fr, string>> = {
-  // ── 共通 ──
+  // 共通
   "common.yes": "はい",
   "common.no": "いいえ",
   "common.back": "戻る",
   "common.gameTitle": "魔法使いの夜",
 
-  // ── タイトル画面 ──
+  // タイトル画面
   "title.continue": "つづきから",
   "title.flowchart": "フローチャート",
   "title.menu": "メインメニュー",
@@ -28,7 +28,7 @@ export const ja: Readonly<Record<keyof typeof fr, string>> = {
   "title.entry.soundmode": "サウンドモード",
   "title.entry.back": "戻る",
 
-  // ── CG mode (HUD-15, #208) ──
+  // CG mode (HUD-15, #208)
   "cg.title": "CGモード",
   "cg.tab.event": "イベント",
   "cg.tab.background": "背景",
@@ -46,7 +46,7 @@ export const ja: Readonly<Record<keyof typeof fr, string>> = {
   "cg.viewer.zoomOut": "縮小",
   "cg.viewer.zoomReset": "等倍",
 
-  // ── Sound mode (HUD-16, #209) ──
+  // Sound mode (HUD-16, #209)
   // 曲名・作曲者は利用者のマニフェストから取得（このファイルには書かない）。
   "sound.title": "Sound mode",
   "sound.title.deco": "サウンドモード",
@@ -67,7 +67,7 @@ export const ja: Readonly<Record<keyof typeof fr, string>> = {
   "sound.track": "曲 {n}",
   "sound.noMetadata": "メタデータがありません。",
 
-  // ── システムメニュー（右クリック） ──
+  // システムメニュー（右クリック）
   "systemMenu.title": "ポーズ",
   "systemMenu.resume": "再開",
   "systemMenu.remaining": "残り {n} シーン",
@@ -88,20 +88,20 @@ export const ja: Readonly<Record<keyof typeof fr, string>> = {
   "systemMenu.quickMenuLocked": "この場面では使用できません",
   "systemMenu.saveLoadDisabled": "スクリプトによりセーブ・ロードが無効です",
 
-  // ── Commandes tactiles (WEB-01, #203) ──
+  // Commandes tactiles (WEB-01, #203)
   "touch.menuButton": "メニュー",
   "touch.barLabel": "クイック操作",
   "touch.qsave": "Qセーブ",
   "touch.qload": "Qロード",
   "touch.fullscreen": "全画面",
 
-  // ── 確認 ──
+  // 確認
   "confirm.returnToTitle": "タイトルに戻りますか？ セーブしていない進行状況は失われます。",
   "confirm.overwriteSave": "このセーブデータを上書きしますか？",
   "confirm.deleteSave": "このセーブデータを削除しますか？",
   "confirm.skipRead": "既読の場面をスキップしますか？",
 
-  // ── セーブとロード ──
+  // セーブとロード
   "slots.saveTitle": "セーブ",
   "slots.loadTitle": "ロード",
   "slots.export": "エクスポート",
@@ -130,7 +130,7 @@ export const ja: Readonly<Record<keyof typeof fr, string>> = {
   "slot.ariaEmpty": "{name}：空き",
   "slot.confirmLoad": "「{name}」をロードしますか？",
 
-  // ── 履歴とフローチャート ──
+  // 履歴とフローチャート
   "history.title": "履歴",
   "history.listLabel": "履歴",
   "history.scrollDown": "下へスクロール",
@@ -197,12 +197,12 @@ export const ja: Readonly<Record<keyof typeof fr, string>> = {
   "flowchart.revealAll": "すべて表示",
   "flowchart.back.key": "Esc",
 
-  // ── 再生表示 ──
+  // 再生表示
   "status.auto": "オート",
   "status.skip": "スキップ",
   "status.autoPaused": "オート ⏸",
 
-  // ── コンフィグ：枠 ──
+  // コンフィグ：枠
   "config.title": "設定",
   "config.resetConfirm": "すべての設定を初期値に戻しますか？ 言語はそのままです。",
   "config.preview.label": "フェードの確認",
@@ -224,7 +224,7 @@ export const ja: Readonly<Record<keyof typeof fr, string>> = {
   "config.unit.percent": "{value}%",
   "config.unit.times": "× {value}",
 
-  // ── コンフィグ：システム ──
+  // コンフィグ：システム
   "config.screen.windowSizeFit": "画面に合わせる",
   "config.textFx.section": "テキスト演出",
   "config.textFx.display": "テキスト表示",
@@ -240,7 +240,7 @@ export const ja: Readonly<Record<keyof typeof fr, string>> = {
   "config.box.fontScale": "文字サイズ",
   "config.box.opacity": "ウィンドウの不透明度",
 
-  // ── コンフィグ：メッセージ ──
+  // コンフィグ：メッセージ
   "config.unread.section": "未読シーンの速度",
   "config.read.section": "既読シーンの速度",
   "config.speed": "速度",
@@ -269,7 +269,7 @@ export const ja: Readonly<Record<keyof typeof fr, string>> = {
   "config.font.monospace": "等幅",
   "config.language.label": "言語",
 
-  // ── コンフィグ：サウンド ──
+  // コンフィグ：サウンド
   "config.sound.bgm": "音楽の音量",
   "config.sound.se": "効果音の音量",
   "config.sound.voice": "ボイスの音量",
@@ -284,7 +284,7 @@ export const ja: Readonly<Record<keyof typeof fr, string>> = {
   "config.effects.special": "特殊効果を表示",
   "config.effects.reduceMotion": "UIアニメーションを減らす",
 
-  // ── コンフィグ：ショートカット ──
+  // コンフィグ：ショートカット
   "config.shortcuts.section": "キーボードショートカット",
   "config.shortcuts.hint": "キーボード上のキーにカーソルを合わせるか、下のキーをクリックして割り当てを変更します（Esc で取り消し）。",
   "config.shortcuts.capturing": "キーを押す…",
@@ -326,7 +326,7 @@ export const ja: Readonly<Record<keyof typeof fr, string>> = {
   "shortcut.short.rollback": "戻る",
   "shortcut.short.fastForward": "早送り",
 
-  // ── 通知 ──
+  // 通知
   "toast.historyEmpty": "履歴はまだありません。",
   "toast.quickMenuLocked": "この場面ではセーブとロードは使用できません。",
   "toast.saveLoadDisabled": "この場面ではスクリプトによりセーブとロードが無効です。",
@@ -344,7 +344,7 @@ export const ja: Readonly<Record<keyof typeof fr, string>> = {
   "toast.slotLockedOverwrite": "このスロットはロックされているため、セーブできません。",
   "toast.slotLockedDelete": "このスロットはロックされているため、削除できません。",
 
-  // ── セーブのエクスポート／インポート (#198) ──
+  // セーブのエクスポート／インポート (#198)
   "saveTransfer.exported": "{n}件のスロットをエクスポートしました。",
   "saveTransfer.imported": "{n}件のスロットをインポートしました。",
   "saveTransfer.skippedLocked": "ロックされた{n}件のスロットは変更されませんでした。",

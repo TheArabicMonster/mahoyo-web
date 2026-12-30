@@ -9,7 +9,7 @@
  * - **config actuelle** : `FRAME_TEXT_AREA` du port (marge gauche 14 %) et police nominale
  *   `FRAME_TEXT_REM` (1,7 rem = 34 px écran) ;
  * - **config proposée** : marge gauche issue de la mesure vidéo de l'original (114/1708 ≈ 6,67 %)
- *   et police nominale recommandée par le ratio de glyphe du propriétaire (18,5/22 → ~1,43 rem),
+ *   et police nominale recommandée par le rapport de taille des glyphes (18,5/22 → ~1,43 rem),
  *   plus conversion ×0,8 des `@font size=` si on suppose le repère 1280 (hypothèse mesurée).
  *
  * Ce script **ne modifie pas le runtime de rendu** : il fournit les mesures et la formule pour
@@ -60,7 +60,7 @@ const DEFAULT_REPORT_MD = join(ROOT, "reports", "text-overflow.md");
 /** Marge gauche de l'original d'après la mesure vidéo de #319 : 114 px sur 1708 px. */
 const REFERENCE_LEFT_MARGIN = { left: 114, width: 1708 };
 
-/** Écart d'encre (x-height/capitale) mesuré par le propriétaire (#314) : port 22 px vs original 18,5 px. */
+/** Écart d'encre (x-height/capitale) mesuré sur la vidéo (#314) : port 22 px vs original 18,5 px. */
 const INK_RATIO = 22 / 18.5;
 
 /**

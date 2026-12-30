@@ -538,7 +538,7 @@ export function createPerfProbe(env: PerfProbeEnv = {}): PerfProbe {
     summary,
   };
 
-  // ── PerformanceObserver : blocages + INP ──
+  // PerformanceObserver : blocages + INP
 
   const observe = (type: string, onEntry: (entry: PerformanceEntry) => void): void => {
     if (typeof PerformanceObserver !== "function") return;

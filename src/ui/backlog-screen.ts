@@ -75,7 +75,7 @@ export function createBacklogScreen(deps: BacklogScreenDeps): BacklogScreen {
   root.setAttribute("aria-modal", "true");
   root.setAttribute("aria-labelledby", `${id}-title`);
 
-  // ── En-tête : titre et boutons de défilement ──
+  // En-tête : titre et boutons de défilement
   const header = h("header", "mh-bl-header");
   const title = h("h2", "mh-bl-title", t("history.title"));
   title.id = `${id}-title`;
@@ -85,7 +85,7 @@ export function createBacklogScreen(deps: BacklogScreenDeps): BacklogScreen {
   controls.append(up, down);
   header.append(title, controls);
 
-  // ── Liste : zone défilante focusable (clavier), `<ol>` nommée ──
+  // Liste : zone défilante focusable (clavier), `<ol>` nommée
   const scroll = h("div", "mh-bl-scroll");
   scroll.tabIndex = 0;
   scroll.setAttribute("role", "region");
@@ -107,7 +107,7 @@ export function createBacklogScreen(deps: BacklogScreenDeps): BacklogScreen {
   }
   scroll.appendChild(list);
 
-  // ── Pied : aide de défilement et retour ──
+  // Pied : aide de défilement et retour
   const footer = h("footer", "mh-bl-footer");
   const hint = h("span", "mh-bl-hint", t("history.hint"));
   const close = actionButton("close", t("common.back"), " mh-ui-back");
@@ -118,7 +118,7 @@ export function createBacklogScreen(deps: BacklogScreenDeps): BacklogScreen {
 
   root.append(header, scroll, footer);
 
-  // ── Défilement ──
+  // Défilement
   const lineStep = (): number => {
     const px = parseFloat(getComputedStyle(list).lineHeight);
     return Number.isFinite(px) && px > 0 ? px : 50;

@@ -214,7 +214,7 @@ export class DomStageRenderer implements StageRenderer {
   private textEl: HTMLElement | null = null;
   private indicatorEl: HTMLElement | null = null;
   private waitEl: HTMLElement | null = null;
-  /** Zone de texte dédiée sous la scène en portrait (#210, décision propriétaire 4). */
+  /** Zone de texte dédiée sous la scène en portrait (#210). */
   private dockEl: HTMLElement | null = null;
   private portraitLayout = false;
   /** Sonde scene-ready (#360) : no-op sauf `?perf=1`. */
@@ -1380,7 +1380,7 @@ export class DomStageRenderer implements StageRenderer {
     if (resolve) resolve();
   }
 
-  // ── Interne ──
+  // Interne
 
   private injectStyles(): void {
     if (document.getElementById("mh-stage-styles")) return;
@@ -1763,7 +1763,6 @@ export class DomStageRenderer implements StageRenderer {
         to { transform: translateX(-100%); }
       }
       .mh-stage-wait {
-        /* Anneau retiré à la demande du propriétaire : l'attente reste non interruptible. */
         display: none;
         position: absolute;
         right: 20px;
@@ -2093,7 +2092,7 @@ export class DomStageRenderer implements StageRenderer {
     queueMicrotask(() => {
       if (this.animations.has(id)) return;
       const innerEl = pending.def.isPartbg ? el.querySelector<HTMLElement>(".mh-stage-partbg-img") : null;
-      const ctrl = new AnimationController(pending.def, id, el, (raw) => this.animationImageSrc(id, raw), () => this.stopAnimation(id), innerEl);
+      const ctrl = new AnimationController(pending.def, el, (raw) => this.animationImageSrc(id, raw), () => this.stopAnimation(id), innerEl);
       this.animations.set(id, ctrl);
       this.refreshStableLayers();
     });
@@ -2537,7 +2536,7 @@ export class DomStageRenderer implements StageRenderer {
       }
 
       if (isPartbg) {
-        // ── Partbg : div width×height overflow:hidden + <img> interne ──
+        // Partbg : div width×height overflow:hidden + <img> interne
         let wrapper = el as HTMLElement | undefined;
         if (!wrapper) {
           wrapper = document.createElement("div");
@@ -2623,7 +2622,7 @@ export class DomStageRenderer implements StageRenderer {
         }
         this.spritesEl.appendChild(wrapper);
       } else {
-        // ── Sprite simple : <img> ──
+        // Sprite simple : <img>
         let img = el as HTMLImageElement | undefined;
         if (!img || img.tagName !== "IMG") {
           img = document.createElement("img");
@@ -3814,7 +3813,6 @@ export class DomStageRenderer implements StageRenderer {
     const effectiveDef = spriteAorder && !def.aorder ? { ...def, aorder: spriteAorder } : def;
     const ctrl = new AnimationController(
       effectiveDef,
-      target,
       el,
       (raw) => this.animationImageSrc(target, raw),
       () => this.stopAnimation(target),
@@ -4788,7 +4786,6 @@ class AnimationController {
 
   constructor(
     def: AnimationDef,
-    private target: string,
     private el: HTMLElement | null,
     private imageSrc: (raw: string) => string,
     private onDone: () => void,

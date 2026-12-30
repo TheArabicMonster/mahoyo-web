@@ -15,7 +15,7 @@
  *     section.mh-ui-title-extra    (ouverte par Archive) liste des chapitres, voir `archive-view.ts`
  *
  * Extra remplace sur place les entrées du menu par celles du sous-menu (fondu croisé ≈ 1 s, sans
- * animation sous `prefers-reduced-motion`). Pas d'entrée Flowchart dans Extra (décision 2 du propriétaire).
+ * animation sous `prefers-reduced-motion`). Pas d'entrée Flowchart dans Extra.
  * Archive est grisée tant qu'aucun chapitre n'est déverrouillé ; Cgmode et Soundmode le restent tant que
  * leurs écrans (#208, #209) n'existent pas : l'action correspondante est alors absente de `TitleActions`.
  *
@@ -313,7 +313,7 @@ export function createTitleScreen(options: TitleScreenOptions): TitleScreen {
     }
   }
 
-  // ── Sous-menu Extra (HUD-08, #199) : remplace les entrées sur place, fondu croisé ──
+  // Sous-menu Extra (HUD-08, #199) : remplace les entrées sur place, fondu croisé
 
   const hasUnlocked = unlockedChapters === undefined ? scripts.length > 0 : unlockedChapters.length > 0;
   const submenu = h("nav", "mh-ui-title-extra-menu is-away");

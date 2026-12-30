@@ -21,7 +21,7 @@ export type ReviewLauncherOptions = {
   consoleLog: boolean;
   /**
    * Mode manuel (`--manual` / `--no-open`) : ne lance pas Playwright ; sert l'app et affiche
-   * l'URL à ouvrir dans le navigateur du propriétaire (Maj+E exporte le JSON), jusqu'à Ctrl+C.
+   * l'URL à ouvrir dans le navigateur (Maj+E exporte le JSON), jusqu'à Ctrl+C.
    */
   manual: boolean;
   /**
@@ -105,7 +105,7 @@ export function summarizeReviewSession(session: {
   return `${session.flags.length} flag(s) — ${categories} — script(s) : ${[...scripts].join(", ") || "n/a"}`;
 }
 
-// ── Session de revue, raison de fin et sauvegarde incrémentale (#405) ─────────
+// Session de revue, raison de fin et sauvegarde incrémentale (#405)
 
 export type ReviewSessionFlag = {
   id: string;
@@ -183,7 +183,7 @@ export function endReasonMessage(reason: ReviewEndReason | null, flagsCount: num
 
 /**
  * Aide si aucun flag n'a été posé : hypothèses (focus, fermeture externe, crash) et suggestion du
- * mode manuel, en particulier pour une session courte (< 60 s, cas du propriétaire #405).
+ * mode manuel, en particulier pour une session courte (< 60 s, #405).
  */
 export function zeroFlagHelpLines(flagsCount: number, durationMs: number): string[] {
   if (flagsCount > 0) return [];

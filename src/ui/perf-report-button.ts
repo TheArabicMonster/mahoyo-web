@@ -2,7 +2,7 @@
  * Bouton « Copier le rapport perf » (PERF-V2-01 / #385, docs/PLAN_PERFORMANCE_V2.md §A).
  *
  * Affiché **uniquement** quand `?perf=1` est actif (`probe.enabled`) : sans le flag, aucun nœud
- * n'est créé. Il copie dans le presse-papiers un JSON lisible par le propriétaire (même sans
+ * n'est créé. Il copie dans le presse-papiers un JSON lisible (même sans
  * console, utile sur mobile) contenant :
  * - `summary()` de la sonde (#360/#385 : images, scene-ready, boot, attentes, audio, cache…) ;
  * - l'entrée `navigation` et le Resource Timing (ttfb, download, transfer/encoded/decoded,

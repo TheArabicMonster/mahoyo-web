@@ -25,6 +25,8 @@
 import { appendFileSync, createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer, type Server } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
+import type { StoryChain } from "../src/core/story-chain.js";
+import { resolveScriptList } from "./qa-scripts.js";
 import { chromium, type Browser, type Page } from "playwright";
 
 const ROOT = resolve(import.meta.dirname, "..");
@@ -127,65 +129,6 @@ export type ScriptQaResult = {
   steps: number;
   issues: QaIssue[];
 };
-
-type StoryChainJson = {
-  version: 1;
-  first: string;
-  next: Record<string, { to: string; then?: string[]; choice?: string; condition?: string }[]>;
-  chapters?: { id: string; label: string; file: string; arc: string }[];
-};
-
-function resolveScriptList(chain: StoryChainJson, cli: Cli): string[] {
-  if (cli.scripts) return cli.scripts;
-  const all = new Set<string>([chain.first]);
-  for (const [k, routes] of Object.entries(chain.next)) {
-    all.add(k);
-    for (const r of routes) {
-      all.add(r.to);
-      for (const t of r.then ?? []) all.add(t);
-    }
-  }
-  let list: string[];
-  if (cli.all) {
-    // Ordre BFS depuis chain.first puis reste trié
-    const ordered: string[] = [];
-    const seen = new Set<string>();
-    const queue = [chain.first];
-    while (queue.length > 0) {
-      const cur = queue.shift()!;
-      if (seen.has(cur)) continue;
-      seen.add(cur);
-      ordered.push(cur);
-      for (const r of chain.next[cur] ?? []) {
-        if (!seen.has(r.to)) queue.push(r.to);
-        for (const t of r.then ?? []) if (!seen.has(t)) queue.push(t);
-      }
-    }
-    for (const s of [...all].sort()) if (!seen.has(s)) ordered.push(s);
-    list = ordered;
-  } else {
-    const ch = cli.chapter ?? "1";
-    const prefix = `${ch}-`;
-    const ordered: string[] = [];
-    const seen = new Set<string>();
-    const start = chain.chapters?.find((c) => c.id === `${ch}-0` || c.id === `${ch}-1`)?.file ?? `${ch}-0.ks`;
-    const queue = [start];
-    while (queue.length > 0) {
-      const cur = queue.shift()!;
-      if (seen.has(cur)) continue;
-      if (ch === "1" && (cur.startsWith("2-") || cur.startsWith("1.5-"))) continue;
-      if (ch !== "1" && !cur.startsWith(prefix) && cur !== start) continue;
-      seen.add(cur);
-      ordered.push(cur);
-      for (const r of chain.next[cur] ?? []) {
-        if (!seen.has(r.to)) queue.push(r.to);
-        for (const t of r.then ?? []) if (!seen.has(t)) queue.push(t);
-      }
-    }
-    list = ordered;
-  }
-  return cli.limit ? list.slice(0, cli.limit) : list;
-}
 
 /** Serveur statique combinant `dist/` (app) et `public/assets` (vrais assets locaux). */
 function startStaticServer(distDir: string, assetsRoot: string): Promise<{ server: Server; baseUrl: string }> {
@@ -517,7 +460,7 @@ async function main(): Promise<void> {
   if (!existsSync(chainPath)) throw new Error(`story-chain.json introuvable : ${chainPath}`);
   if (!existsSync(join(DIST_DIR, "index.html"))) throw new Error(`dist/ manquant — lancez npm run build`);
 
-  const chain = JSON.parse(readFileSync(chainPath, "utf8")) as StoryChainJson;
+  const chain = JSON.parse(readFileSync(chainPath, "utf8")) as StoryChain;
   const scripts = resolveScriptList(chain, cli);
   const checkpointPath = `${cli.out}.jsonl`;
   mkdirSync(resolve(cli.out, ".."), { recursive: true });

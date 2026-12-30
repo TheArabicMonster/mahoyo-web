@@ -6,13 +6,13 @@
  * jamais de texte du jeu d'origine. Ajouter la même clé dans `ja.ts` et `en.ts` (sinon `tsc` échoue).
  */
 export const fr = {
-  // ── Commun ──
+  // Commun
   "common.yes": "Oui",
   "common.no": "Non",
   "common.back": "Retour",
   "common.gameTitle": "Mahoutsukai no Yoru",
 
-  // ── Écran titre ──
+  // Écran titre
   "title.continue": "Continuer",
   "title.flowchart": "Flowchart",
   "title.menu": "Menu principal",
@@ -34,7 +34,7 @@ export const fr = {
   "title.entry.soundmode": "Soundmode",
   "title.entry.back": "Back",
 
-  // ── CG mode (HUD-15, #208) ──
+  // CG mode (HUD-15, #208)
   // Libellé « image non affichée » imposé par l'issue #205/#208 (docs/ANALYSE_HUD_ORIGINAL.md §2.11).
   "cg.title": "Galerie",
   "cg.tab.event": "Évènement",
@@ -53,7 +53,7 @@ export const fr = {
   "cg.viewer.zoomOut": "Réduire",
   "cg.viewer.zoomReset": "Taille réelle",
 
-  // ── Sound mode (HUD-16, #209) ──
+  // Sound mode (HUD-16, #209)
   // Les titres/compositeurs des morceaux viennent du manifeste de l'utilisateur : jamais en dur ici.
   "sound.title": "Musiques",
   "sound.title.deco": "サウンドモード",
@@ -74,7 +74,7 @@ export const fr = {
   "sound.track": "Morceau {n}",
   "sound.noMetadata": "Aucune métadonnée fournie.",
 
-  // ── Menu système (clic droit) ──
+  // Menu système (clic droit)
   "systemMenu.title": "Pause",
   "systemMenu.resume": "Reprendre",
   "systemMenu.remaining": "{n} à lire",
@@ -95,20 +95,20 @@ export const fr = {
   "systemMenu.quickMenuLocked": "Indisponible pendant cette séquence",
   "systemMenu.saveLoadDisabled": "Sauvegarde et chargement désactivés par le script",
 
-  // ── Commandes tactiles (WEB-01, #203) ──
+  // Commandes tactiles (WEB-01, #203)
   "touch.menuButton": "Menu",
   "touch.barLabel": "Actions rapides",
   "touch.qsave": "Q.Save",
   "touch.qload": "Q.Load",
   "touch.fullscreen": "Plein écran",
 
-  // ── Confirmations ──
+  // Confirmations
   "confirm.returnToTitle": "Retourner au titre\u00a0? La progression non sauvegardée sera perdue.",
   "confirm.overwriteSave": "Écraser cette sauvegarde\u00a0?",
   "confirm.deleteSave": "Supprimer cette sauvegarde\u00a0?",
   "confirm.skipRead": "Passer les scènes déjà lues\u00a0?",
 
-  // ── Sauvegarde et chargement ──
+  // Sauvegarde et chargement
   "slots.saveTitle": "Sauvegarder",
   "slots.loadTitle": "Charger",
   "slots.export": "Exporter",
@@ -137,7 +137,7 @@ export const fr = {
   "slot.ariaEmpty": "{name} : vide",
   "slot.confirmLoad": "Charger «\u00a0{name}\u00a0»\u00a0?",
 
-  // ── Historique et flowchart ──
+  // Historique et flowchart
   "history.title": "Historique",
   "history.listLabel": "Historique",
   "history.scrollDown": "Défiler vers le bas",
@@ -204,12 +204,12 @@ export const fr = {
   "flowchart.revealAll": "Tout révéler",
   "flowchart.back.key": "Échap",
 
-  // ── Indicateurs de lecture ──
+  // Indicateurs de lecture
   "status.auto": "AUTO",
   "status.skip": "SKIP",
   "status.autoPaused": "AUTO ⏸",
 
-  // ── Configuration : cadre ──
+  // Configuration : cadre
   "config.title": "Réglages",
   "config.resetConfirm": "Remettre tous les réglages par défaut\u00a0? La langue est conservée.",
   "config.preview.label": "Aperçu du fondu",
@@ -231,7 +231,7 @@ export const fr = {
   "config.unit.percent": "{value} %",
   "config.unit.times": "× {value}",
 
-  // ── Configuration : Système ──
+  // Configuration : Système
   "config.screen.windowSizeFit": "Adapter à l'écran",
   "config.textFx.section": "Mise en scène du texte",
   "config.textFx.display": "Texte affiché",
@@ -247,7 +247,7 @@ export const fr = {
   "config.box.fontScale": "Taille du texte",
   "config.box.opacity": "Opacité de la boîte",
 
-  // ── Configuration : Message ──
+  // Configuration : Message
   "config.unread.section": "Vitesse des scènes non lues",
   "config.read.section": "Vitesse des scènes déjà lues",
   "config.speed": "Vitesse",
@@ -276,7 +276,7 @@ export const fr = {
   "config.font.monospace": "Monospace",
   "config.language.label": "Langue",
 
-  // ── Configuration : Son ──
+  // Configuration : Son
   "config.sound.bgm": "Volume des musiques",
   "config.sound.se": "Volume des bruitages",
   "config.sound.voice": "Volume des voix",
@@ -291,7 +291,7 @@ export const fr = {
   "config.effects.special": "Affichage des effets spéciaux",
   "config.effects.reduceMotion": "Réduire les animations de l'interface",
 
-  // ── Configuration : Raccourcis ──
+  // Configuration : Raccourcis
   "config.shortcuts.section": "Raccourcis clavier",
   "config.shortcuts.hint": "Survolez une touche du clavier pour voir son action, ou cliquez sur un raccourci ci-dessous pour le modifier (Échap annule).",
   "config.shortcuts.capturing": "Appuyez…",
@@ -333,7 +333,7 @@ export const fr = {
   "shortcut.short.rollback": "Retour",
   "shortcut.short.fastForward": "Rapide",
 
-  // ── Messages éphémères (toasts) ──
+  // Messages éphémères (toasts)
   "toast.historyEmpty": "L'historique n'existe pas encore.",
   "toast.quickMenuLocked": "Sauvegarde et chargement indisponibles pendant cette séquence.",
   "toast.saveLoadDisabled": "Sauvegarde et chargement désactivés par le script pendant cette séquence.",
@@ -351,7 +351,7 @@ export const fr = {
   "toast.slotLockedOverwrite": "Cet emplacement est verrouillé : sauvegarde impossible.",
   "toast.slotLockedDelete": "Cet emplacement est verrouillé : suppression impossible.",
 
-  // ── Export / import des sauvegardes (#198) ──
+  // Export / import des sauvegardes (#198)
   "saveTransfer.exported": "{n} emplacement(s) exporté(s).",
   "saveTransfer.imported": "{n} emplacement(s) importé(s).",
   "saveTransfer.skippedLocked": "{n} emplacement(s) verrouillé(s) conservé(s) sans modification.",

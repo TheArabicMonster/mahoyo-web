@@ -8,6 +8,7 @@ import { createAssetResolver, type AssetResolver } from "@/core/asset-resolver.j
 import { applyViewportLayout, computeViewportLayout } from "@/core/display.js";
 import { defaultShortcuts } from "@/core/shortcuts.js";
 import { hasTranslation, parseLanguageIndex, type LanguageIndex } from "@/core/language.js";
+import { loadOptionalJson } from "@/core/optional-json.js";
 import { parseStoryGraph } from "@/core/flow-graph.js";
 import type { StoryGraph } from "@/core/story-graph.js";
 import { parseStoryChain, resolveNext, type StoryChain } from "@/core/story-chain.js";
@@ -189,48 +190,13 @@ async function defaultLoadScript(resolver: AssetResolver, file: string, language
   }
 }
 
-async function defaultLoadTimelines(resolver: AssetResolver): Promise<TimelineData | null> {
-  try {
-    const res = await fetch(resolver.timelines());
-    if (!res.ok) return null;
-    return parseTimelineData(await res.json());
-  } catch {
-    return null;
-  }
-}
-
-async function defaultLoadChain(resolver: AssetResolver): Promise<StoryChain | null> {
-  try {
-    const res = await fetch(resolver.chain());
-    if (!res.ok) return null;
-    return parseStoryChain(await res.json());
-  } catch {
-    return null;
-  }
-}
-
-async function defaultLoadGraph(resolver: AssetResolver): Promise<StoryGraph | null> {
-  try {
-    const res = await fetch(resolver.graph());
-    if (!res.ok) return null;
-    return parseStoryGraph(await res.json());
-  } catch {
-    return null;
-  }
-}
-
 async function defaultLoadLanguages(resolver: AssetResolver): Promise<Map<string, LanguageIndex>> {
+  const languages = ["fr", "en"];
+  const results = await Promise.all(languages.map((language) => loadOptionalJson(resolver.languageIndex(language), parseLanguageIndex)));
   const indexes = new Map<string, LanguageIndex>();
-  for (const language of ["fr", "en"]) {
-    try {
-      const res = await fetch(resolver.languageIndex(language));
-      if (!res.ok) continue;
-      const index = parseLanguageIndex(await res.json());
-      if (index) indexes.set(language, index);
-    } catch {
-      // Langue indisponible : on ignore silencieusement.
-    }
-  }
+  results.forEach((index, i) => {
+    if (index) indexes.set(languages[i]!, index);
+  });
   return indexes;
 }
 
@@ -383,6 +349,7 @@ export class Player implements PlayerCommands {
   private pendingChoice: ((index: number) => void) | null = null;
   /** Table d'enchaînement des scripts (null si le pipeline ne l'a pas générée). */
   private chain: StoryChain | null = null;
+  private storyFiles: string[] = [];
   /** Graphe du flowchart, chargé à la première ouverture de l'écran (null = absent). */
   private graphPromise: Promise<StoryGraph | null> | undefined;
   /** `choices.json` par langue, chargé une seule fois (null = absent). */
@@ -435,9 +402,9 @@ export class Player implements PlayerCommands {
       createUIManager: deps.createUIManager,
       createRuntime: deps.createRuntime ?? ((script, name) => new Runtime(script, name)),
       loadScript: deps.loadScript ?? ((file, language) => defaultLoadScript(resolver, file, language)),
-      loadChain: deps.loadChain ?? (() => defaultLoadChain(resolver)),
-      loadGraph: deps.loadGraph ?? (() => defaultLoadGraph(resolver)),
-      loadTimelines: deps.loadTimelines ?? (() => defaultLoadTimelines(resolver)),
+      loadChain: deps.loadChain ?? (() => loadOptionalJson(resolver.chain(), parseStoryChain)),
+      loadGraph: deps.loadGraph ?? (() => loadOptionalJson(resolver.graph(), parseStoryGraph)),
+      loadTimelines: deps.loadTimelines ?? (() => loadOptionalJson(resolver.timelines(), parseTimelineData)),
       loadLanguages: deps.loadLanguages ?? (() => defaultLoadLanguages(resolver)),
       scripts: deps.scripts ?? DEFAULT_SCRIPTS,
       saveStore: deps.saveStore ?? createLocalSaveStore(),
@@ -471,6 +438,7 @@ export class Player implements PlayerCommands {
     this.readSet = await store.loadRead();
     this.completed = (await store.loadProgress()).completed;
     this.chain = await this.deps.loadChain().catch(() => null);
+    this.storyFiles = this.chain ? mainStoryFiles(this.chain) : [];
     this.progress.setEndings(this.chain ? reachableEndings(this.chain) : new Set());
     await this.progress.load();
     this.timelines = await this.deps.loadTimelines().catch(() => null);
@@ -511,7 +479,7 @@ export class Player implements PlayerCommands {
     };
   }
 
-  // ── Accesseurs (tests, debug) ──
+  // Accesseurs (tests, debug)
 
   get currentState(): PlayerState {
     return this.state;
@@ -546,7 +514,7 @@ export class Player implements PlayerCommands {
     return this.loop;
   }
 
-  // ── Commandes : lecture ──
+  // Commandes : lecture
 
   advance(): void {
     // Synchrone, avant tout await : politique autoplay.
@@ -784,7 +752,7 @@ export class Player implements PlayerCommands {
     return this.history.length >= 2;
   }
 
-  // ── Commandes : navigation ──
+  // Commandes : navigation
 
   startScript(file: string, label?: string): void {
     void this.audio.unlock().catch(() => {});
@@ -865,7 +833,7 @@ export class Player implements PlayerCommands {
       // Déjà ouvert (raccourci pressé deux fois) : rien à empiler.
       if (this.overlays[this.overlays.length - 1] === "backlog") return;
       // Historique vide : pas d'écran, un toast (comme l'original, HUD-12 / #201).
-      if (this.backlog().length === 0) {
+      if (!this.lastPageText()) {
         this.ui.toast(t("toast.historyEmpty"));
         return;
       }
@@ -926,7 +894,7 @@ export class Player implements PlayerCommands {
     await transition?.reveal();
   }
 
-  // ── Commandes : sauvegardes ──
+  // Commandes : sauvegardes
 
   async save(slot: SlotId): Promise<void> {
     if (this.saveLoadRefused()) return;
@@ -975,11 +943,7 @@ export class Player implements PlayerCommands {
     // apparaît en `--mh-dur-scene-in`. Le rollback (`restoreEntry` sans transition) n'est pas concerné.
     const transition = this.transitions.start("loading-to-scene");
     // Lance script + pré-décodage du fond/sprites pendant les 400 ms du fondu au noir.
-    const callStackNames = record.runtime?.callStack?.map((c) => c.scriptName) ?? [];
-    const warmup = Promise.all([
-      ...[record.scriptFile, ...callStackNames].map((name) => this.getScript(name).catch(() => null)),
-      this.predecodeSceneSnapshot(record.stage.scene),
-    ]);
+    const warmup = this.warmSave(record);
     this.scriptFile = record.scriptFile;
     const past: HistoryEntry[] = (record.history ?? []).map((point) => ({
       ...point,
@@ -1060,7 +1024,7 @@ export class Player implements PlayerCommands {
     if (top === "save" || top === "load") await this.showOverlay(top);
   }
 
-  // ── Commandes : système ──
+  // Commandes : système
 
   updateSettings(patch: Partial<GameSettings>): void {
     const previousLanguage = this.settings.language;
@@ -1133,7 +1097,7 @@ export class Player implements PlayerCommands {
     this.ui.dispose();
   }
 
-  // ── Session et boucle de lecture ──
+  // Session et boucle de lecture
 
   /** Annule la session courante et attend la fin de la boucle avant de toucher aux renderers. */
   private async endSession(): Promise<void> {
@@ -1635,7 +1599,7 @@ export class Player implements PlayerCommands {
     });
   }
 
-  // ── Voix ──
+  // Voix
 
   private playVoice(storage: string): void {
     if (!this.deps.resolver.hasAudio(storage)) return;
@@ -1666,7 +1630,7 @@ export class Player implements PlayerCommands {
     this.stopVoice();
   }
 
-  // ── Historique, sauvegarde et restauration ──
+  // Historique, sauvegarde et restauration
 
   private recordPoint(step: Step): HistoryEntry {
     const entry: HistoryEntry = {
@@ -1688,6 +1652,7 @@ export class Player implements PlayerCommands {
   }
 
   private toRecord(entry: HistoryEntry, thumbnailUrl: string | null): SaveRecord {
+    const end = Math.max(0, this.history.lastIndexOf(entry));
     return {
       scriptFile: entry.runtime.scriptName,
       timestamp: this.deps.now(),
@@ -1705,7 +1670,7 @@ export class Player implements PlayerCommands {
       choices: entry.choices.map((c) => ({ ...c })),
       ...(entry.voices.length > 0 ? { voices: [...entry.voices] } : {}),
       textPage: entry.textPage,
-      history: this.history.slice(0, Math.max(0, this.history.indexOf(entry))).slice(-SAVE_HISTORY_LIMIT),
+      history: this.history.slice(Math.max(0, end - SAVE_HISTORY_LIMIT), end),
     };
   }
 
@@ -1733,7 +1698,7 @@ export class Player implements PlayerCommands {
     this.setState("loading");
     this.ui.setInputEnabled(false);
     try {
-      const data = entry.runtime;
+      const data = entry.runtime.callStack ? entry.runtime : { ...entry.runtime, callStack: [] };
       const names = [...new Set([data.scriptName, ...data.callStack.map((c) => c.scriptName)])];
       const loaded = await Promise.all(names.map(async (name) => [name, await this.getScript(name)] as const));
       const scripts = new Map<string, ParsedScript>();
@@ -1789,6 +1754,15 @@ export class Player implements PlayerCommands {
     }
   }
 
+  private async warmSave(record: SaveRecord, signal?: AbortSignal): Promise<void> {
+    const names = new Set([record.scriptFile]);
+    for (const frame of record.runtime.callStack ?? []) names.add(frame.scriptName);
+    await Promise.all([
+      ...Array.from(names, (name) => this.getScript(name).catch(() => null)),
+      this.predecodeSceneSnapshot(record.stage.scene, signal),
+    ]);
+  }
+
   /**
    * Préchargement prédictif sur intention UI (survol Titre, ouverture volet Flowchart, survol slot Charger).
    * Annulable, dédupliqué, respecte `saveData`.
@@ -1804,11 +1778,7 @@ export class Player implements PlayerCommands {
         if ("slot" in target) {
           const record = await this.deps.saveStore.get(target.slot);
           if (!record || signal.aborted) return;
-          const names = [...new Set([record.scriptFile, ...(record.runtime?.callStack?.map((c) => c.scriptName) ?? [])])];
-          await Promise.all([
-            ...names.map((name) => this.getScript(name).catch(() => null)),
-            this.predecodeSceneSnapshot(record.stage.scene, signal),
-          ]);
+          await this.warmSave(record, signal);
           return;
         }
         const script = await this.getScript(target.file);
@@ -1834,7 +1804,7 @@ export class Player implements PlayerCommands {
     })();
   }
 
-  // ── Scripts ──
+  // Scripts
 
   private scriptCacheKey(file: string): string {
     return `${this.settings.language}:${file}`;
@@ -2280,7 +2250,7 @@ export class Player implements PlayerCommands {
     return runtime;
   }
 
-  // ── UI ──
+  // UI
 
   private resetStageState(): void {
     this.stageSnap = { scene: { bg: null, sprites: [], effect: null }, textbox: { visible: true, frame: true }, text: [], staffroll: null };
@@ -2361,7 +2331,7 @@ export class Player implements PlayerCommands {
     });
   }
 
-  // ── Routes d'URL (WEB-04, #204) ──
+  // Routes d'URL (WEB-04, #204)
 
   /** Route décrivant la vue actuelle (écran du dessus de la pile, sinon partie ou titre). */
   private currentRoute(inGame = this.state !== "title"): Route {
@@ -2569,22 +2539,36 @@ export class Player implements PlayerCommands {
         .catch(() => null),
       scriptFile,
       sceneTitle: arc || deriveSceneTitle(scriptFile, this.deps.scripts),
-      quote: this.backlog().at(-1)?.text.trim() ?? "",
-      storyPages: this.chain ? storyPageProgress(mainStoryFiles(this.chain), this.deps.pageIndex, this.settings.language, this.readSet) : undefined,
+      quote: this.lastPageText(),
+      storyPages: storyPageProgress(this.storyFiles, this.deps.pageIndex, this.settings.language, this.readSet),
       chapterPages: storyPageProgress(files, this.deps.pageIndex, this.settings.language, this.readSet),
       pages: script ? pageProgress(scriptFile, script, this.readSet) : undefined,
     };
   }
 
+  // Plusieurs arrêts peuvent partager une page. Seul le dernier contient le texte complet.
+  private isPageEnd(index: number): boolean {
+    return this.history[index]!.textPage !== this.history[index + 1]?.textPage;
+  }
+
+  private lastPageText(): string {
+    for (let i = this.history.length - 1; i >= 0; i--) {
+      if (!this.isPageEnd(i)) continue;
+      const text = pageTextOf(this.history[i]!.stage).trim();
+      if (text) return text;
+    }
+    return "";
+  }
+
   private backlog(): BacklogEntry[] {
-    // Comme la couche d'historique du moteur d'origine, chaque texte n'apparaît qu'une fois : on ne
-    // garde que le dernier point de chaque page.
-    return this.history
-      .filter((e, i) => e.textPage !== this.history[i + 1]?.textPage)
-      .map((e) => {
-        const voices = e.voices.filter((v) => this.deps.resolver.hasAudio(v));
-        return { text: pageTextOf(e.stage), ...(voices.length > 0 ? { voices } : {}) };
-      })
-      .filter((e) => e.text.trim() !== "");
+    const entries: BacklogEntry[] = [];
+    for (const [i, entry] of this.history.entries()) {
+      if (!this.isPageEnd(i)) continue;
+      const text = pageTextOf(entry.stage);
+      if (!text.trim()) continue;
+      const voices = entry.voices.filter((v) => this.deps.resolver.hasAudio(v));
+      entries.push(voices.length ? { text, voices } : { text });
+    }
+    return entries;
   }
 }

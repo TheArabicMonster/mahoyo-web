@@ -278,7 +278,7 @@ timeline : elle se termine proprement (0 calque, fond d'école) ; il venait du z
 | Calques enfants | Calques indépendants, en repère écran, sur la page du `BGObject` ancêtre ; ils ne suivent pas le panoramique du fond | `tlobjectdata.tjs` : `createAction` |
 
 Le port ne regarde que le parent direct pour la page ; l'ouverture et le logo n'ont aucun calque
-imbriqué plus profondément sous une page autre que 0. 
+imbriqué plus profondément sous une page autre que 0.
 Les 4 indicateurs d'une ligne sont, dans l'ordre, `blank`, `tween`, `accel`, `interpolate`
 (`timelinedata.tjs` : `KeyDataBasicKeys` ; 0 `none`, 1 `linear`, 2 `spline`). Le port ignore le 4ᵉ :
 dans l'ouverture, `none` tombe toujours sur un segment sans `tween`, et `spline` n'apparaît pas.

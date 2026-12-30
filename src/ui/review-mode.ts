@@ -1,5 +1,5 @@
 /**
- * Mode revue (#400) : flags en jeu pour le propriétaire.
+ * Mode revue. Les repères et les captures restent dans le navigateur.
  *
  * Activé uniquement par `?review=1` (alias `?mark=1`) : sans ce paramètre, **aucun nœud DOM,
  * aucun écouteur, aucune écriture** (no-op total).
@@ -16,7 +16,7 @@
  */
 import type { GameLanguage } from "./types.js";
 
-// ── Catégories et types publics (testables sans DOM) ─────────────────────────
+// Catégories et types publics (testables sans DOM)
 
 export type ReviewCategory = "texte" | "sprite" | "fond" | "transition" | "son" | "icone" | "autre";
 
@@ -30,11 +30,7 @@ export const REVIEW_CATEGORIES: readonly { id: ReviewCategory; label: string; ke
   { id: "autre", label: "Autre", key: "7" },
 ];
 
-/** Actif seulement avec `?review=1` ou `?mark=1` (valeur stricte). */
-export function isReviewMode(search: string): boolean {
-  const params = new URLSearchParams(search.startsWith("?") ? search : `?${search}`);
-  return params.get("review") === "1" || params.get("mark") === "1";
-}
+export { isReviewMode } from "./review-query.js";
 
 export function categoryFromKey(key: string): ReviewCategory | null {
   return REVIEW_CATEGORIES.find((category) => category.key === key)?.id ?? null;
@@ -163,7 +159,7 @@ export function summarizeFlags(flags: readonly ReviewFlagMeta[]): string {
   return `${flags.length} flag(s) — ${categories} — script(s) : ${[...scripts].join(", ") || "n/a"}`;
 }
 
-// ── Stockage local ──────────────────────────────────────────────────────────
+// Stockage local
 
 const FLAGS_KEY = "mahoyo-review-flags";
 const DB_NAME = "mahoyo-review";
@@ -257,7 +253,7 @@ async function loadFlagsWithCaptures(): Promise<ReviewFlag[]> {
   return flags.map((flag) => ({ ...flag, capture: captures.get(flag.id) ?? null }));
 }
 
-// ── Buffers diagnostics (console / erreurs) ─────────────────────────────────
+// Buffers diagnostics (console / erreurs)
 
 type ConsoleEntry = { level: string; text: string };
 const consoleBuffer: ConsoleEntry[] = [];
@@ -292,7 +288,7 @@ function failedRequests(): { url: string; status: number }[] {
     .map((entry) => ({ url: entry.name.slice(0, 300), status: entry.responseStatus ?? 0 }));
 }
 
-// ── Téléchargement / presse-papiers ────────────────────────────────────────
+// Téléchargement / presse-papiers
 
 function downloadJson(fileName: string, json: string): void {
   const blob = new Blob([json], { type: "application/json" });
@@ -313,7 +309,7 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-// ── Montage du mode revue ─────────────────────────────────────────────────
+// Montage du mode revue
 
 export type ReviewModeDeps = {
   /** Instantané de l'état jeu (lecture seule, fourni par le player). */

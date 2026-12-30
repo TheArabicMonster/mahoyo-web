@@ -6,21 +6,21 @@ import { createAssetResolver } from "@/core/asset-resolver.js";
 import type { AssetResolver } from "@/core/asset-resolver.js";
 import { applyViewportLayout, computeViewportLayout } from "@/core/display.js";
 import { getPerfProbe } from "@/core/perf-probe.js";
-import { mountPerfReportButton } from "@/ui/perf-report-button.js";
+import { loadOptionalJson } from "@/core/optional-json.js";
 import { createDomStageRenderer } from "./renderer/stage-renderer.js";
 import { createSoundEngine } from "./renderer/audio-manager.js";
 import { DomUIManager } from "./ui/ui-manager.js";
 import type { SaveTransferActions } from "./ui/save-load-screen.js";
 import { Player } from "./ui/player.js";
 import { HistoryRouter } from "./ui/router.js";
-import { isReviewMode, mountReviewMode } from "./ui/review-mode.js";
+import { isReviewMode } from "./ui/review-query.js";
 import type { AssetManifest } from "@/core/asset-manifest.js";
 import { parseLanguageImages, type LanguageImages } from "@/core/language-images.js";
 import { parseVoiceIndex } from "@/core/voice-index.js";
 import type { ImageDimensionsManifest } from "@/core/image-dimensions.js";
 import type { SpriteMetaManifest, SpriteMetaTable } from "@/renderer/sprite-compose.js";
 import { parseEnvColor, type EnvColorTable } from "@/kag/envcolor.js";
-import { parseStoryChain, type StoryChain } from "@/core/story-chain.js";
+import { parseStoryChain } from "@/core/story-chain.js";
 import { chaptersToScripts } from "./ui/chapter-list.js";
 import { createSaveStore, type ResilientSaveStore } from "./player/save-store-idb.js";
 import { createCgProgress, trackCgImages } from "./player/cg-seen.js";
@@ -36,20 +36,10 @@ const MANIFEST_URL = `${ASSET_BASE}/asset-manifest.json`;
 /** Données du moteur installées par le pipeline (effets d'ambiance `effect=屋外深夜`…). */
 const ENV_COLOR_URL = `${ASSET_BASE}/data/others/envcolor.ksc`;
 
-/** Charge un fichier JSON facultatif ; absent ou illisible (repli HTML du serveur) = `null`. */
-async function loadOptionalJson(path: string): Promise<unknown> {
-  try {
-    const response = await fetch(`${ASSET_BASE}/${path}`);
-    return response.ok ? await response.json() : null;
-  } catch {
-    return null;
-  }
-}
-
 /** Images propres aux traductions installées (`npm run translation`). */
 async function loadLanguageImages(): Promise<LanguageImages[]> {
-  const files = await Promise.all(["fr", "en"].map((language) => loadOptionalJson(`lang/${language}/images.json`)));
-  return files.map(parseLanguageImages).filter((set) => set !== null);
+  const files = await Promise.all(["fr", "en"].map((language) => loadOptionalJson(`${ASSET_BASE}/lang/${language}/images.json`, parseLanguageImages)));
+  return files.filter((set) => set !== null);
 }
 
 /** Ajoute les métadonnées des sprites que seule la traduction apporte. */
@@ -59,30 +49,6 @@ function withLanguageSprites(base: SpriteMetaTable | undefined, sets: readonly L
     for (const [key, { meta }] of Object.entries(images)) if (meta) extra[key] = meta;
   }
   return Object.keys(extra).length > 0 ? { ...extra, ...base } : base;
-}
-
-/** Charge les métadonnées des sprites composés (#426) ; absent = ancres de repli, visage par défaut. */
-async function loadSpriteMeta(): Promise<SpriteMetaTable | undefined> {
-  try {
-    const response = await fetch(`${ASSET_BASE}/sprite-meta.json`);
-    if (!response.ok) return undefined;
-    const manifest = (await response.json()) as SpriteMetaManifest;
-    return manifest.sprites ?? undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Charge le manifeste des dimensions d'images généré au build (#315) ; absent = pas bloquant. */
-async function loadImageDimensions(): Promise<Record<string, { width: number; height: number }>> {
-  try {
-    const response = await fetch(`${ASSET_BASE}/image-dimensions.json`);
-    if (!response.ok) return {};
-    const manifest = (await response.json()) as ImageDimensionsManifest;
-    return manifest.dimensions ?? {};
-  } catch {
-    return {};
-  }
 }
 
 /** Charge le manifest d'assets généré par le pipeline. */
@@ -118,17 +84,6 @@ async function loadEnvColors(): Promise<EnvColorTable | undefined> {
   }
 }
 
-/** Charge la table d'enchaînement générée par `npm run chain` (absente : le jeu se limite au prologue). */
-async function loadChain(resolver: AssetResolver): Promise<StoryChain | null> {
-  try {
-    const res = await fetch(resolver.chain());
-    if (!res.ok) return null;
-    return parseStoryChain(await res.json());
-  } catch {
-    return null;
-  }
-}
-
 async function main() {
   // Sonde perf (#385) : no-op sans ?perf=1 ; marque le tout début du démarrage.
   const perf = getPerfProbe();
@@ -140,22 +95,26 @@ async function main() {
   // Suivi des CG vues (HUD-15, #208) : progression persistée, enveloppe le résolveur pour marquer
   // chaque image réellement demandée par le rendu.
   const cgProgress = createCgProgress(settingsStore);
-  // Parallélisation du boot : manifest, dimensions, envcolors et progression CG chargent ensemble.
-  const [manifest, imageDimensions, envEffects, baseSpriteMeta, languageImages, voices] = await Promise.all([
+  const [manifest, dimensions, envEffects, baseSpriteMeta, languageImages, voices, chain, pageIndex, review, perfButton] = await Promise.all([
     loadManifest(),
-    loadImageDimensions(),
+    loadOptionalJson(`${ASSET_BASE}/image-dimensions.json`, (data) => (data as ImageDimensionsManifest)?.dimensions),
     loadEnvColors(),
-    loadSpriteMeta(),
+    loadOptionalJson(`${ASSET_BASE}/sprite-meta.json`, (data) => (data as SpriteMetaManifest)?.sprites),
     loadLanguageImages(),
-    loadOptionalJson("voices.json").then(parseVoiceIndex),
+    loadOptionalJson(`${ASSET_BASE}/voices.json`, parseVoiceIndex),
+    loadOptionalJson(`${ASSET_BASE}/story-chain.json`, parseStoryChain),
+    loadOptionalJson(`${ASSET_BASE}/page-index.json`, parsePageIndex),
+    reviewEnabled ? import("./ui/review-mode.js") : null,
+    perf.enabled ? import("./ui/perf-report-button.js") : null,
     cgProgress.load(),
   ]);
-  const spriteMeta = withLanguageSprites(baseSpriteMeta, languageImages);
+  const imageDimensions = dimensions ?? {};
+  const spriteMeta = withLanguageSprites(baseSpriteMeta ?? undefined, languageImages);
   perf.markBoot("manifest-fetched");
   window.addEventListener("pagehide", () => void cgProgress.flush());
   // Galerie sonore (HUD-16, #209) : lecteur indépendant des canaux du jeu.
   const soundEngine = createSoundEngine();
-  const baseResolver: AssetResolver = createAssetResolver({ baseUrl: ASSET_BASE, manifest, languageImages, voices });
+  const baseResolver: AssetResolver = createAssetResolver({ baseUrl: ASSET_BASE, manifest, languageImages, voices: voices ?? undefined });
   const resolver: AssetResolver = trackCgImages(baseResolver, cgProgress);
 
   // Crée le viewport logique 1280×720
@@ -164,7 +123,7 @@ async function main() {
   viewport.id = "viewport";
   app.appendChild(viewport);
   // #385 : bouton « Copier le rapport perf », monté seulement si ?perf=1 (aucun nœud sinon).
-  mountPerfReportButton(perf);
+  perfButton?.mountPerfReportButton(perf);
 
   // Disposition initiale ; le player la recalcule selon les réglages (#177, #210).
   applyViewportLayout(
@@ -176,24 +135,20 @@ async function main() {
     }),
   );
 
-  const [chain, pageIndex] = await Promise.all([loadChain(resolver), loadOptionalJson("page-index.json")]);
-
-  // Instancie le player avec les vraies factories. L'écran titre propose Start, Load,
-  // « Continuer » (autosave), Flowchart, Config et Extra (liste des chapitres).
-  // Sauvegardes : IndexedDB (migration auto des anciennes clés localStorage), repli localStorage puis mémoire.
   const saveStore = createSaveStore();
-  exposeSaveTransfer(saveStore, settingsStore);
+  const saveTransfer = saveTransferActions(saveStore, settingsStore);
+  exposeSaveTransfer(saveStore, saveTransfer);
 
   const player = new Player({
     root: viewport,
-    pageIndex: parsePageIndex(pageIndex),
+    pageIndex: pageIndex ?? undefined,
     resolver,
     // Effets d'ambiance `envcolor.ksc` (données installées par le pipeline).
     createStageRenderer: (deps) => createDomStageRenderer({ ...deps, envEffects, imageDimensions, spriteMeta }),
     createUIManager: () =>
       new DomUIManager({
         resolver,
-        saveTransfer: saveTransferActions(saveStore, settingsStore),
+        saveTransfer,
         // Galerie CG (HUD-15, #208) : catalogue calculé à l'exécution depuis le manifeste de
         // l'utilisateur, progression des CG déjà vues.
         cgGallery: {
@@ -219,9 +174,8 @@ async function main() {
     router: new HistoryRouter(),
   });
 
-  // Mode revue (#400) : monté seulement avec ?review=1 (alias ?mark=1) — aucun nœud ni écouteur sinon.
-  if (isReviewMode(location.search)) {
-    mountReviewMode({
+  if (review) {
+    review.mountReviewMode({
       snapshot: () => player.reviewSnapshot(),
       assetsVersion: (manifest as { generatedAt?: string }).generatedAt ?? "unknown",
       pause: (paused) => player.reviewPause(paused),
@@ -242,26 +196,19 @@ function saveTransferActions(saveStore: ResilientSaveStore, progress: ProgressAc
   };
 }
 
-/**
- * API de console d'export/import (en plus des boutons de l'écran de sauvegarde, HUD-10 #196) :
- * `await mahoyoSaves.export()` télécharge un JSON ; `await mahoyoSaves.import()` ouvre le sélecteur de fichier.
- * Recharger la page après un import pour que la progression fusionnée soit prise en compte par le player.
- */
-function exposeSaveTransfer(saveStore: ResilientSaveStore, progress: ProgressAccess): void {
+function exposeSaveTransfer(saveStore: ResilientSaveStore, actions: SaveTransferActions): void {
   const api = {
     backend: () => saveStore.backend(),
-    export: () => downloadSaveExport(saveStore, progress),
-    import: async () => {
-      const file = await pickSaveFile();
-      return file ? (await importSaveFile(file, saveStore, progress)).message : null;
-    },
+    export: actions.export,
+    import: async () => (await actions.import())?.message ?? null,
   };
   (window as unknown as { mahoyoSaves?: typeof api }).mahoyoSaves = api;
 }
 
 // PWA (#96) : enregistrement du service worker en production (coquille + assets hors ligne).
 // Mode revue (#403) : pas de service worker (le serveur de revue ne sert pas /sw.js en JS).
-if (!isReviewMode(location.search)) installPwa();
+const reviewEnabled = isReviewMode(location.search);
+if (!reviewEnabled) installPwa();
 
 main().catch((err) => {
   console.error("[main] Erreur fatale:", err);

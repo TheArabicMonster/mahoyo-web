@@ -1,6 +1,8 @@
-# Sauvegardes : IndexedDB, migration, export/import
+# Sauvegarder et transférer une partie
 
-Issue #198 (WEB-03). 120 emplacements avec vignette en data-URL dépassent le quota d'environ 5 Mo de `localStorage` (voir `ANALYSE_HUD_ORIGINAL.md` §2.3, écart E29) : les sauvegardes vivent dans IndexedDB.
+Le lecteur conserve les sauvegardes dans le navigateur. Pour changer de machine ou de navigateur, utilisez **Exporter** puis **Importer** dans l’écran de chargement. Conservez le fichier JSON en lieu privé. Il peut contenir du texte, des vignettes et des commentaires personnels.
+
+Pour renommer une sauvegarde, cliquez sur son titre. Entrée valide et Échap annule. Effacez le nom pour retrouver le titre de la scène.
 
 ## Contenu d'une sauvegarde et ce qu'elle restaure (#91)
 
@@ -25,13 +27,9 @@ plus que le calque `partbg` de l'ouverture est réaffiché après un chargement 
 
 ## Retour arrière
 
-Le player enregistre un point d'historique à **chaque point d'arrêt** (clic, choix) : position,
-runtime sérialisé, scène, audio, texte et chemin de choix. L'historique est borné à **100 points**
-(`HISTORY_LIMIT`, `src/ui/player.ts`). `rollback()` dépile le point courant et restaure le précédent
-via `restoreEntry`, **sans nouvelle entrée** : plusieurs retours arrière successifs remontent donc pas
-à pas, et fonctionnent aussi **à travers un changement de script** (chapitre, interlude, choix) —
-la sauvegarde en cours n'est pas modifiée. Côté interface : flèche gauche, molette vers le haut,
-ou le bouton de retour de l'écran d'historique (`src/ui/ui-manager.ts`).
+Chaque clic de lecture ou choix crée un point de reprise. Pendant la partie, le lecteur conserve les 100 derniers points. Une sauvegarde locale enregistre jusqu’à 50 points antérieurs en plus du point courant. Si l’écriture automatique échoue, le lecteur réessaie sans cet historique.
+
+La flèche gauche et la molette vers le haut permettent de remonter la lecture, y compris après un changement de script. L’écran Historique affiche la dernière version de chaque page pour éviter de répéter le début des paragraphes.
 
 ## Texte déjà lu et skip
 
@@ -73,15 +71,9 @@ Garanties : sans perte (toute clé non vérifiée reste en place), idempotente (
 
 ## Export / import JSON
 
-Équivalent des fichiers `.dat` du jeu d'origine. Format (`format: "mahoyo-saves"`, `version: 1`) :
+Le format `mahoyo-saves` (version 1) contient la date d’export, les emplacements occupés et la progression de l’organigramme.
 
-```json
-{ "format": "mahoyo-saves", "version": 1, "exportedAt": "…", "saves": [ { "slot": 1, "record": { … } } ], "storyProgress": { "visited": [], "finished": [], "choices": [], "endings": [] } }
-```
-
-Les enregistrements gardent `locked`, `comment`, `sceneTitle`, `choices` et la vignette. Le fichier contient des données de l'utilisateur : il ne doit jamais être commité.
-
-Règles d'import (décisions documentées) :
+À l’import, le lecteur écarte l’historique de retour arrière et les macros du fichier. Les macros proviennent du scénario installé. Les points de reprise se reconstituent pendant la lecture.
 
 - **Un emplacement verrouillé n'est jamais écrasé** : il est conservé et rapporté (`skippedLocked`). Les emplacements non verrouillés sont écrasés (`overwritten` les liste). Pour importer sur un emplacement verrouillé, le déverrouiller d'abord.
 - Un emplacement importé avec `locked: true` reste verrouillé.
@@ -92,9 +84,9 @@ Règles d'import (décisions documentées) :
 
 Le rapport (`ImportReport`) contient `imported`, `overwritten`, `skippedLocked`, `failed` (écriture impossible, quota), `invalid` et `progressMerged`.
 
-## Utilisation
+## Console du navigateur
 
-En attendant les boutons de l'écran de sauvegarde (#196), `src/main.ts` expose dans la console du navigateur :
+Les mêmes opérations sont accessibles depuis la console.
 
 ```js
 await mahoyoSaves.export(); // télécharge mahoyo-saves-AAAA-MM-JJ.json
@@ -102,7 +94,7 @@ await mahoyoSaves.import(); // ouvre le sélecteur de fichier, renvoie le messag
 await mahoyoSaves.backend(); // "indexeddb" | "localstorage" | "memory"
 ```
 
-Après un import, recharger la page : le suivi de progression du player garde sa copie en mémoire et pourrait sinon réécrire une progression sans l'import. Les écrans appelleront `downloadSaveExport`, `pickSaveFile` et `importSaveFile` (`src/ui/save-transfer.ts`) ; les messages passent par le dictionnaire (`saveTransfer.*`).
+L’interface recharge la page après l’écriture d’un emplacement. Après un import depuis la console, rechargez la page pour que le lecteur récupère la progression fusionnée.
 
 ## Tests
 

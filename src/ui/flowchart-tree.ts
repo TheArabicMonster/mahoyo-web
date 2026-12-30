@@ -10,6 +10,8 @@ import { layoutFlowchart } from "@/core/flow-layout.js";
 export const TREE = { nodeWidth: 112, nodeHeight: 88, gapX: 28, gapY: 26, pad: 14, head: 80, link: 124 } as const;
 
 export type FlowBand = {
+  /** Indices dans le graphe, dans l’ordre des choix du scénario. */
+  edgeIndices: number[];
   nodeIds: readonly string[];
   /** Chapitre hors du récit principal. */
   side: boolean;
@@ -108,21 +110,31 @@ export function layoutTree(graph: StoryGraph): TreeLayout {
   const base = layoutFlowchart(graph);
   const bonus = new Set(base.sections.filter((s) => s.id === "bonus").flatMap((s) => [...s.nodeIds]));
   const hubs = base.nodes.filter((n) => n.hub).map((n) => n.id);
-  const bands: FlowBand[] = base.groups.map((group) => {
-    const known = new Set(group.nodeIds);
-    const links: Link[] = graph.edges.filter((e) => known.has(e.from) && known.has(e.to));
-    const { cells, chains } = place(group.nodeIds, links);
-    const depth = 1 + Math.max(0, ...[...cells.values()].map((c) => c.level));
-    return { nodeIds: group.nodeIds, side: bonus.has(group.nodeIds[0]!), cells, chains, depth, hubAfter: null };
+  const hubIds = new Set(hubs);
+  const groupOf = new Map<string, number>();
+  const edges = base.groups.map((group, i) => {
+    for (const id of group.nodeIds) groupOf.set(id, i);
+    return [] as number[];
   });
+  const firstHub = new Map<number, string>();
+  graph.edges.forEach(({ from, to }, index) => {
+    const group = groupOf.get(from);
+    if (group === undefined) return;
+    if (groupOf.get(to) === group) edges[group]!.push(index);
+    if (hubIds.has(to) && !firstHub.has(group)) firstHub.set(group, to);
+  });
+
   const shown = new Set<string>();
-  bands.forEach((band, i) => {
-    const next = bands[i + 1];
-    if (!next || next.side !== band.side) return;
-    const edge = graph.edges.find((e) => hubs.includes(e.to) && band.nodeIds.includes(e.from));
-    if (!edge) return;
-    band.hubAfter = edge.to;
-    shown.add(edge.to);
+  const bands: FlowBand[] = base.groups.map(({ nodeIds }, i) => {
+    const edgeIndices = edges[i]!;
+    const { cells, chains } = place(nodeIds, edgeIndices.map((index) => graph.edges[index]!));
+    let depth = 1;
+    for (const cell of cells.values()) depth = Math.max(depth, cell.level + 1);
+    const side = bonus.has(nodeIds[0]!);
+    const next = base.groups[i + 1];
+    const hubAfter = next && bonus.has(next.nodeIds[0]!) === side ? firstHub.get(i) ?? null : null;
+    if (hubAfter !== null) shown.add(hubAfter);
+    return { nodeIds, edgeIndices, side, cells, chains, depth, hubAfter };
   });
   // Un interlude sans passage entre deux chapitres reste accessible à la fin du récit principal.
   const last = [...bands].reverse().find((b) => !b.side && b.hubAfter === null);

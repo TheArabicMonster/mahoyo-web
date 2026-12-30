@@ -14,6 +14,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { loadScenario } from "./load-scenario.js";
 import { lex } from "../src/kag/lexer.js";
 import { parse } from "../src/kag/parser.js";
 import { Runtime } from "../src/kag/runtime.js";
@@ -30,15 +31,6 @@ function scenarioFiles(assetsDir: string): string[] {
     .map((name: string) => join(dir, name));
 }
 
-function loadScenario(assetsDir: string, storage: string): ParsedScript | null {
-  for (const name of [storage, `${storage}.ks`, `${storage}.KS`]) {
-    const path = join(assetsDir, "scenario", name);
-    if (!existsSync(path)) continue;
-    return parse(lex(readFileSync(path, "utf-8")));
-  }
-  return null;
-}
-
 function hashState(runtime: Runtime): string {
   const state = runtime.getSaveData().state;
   return createHash("sha256").update(JSON.stringify(state)).digest("hex").slice(0, 16);
@@ -47,7 +39,7 @@ function hashState(runtime: Runtime): string {
 /** Rejoue un script et renvoie hash d'état aux `text` + nombre de scènes. */
 export async function oracleScript(script: ParsedScript, assetsDir: string): Promise<ScriptHash> {
   const runtime = new Runtime(script, "oracle.ks");
-  runtime.scriptLoader = (storage: string) => loadScenario(assetsDir, storage);
+  runtime.scriptLoader = (storage) => loadScenario(assetsDir, storage);
   runtime.onWarning = () => {};
   const textHashes: string[] = [];
   let sceneEvents = 0;

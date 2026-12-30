@@ -1,9 +1,12 @@
-# Objectifs de performance (#100)
+# Mesurer les performances du lecteur
 
-Ce document définit les **budgets chiffrés** du player, la façon de les **mesurer de façon
-reproductible**, et le **rapport de référence** sur lequel ils sont calés. Le script
-`npm run perf` rejoue la mesure et compare aux budgets de `tools/perf-budgets.ts` ; il écrit un
-rapport JSON (`reports/perf.json`, ignoré par git).
+`npm run perf` compare le lecteur aux [budgets du projet](../tools/perf-budgets.ts) et écrit les mesures dans `reports/perf.json`. Utilisez `npm run perf -- --no-build --static-only` après une compilation pour mesurer uniquement la taille des fichiers.
+
+## Démarrage et poids total
+
+Le lecteur demande en parallèle les tables de chapitres et de pages, le manifeste et les métadonnées des images et des sons. Le mode revue (`?review=1` ou `?mark=1`) et le bouton de mesure (`?perf=1`) sont chargés à la demande.
+
+Sur la branche des sauvegardes (#465), le fichier JavaScript d’entrée passe de 159,45 à 153,57 ko gzip avec Vite 5.4.21. La somme de tous les fichiers JavaScript, y compris le worker, les outils facultatifs et html2canvas, passe de 212,0 à 213,4 Kio gzip. Le découpage réduit le chargement initial mais augmente légèrement le total compressé. Le contrôle statique porte sur ce total. Il dépasse toujours le plafond de 130 Kio. Le service worker peut aussi précacher les modules facultatifs lors de son installation.
 
 ## Objectifs
 

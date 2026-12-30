@@ -631,7 +631,7 @@ export class WebAudioPlayer implements AudioPlayer {
     this.disposed = true;
   }
 
-  // ── Interne ──
+  // Interne
 
   private channelGain(channel: AudioChannel): number {
     if (this.settings.muted) return 0;

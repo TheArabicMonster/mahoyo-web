@@ -36,7 +36,7 @@ const THUMBS = "thumbnails";
 /** Au-delà, on considère qu'IndexedDB ne répondra pas (certains navigateurs en navigation privée) et on replie. */
 const DEFAULT_OPEN_TIMEOUT_MS = 4000;
 
-// ── Utilitaires IndexedDB ──
+// Utilitaires IndexedDB
 
 function openDatabase(factory: IDBFactory, name: string, timeoutMs: number): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -150,7 +150,7 @@ function isLocked(value: unknown): boolean {
   return typeof value === "object" && value !== null && (value as { locked?: unknown }).locked === true;
 }
 
-// ── Magasin IndexedDB ──
+// Magasin IndexedDB
 
 /** Magasin sur une base déjà ouverte. `get` et `list` ne rejettent pas (lecture impossible = vide). */
 export function createIndexedDbSaveStore(db: IDBDatabase): SaveStore {
@@ -240,7 +240,7 @@ export function createIndexedDbSaveStore(db: IDBDatabase): SaveStore {
   };
 }
 
-// ── Migration depuis localStorage ──
+// Migration depuis localStorage
 
 export type MigrationReport = {
   /** Anciennes clés copiées, vérifiées, puis retirées du localStorage. */
@@ -344,7 +344,7 @@ function removeKey(storage: Storage, key: string): void {
   }
 }
 
-// ── Point d'entrée avec repli ──
+// Point d'entrée avec repli
 
 export type SaveBackend = "indexeddb" | "localstorage" | "memory";
 

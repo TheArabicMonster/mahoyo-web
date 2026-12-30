@@ -105,7 +105,7 @@ export function createConfigScreen(
   const reducedMotion = (): boolean =>
     typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  // ── Cadre ──
+  // Cadre
 
   const root = h("section", "mh-cfg");
   // Écran superposé plein cadre (#211) : dialogue modal nommé par son titre.
@@ -197,7 +197,7 @@ export function createConfigScreen(
   });
   footer.append(reset, back, h("kbd", "mh-cfg-kbd", t("config.escapeKey")));
 
-  // ── Aperçu : le texte tel qu'il sera lu ; un clic (ou Entrée) rejoue le fondu du texte déjà lu. ──
+  // Aperçu : le texte tel qu'il sera lu ; un clic (ou Entrée) rejoue le fondu du texte déjà lu.
 
   const preview = h("div", "mh-cfg-preview");
   preview.tabIndex = 0;
@@ -279,7 +279,7 @@ export function createConfigScreen(
     for (const column of body.children) column.classList.add("mh-cfg-reveal");
   }
 
-  // ── Constructeurs de contrôles ──
+  // Constructeurs de contrôles
 
   const guard = (fn: () => void) => (): void => {
     if (host.isInputEnabled()) fn();
@@ -441,7 +441,7 @@ export function createConfigScreen(
   const fmtPercent = (v: number): string => t("config.unit.percent", { value: v });
   const fmtMsPerChar = (v: number): string => t("config.unit.msPerChar", { value: v });
 
-  // ── Contenu des catégories ──
+  // Contenu des catégories
 
   /** Texte : boîte, police, langue, apparition. */
   function renderSystem(col: El): void {

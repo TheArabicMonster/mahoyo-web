@@ -2,7 +2,7 @@
 
 Lancez `npm run lint` depuis la racine du dépôt. La commande analyse `src/`, `tools/`, `tests/` et les fichiers de configuration. Une erreur bloque la CI. Pour appliquer les corrections automatiques, lancez `npm run lint:fix` puis relisez le diff.
 
-La [configuration](../eslint.config.js) reprend les règles recommandées de JavaScript et de TypeScript. Le compilateur vérifie les types pendant `npm run build`. La mise en forme avec Prettier reste indépendante.
+La [configuration](../eslint.config.js) reprend les règles recommandées de JavaScript et de TypeScript. Le compilateur vérifie les types pendant `npm run build`. La compilation vérifie aussi les outils, les tests et les configurations TypeScript. Elle signale les variables locales et les paramètres inutilisés. La mise en forme avec Prettier reste indépendante.
 
 ## Exceptions
 

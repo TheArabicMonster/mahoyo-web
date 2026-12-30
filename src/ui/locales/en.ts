@@ -2,13 +2,13 @@ import type { fr } from "./fr.js";
 
 /** Libellés d'interface en anglais. Mêmes clés et mêmes `{paramètres}` que `fr.ts`. */
 export const en: Readonly<Record<keyof typeof fr, string>> = {
-  // ── Common ──
+  // Common
   "common.yes": "Yes",
   "common.no": "No",
   "common.back": "Back",
   "common.gameTitle": "Mahoutsukai no Yoru",
 
-  // ── Title screen ──
+  // Title screen
   "title.continue": "Continue",
   "title.flowchart": "Flowchart",
   "title.menu": "Main menu",
@@ -28,7 +28,7 @@ export const en: Readonly<Record<keyof typeof fr, string>> = {
   "title.entry.soundmode": "Soundmode",
   "title.entry.back": "Back",
 
-  // ── CG mode (HUD-15, #208) ──
+  // CG mode (HUD-15, #208)
   "cg.title": "CG mode",
   "cg.tab.event": "Event",
   "cg.tab.background": "Background",
@@ -46,7 +46,7 @@ export const en: Readonly<Record<keyof typeof fr, string>> = {
   "cg.viewer.zoomOut": "Zoom out",
   "cg.viewer.zoomReset": "Actual size",
 
-  // ── Sound mode (HUD-16, #209) ──
+  // Sound mode (HUD-16, #209)
   // Track titles/composers come from the user's manifest: never hard-coded here.
   "sound.title": "Sound mode",
   "sound.title.deco": "サウンドモード",
@@ -67,7 +67,7 @@ export const en: Readonly<Record<keyof typeof fr, string>> = {
   "sound.track": "Track {n}",
   "sound.noMetadata": "No metadata provided.",
 
-  // ── System menu (right click) ──
+  // System menu (right click)
   "systemMenu.title": "Pause",
   "systemMenu.resume": "Resume",
   "systemMenu.remaining": "{n} left",
@@ -88,20 +88,20 @@ export const en: Readonly<Record<keyof typeof fr, string>> = {
   "systemMenu.quickMenuLocked": "Unavailable during this sequence",
   "systemMenu.saveLoadDisabled": "Saving and loading are disabled by the script",
 
-  // ── Commandes tactiles (WEB-01, #203) ──
+  // Commandes tactiles (WEB-01, #203)
   "touch.menuButton": "Menu",
   "touch.barLabel": "Quick actions",
   "touch.qsave": "Q.Save",
   "touch.qload": "Q.Load",
   "touch.fullscreen": "Fullscreen",
 
-  // ── Confirmations ──
+  // Confirmations
   "confirm.returnToTitle": "Return to the title screen? Unsaved progress will be lost.",
   "confirm.overwriteSave": "Overwrite this save?",
   "confirm.deleteSave": "Delete this save?",
   "confirm.skipRead": "Skip scenes you have already read?",
 
-  // ── Save and load ──
+  // Save and load
   "slots.saveTitle": "Save",
   "slots.loadTitle": "Load",
   "slots.export": "Export",
@@ -130,7 +130,7 @@ export const en: Readonly<Record<keyof typeof fr, string>> = {
   "slot.ariaEmpty": "{name}: empty",
   "slot.confirmLoad": "Load “{name}”?",
 
-  // ── History and flowchart ──
+  // History and flowchart
   "history.title": "Back Log",
   "history.listLabel": "History",
   "history.scrollDown": "Scroll down",
@@ -197,12 +197,12 @@ export const en: Readonly<Record<keyof typeof fr, string>> = {
   "flowchart.revealAll": "Reveal all",
   "flowchart.back.key": "Esc",
 
-  // ── Playback indicators ──
+  // Playback indicators
   "status.auto": "AUTO",
   "status.skip": "SKIP",
   "status.autoPaused": "AUTO ⏸",
 
-  // ── Config: frame ──
+  // Config: frame
   "config.title": "Settings",
   "config.resetConfirm": "Restore all settings to their defaults? The language is kept.",
   "config.preview.label": "Fade preview",
@@ -224,7 +224,7 @@ export const en: Readonly<Record<keyof typeof fr, string>> = {
   "config.unit.percent": "{value}%",
   "config.unit.times": "× {value}",
 
-  // ── Config: System ──
+  // Config: System
   "config.screen.windowSizeFit": "Fit to screen",
   "config.textFx.section": "Text presentation",
   "config.textFx.display": "Text display",
@@ -240,7 +240,7 @@ export const en: Readonly<Record<keyof typeof fr, string>> = {
   "config.box.fontScale": "Text size",
   "config.box.opacity": "Box opacity",
 
-  // ── Config: Message ──
+  // Config: Message
   "config.unread.section": "Speed for unread scenes",
   "config.read.section": "Speed for already read scenes",
   "config.speed": "Speed",
@@ -269,7 +269,7 @@ export const en: Readonly<Record<keyof typeof fr, string>> = {
   "config.font.monospace": "Monospace",
   "config.language.label": "Language",
 
-  // ── Config: Sound ──
+  // Config: Sound
   "config.sound.bgm": "Music volume",
   "config.sound.se": "Sound effects volume",
   "config.sound.voice": "Voice volume",
@@ -284,7 +284,7 @@ export const en: Readonly<Record<keyof typeof fr, string>> = {
   "config.effects.special": "Show special effects",
   "config.effects.reduceMotion": "Reduce interface animations",
 
-  // ── Config: Shortcuts ──
+  // Config: Shortcuts
   "config.shortcuts.section": "Keyboard shortcuts",
   "config.shortcuts.hint": "Hover a key on the keyboard to see its action, or click any binding below to remap it (Esc cancels).",
   "config.shortcuts.capturing": "Press a key…",
@@ -326,7 +326,7 @@ export const en: Readonly<Record<keyof typeof fr, string>> = {
   "shortcut.short.rollback": "Back",
   "shortcut.short.fastForward": "Fast",
 
-  // ── Toasts ──
+  // Toasts
   "toast.historyEmpty": "The history does not exist yet.",
   "toast.quickMenuLocked": "Saving and loading are unavailable during this sequence.",
   "toast.saveLoadDisabled": "Saving and loading are disabled by the script during this sequence.",
@@ -344,7 +344,7 @@ export const en: Readonly<Record<keyof typeof fr, string>> = {
   "toast.slotLockedOverwrite": "This slot is locked: saving is not possible.",
   "toast.slotLockedDelete": "This slot is locked: deletion is not possible.",
 
-  // ── Save export / import (#198) ──
+  // Save export / import (#198)
   "saveTransfer.exported": "{n} slot(s) exported.",
   "saveTransfer.imported": "{n} slot(s) imported.",
   "saveTransfer.skippedLocked": "{n} locked slot(s) kept unchanged.",

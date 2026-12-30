@@ -79,7 +79,7 @@ export function viewRoute(ctx: { inGame: boolean; top: OverlayScreen | undefined
   return ctx.inGame ? "game" : "title";
 }
 
-// ── Adaptateur historique ──
+// Adaptateur historique
 
 /** Sous-ensemble de `Window` utilisé (injectable pour les tests). */
 export interface RouterHost {
@@ -188,7 +188,7 @@ export class HistoryRouter implements ScreenRouter {
     this.write("replace", route, this.depth);
   }
 
-  // ── Interne ──
+  // Interne
 
   private readLocation(): Route | null {
     try {

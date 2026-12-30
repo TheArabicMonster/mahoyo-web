@@ -16,7 +16,7 @@ import type {
   StageSnapshot,
 } from "@/kag/events.js";
 
-// ── Réglages ──
+// Réglages
 
 export type TextAnimation = "fade" | "none";
 export type AutoClickAction = "skip" | "cancel";
@@ -153,7 +153,7 @@ export const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
   systemMuted: false,
 };
 
-// ── Options communes ──
+// Options communes
 
 export type RunOptions = {
   /**
@@ -173,7 +173,7 @@ export type RunOptions = {
   signal: AbortSignal;
 };
 
-// ── Rendu visuel ──
+// Rendu visuel
 
 /** Dépendances injectées dans StageRenderer. */
 export type StageRendererDeps = {
@@ -283,7 +283,7 @@ export interface StageRenderer {
   dispose(): void;
 }
 
-// ── Audio ──
+// Audio
 
 /** Dépendances injectées dans AudioPlayer. */
 export type AudioPlayerDeps = {
