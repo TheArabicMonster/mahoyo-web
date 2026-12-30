@@ -116,7 +116,7 @@ type TextUnit = {
 /**
  * Implémentation DOM de StageRenderer.
  *
- * Hypothèses simplificatrices (documentées dans docs/agents/A-QUESTIONS.md) :
+ * Hypothèses simplificatrices (documentées dans docs/NOTES_IMPLEMENTATION.md) :
  * - `universal` = crossfade (rule/vague ignorés).
  * - Les animations se résolvent immédiatement en mode instant ; sinon elles
  *   tournent en CSS et peuvent être attendues via `waitFor("animation")`.

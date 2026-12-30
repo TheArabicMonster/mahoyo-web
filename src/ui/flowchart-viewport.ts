@@ -132,9 +132,7 @@ export function keyAction(e: { key: string; ctrlKey?: boolean; altKey?: boolean;
   }
 }
 
-// ---------------------------------------------------------------------------
 // Mémoire du zoom (réouverture de l'écran)
-// ---------------------------------------------------------------------------
 
 let rememberedScale = 1;
 
@@ -147,9 +145,7 @@ export function setRememberedScale(scale: number): void {
   rememberedScale = clampScale(scale);
 }
 
-// ---------------------------------------------------------------------------
 // Branchement DOM
-// ---------------------------------------------------------------------------
 
 export type ViewportOptions = {
   /** Zone défilante (`.mh-flow-scroll`). */

@@ -68,7 +68,11 @@ describe("pages", () => {
     expect(clampPage(Number.NaN)).toBe(1);
   });
 
-  it("pageOfSlot", () => {
+  it("retrouve la page de chaque position de la grille", () => {
+    saveSlotIds().forEach((id, index) => {
+      expect(pageOfSlot(id)).toBe(Math.floor(index / 8) + 1);
+    });
+    for (const id of [0, -1, 2.5, NaN, Infinity]) expect(pageOfSlot(id)).toBeNull();
     expect(pageOfSlot("auto")).toBe(1);
     expect(pageOfSlot(6)).toBe(1);
     expect(pageOfSlot(7)).toBe(2);
