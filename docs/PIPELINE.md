@@ -1,44 +1,36 @@
-# Pipeline d'assets — Documentation
+# Convertir les fichiers du jeu
 
-## Vue d'ensemble
+La commande `npm run pipeline` prépare les images, les sons et les scripts de l’édition PC de 2012. Elle écrit un manifeste dans `public/assets/` et un rapport dans `.pipeline-work/`. Conservez les originaux dans un dossier séparé.
 
-Le pipeline convertit les assets du jeu original (PC 2012, KiriKiri/KAG3) en fichiers compatibles web. Il ne **génère ni ne distribue** d'assets sous copyright — l'utilisateur doit fournir ses propres fichiers extraits du jeu.
+## Choisir les outils
 
-## Prérequis
+Installez Node.js 22 puis exécutez `npm ci` à la racine du dépôt. Les autres outils dépendent de vos fichiers.
 
-| Outil | Rôle | Requis ? |
-|---|---|---|
-| Node.js ≥ 18 | Exécution du pipeline | ✅ Oui |
-| `tsx` (installé via npm) | Exécution des scripts TypeScript | ✅ Oui (devDep) |
-| Extracteur XP3 (`xp3extract`, `krkrExtract`, GARbro CLI, script Python…) | Extraction des archives `.xp3` | ✅ Si `--input` contient des `.xp3` (prérequis externe, non fourni) |
-| Convertisseur TLG (`tlg2png` + `cwebp`, ou convertisseur TLG→WebP) | Conversion `.tlg` → `.webp` | ⬚ Recommandé pour WebP ; sans lui, décodeur intégré → `.png` (`TLG0.0`/`TLG5` seulement) |
-| `ffmpeg` | Conversion audio `.wav` → **Opus/Ogg** (96 kbps stéréo / 64 kbps mono) ou AAC `.m4a` (repli Safari) | ⬚ Recommandé : activé **automatiquement** s'il est présent dans le PATH (sans lui, les `.wav` sont copiés tels quels) |
+| Fichiers disponibles | Outil à prévoir |
+|---|---|
+| Archives XP3 | Un extracteur compatible KiriKiri. Si vous utilisez une interface graphique, extrayez les archives avant de lancer la conversion. |
+| Images TLG0.0 ou TLG5 | Le décodeur intégré produit des PNG. Pour obtenir du WebP, indiquez un convertisseur avec `--tlg-cmd`. |
+| Images TLG6 | Un convertisseur externe compatible avec ce format. |
+| Sons WAV | FFmpeg convertit les sons en Opus/Ogg quand il est disponible. Sinon, le programme conserve les WAV. |
 
-> Les outils externes sont appelés par des **gabarits de commande** (`{in}` et
-> `{out}` remplacés argument par argument, sans shell) : adaptez-les à votre
-> extracteur/convertisseur. Un extracteur en GUI (krkrExtract) se lance une fois
-> à la main ; passez ensuite le dossier extrait à `--input` (sans `--xp3-cmd`).
->
-> Les outils optionnels sont des **wrappers** : le pipeline les appelle s'ils sont
-> fournis, sinon il se rabat sur la copie/décodage intégré et le signale.
+## Extraire et convertir
 
-## Parcours complet E1 (de l'archive au jouable)
-
-Il faut posséder une copie du jeu PC 2012 ; le dépôt ne contient aucun asset.
+Pour des fichiers déjà extraits, suivez le [guide de démarrage](../README.md#jouer).
+Pour automatiser l’extraction, remplacez les noms d’outils dans cet exemple et adaptez l’ordre de leurs arguments. Le programme remplace `{in}` et `{out}` par les chemins d’entrée et de sortie, sans passer par un interpréteur de commandes.
 
 1. **Extraire et convertir les assets** (`.xp3` → fichiers bruts → assets web +
    manifest) en une commande :
 
    ```bash
    npm run pipeline -- \
-     --input ./jeu \
+     --input ../jeu \
      --output ./public/assets \
      --work .pipeline-work \
      --xp3-cmd "<extracteur> {in} {out}" \
      --tlg-cmd "<convertisseur TLG→WebP> {in} {out}"
    ```
 
-   - `./jeu` contient les archives (`data.xp3`, `bg.xp3`, …) **ou** les fichiers
+   - `../jeu` contient les archives (`data.xp3`, `bg.xp3`, …) **ou** les fichiers
      déjà extraits (dans ce cas, omettre `--xp3-cmd`).
    - L'extraction va dans `<work>/extracted/<archive>/`, puis le pipeline
      inventorie, convertit et écrit `public/assets/asset-manifest.json`.
@@ -63,8 +55,8 @@ Il faut posséder une copie du jeu PC 2012 ; le dépôt ne contient aucun asset.
 2. **Générer les tables** (non couvertes par `npm run pipeline`) :
 
    ```bash
-   # main.gc se trouve dans data.xp3 (dossier others/) une fois l'archive extraite
-   npm run chain -- <chemin/main.gc> public/assets
+   # Adaptez le chemin au dossier produit par votre extracteur.
+   npm run chain -- ".pipeline-work/extracted/data/others/main.gc" public/assets
    npm run timelines -- public/assets
    ```
 

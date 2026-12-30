@@ -29,8 +29,6 @@ export default defineConfig({
     baseURL: "http://localhost:5174",
     trace: "on-first-retry",
   },
-  // Firefox est configuré pour préparer #94 (« Chrome et Firefox récents »). La CI n'exécute que
-  // chromium (voir .github/workflows/ci.yml) tant que la couverture Firefox n'y est pas stabilisée.
   projects: [
     {
       name: "chromium",
@@ -39,8 +37,6 @@ export default defineConfig({
     {
       name: "firefox",
       use: { browserName: "firefox" },
-      // Depuis #257, le focus programmatique en modalité clavier reçoit un anneau de repli
-      // (`src/ui/focus-modality.ts` + `data-focus-ring`) : plus aucune exclusion de test côté Firefox.
     },
   ],
   webServer: {

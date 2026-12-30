@@ -1,13 +1,6 @@
-# État audio — BGM, voix et sons d'ambiance
+# Musique, voix et effets sonores
 
-> Issue de suivi : **#355** (2026-11-11). Diagnostic sur **assets réels non commités** ; aucun fichier audio du jeu
-> n'est stocké dans le dépôt. Ce document décrit l'état constaté, les causes et la procédure pour fournir les
-> voix si le propriétaire possède le remaster.
-
-## Résumé
-
-Le propriétaire signale « pas de musique de fond, pas de voix, pas de sons d'ambiance ». Diagnostic du
-2026-11-11 : les trois symptômes ont des causes **distinctes**.
+L’édition PC de 2012 contient les musiques et les effets sonores. Les voix proviennent du remaster. Le tableau résume les vérifications du 11 novembre 2026 sur une installation locale (#355).
 
 | Élément | État | Cause |
 |---|---|---|
@@ -67,7 +60,7 @@ jq -r '.audio | keys[]' public/assets/asset-manifest.json | grep -E '^(bgm101|ty
 > **statique** des scripts donne un total différent (branches non exécutées, scripts non chargés) : la trace
 > est la référence, et un recomptage dépend de la version du patch Moon-Trad installé.
 
-### Procédure — fournir les voix (si le propriétaire possède le remaster)
+### Procédure — fournir les voix (avec une copie du remaster)
 
 1. **Extraire les voix du remaster** (Switch/PS4/Steam — format et outils propres au remaster, non couverts par
    le pipeline actuel) vers un dossier **local hors dépôt**, par exemple `~/mahoyo-voix/`.

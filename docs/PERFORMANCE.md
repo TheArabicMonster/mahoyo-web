@@ -91,7 +91,7 @@ Le rapport JSON complet (métriques + budgets + statut de chaque contrôle) est 
 
 ## Budgets `scene-ready` (#375, PERF-09)
 
-Les seuils du plan [`PERF_PLAN_OPUS.md`](PERF_PLAN_OPUS.md) (§1) sont formalisés dans
+Les seuils du plan [`PLAN_PERFORMANCE.md`](PLAN_PERFORMANCE.md) (§1) sont formalisés dans
 [`tools/perf-budgets.ts`](../tools/perf-budgets.ts) (`PERF_SCENE_BUDGETS`) et vérifiés par
 `npm run perf` à partir du rapport du banc `npm run perf:scenes`
 ([`PERF_BENCH.md`](PERF_BENCH.md)) :
@@ -176,7 +176,7 @@ peuvent être surveillés à chaque PR sans coût (quelques secondes, aucun navi
 - Pas de Lighthouse (pas de nouvelle dépendance lourde) : les métriques utiles sont lues via la
   Performance API dans Chromium.
 
-## Sonde `?perf=1` (mesures chez le propriétaire)
+## Sonde `?perf=1` (mesures locales)
 
 Pour mesurer sur l'appareil réel sans console (marqueurs boot/attente/audio, bouton
 « Copier le rapport perf »), ouvrir :

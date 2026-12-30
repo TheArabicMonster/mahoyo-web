@@ -66,9 +66,7 @@ const GUTTER_TRACKS = 6;
 
 type Resolved = Required<FlowLayoutOptions>;
 
-// ---------------------------------------------------------------------------
 // Utilitaires
-// ---------------------------------------------------------------------------
 
 function round(v: number): number {
   return Math.round(v * 100) / 100;
@@ -103,9 +101,7 @@ function mean(values: number[]): number {
   return sum / values.length;
 }
 
-// ---------------------------------------------------------------------------
 // Mise en page d'un groupe
-// ---------------------------------------------------------------------------
 
 type GroupLocal = {
   /** Largeur du contenu (sans marge). */
@@ -127,7 +123,7 @@ function layoutGroup(members: number[], pairs: ReadonlyArray<readonly [number, n
   const local = new Map<number, number>();
   members.forEach((g, i) => local.set(g, i));
 
-  // --- 1. Cycles : un parcours en profondeur repère les arêtes qui remontent. ---
+  // Cycles : un parcours en profondeur repère les arêtes qui remontent.
   const outAdj: number[][] = members.map(() => []);
   const hasPred = new Array<boolean>(n).fill(false);
   for (const [a, b] of pairs) {
@@ -173,7 +169,7 @@ function layoutGroup(members: number[], pairs: ReadonlyArray<readonly [number, n
     dag.push([from, to]);
   }
 
-  // --- 2. Niveaux par plus long chemin (Kahn, file FIFO déterministe). ---
+  // Niveaux par plus long chemin (Kahn, file FIFO déterministe).
   const dagOut: number[][] = members.map(() => []);
   const indeg = new Array<number>(n).fill(0);
   for (const [u, v] of dag) {
@@ -192,7 +188,7 @@ function layoutGroup(members: number[], pairs: ReadonlyArray<readonly [number, n
   }
   const levelCount = n === 0 ? 0 : Math.max(...level) + 1;
 
-  // --- 3. Éléments : nœuds, puis nœuds factices des arêtes longues. ---
+  // Éléments : nœuds, puis nœuds factices des arêtes longues.
   const itemLevel: number[] = [...level];
   const itemWidth: number[] = new Array<number>(n).fill(o.nodeWidth);
   const ups: number[][] = members.map(() => []);
@@ -218,7 +214,7 @@ function layoutGroup(members: number[], pairs: ReadonlyArray<readonly [number, n
   const itemCount = itemLevel.length;
   const isDummy = (item: number): boolean => item >= n;
 
-  // --- 4. Ordre initial : parcours en profondeur depuis les sources. ---
+  // Ordre initial : parcours en profondeur depuis les sources.
   const seq = new Array<number>(itemCount).fill(-1);
   let counter = 0;
   for (let s = 0; s < itemCount; s++) {
@@ -239,7 +235,7 @@ function layoutGroup(members: number[], pairs: ReadonlyArray<readonly [number, n
   const refreshPos = (row: number[]): void => row.forEach((item, i) => (pos[item] = i));
   rows.forEach(refreshPos);
 
-  // --- 5. Ordre dans les niveaux : barycentres, meilleur résultat conservé. ---
+  // Ordre dans les niveaux : barycentres, meilleur résultat conservé.
   const crossings = (): number => {
     let total = 0;
     for (let l = 0; l + 1 < levelCount; l++) {
@@ -281,7 +277,7 @@ function layoutGroup(members: number[], pairs: ReadonlyArray<readonly [number, n
     refreshPos(rows[l]!);
   }
 
-  // --- 6. Abscisses : tassement centré, puis lissage vers la moyenne des voisins. ---
+  // Abscisses : tassement centré, puis lissage vers la moyenne des voisins.
   const x = new Array<number>(itemCount).fill(0);
   const sep = (a: number, b: number): number => (isDummy(a) || isDummy(b) ? DUMMY_GAP : o.gapX);
   const rowExtent = (row: number[]): number => {
@@ -334,7 +330,7 @@ function layoutGroup(members: number[], pairs: ReadonlyArray<readonly [number, n
   }
   for (let item = 0; item < itemCount; item++) x[item] = x[item]! - minX;
 
-  // --- 7. Tracés : couloirs entre niveaux, une piste par segment horizontal qui se chevauche. ---
+  // Tracés : couloirs entre niveaux, une piste par segment horizontal qui se chevauche.
   const rowTop = (l: number): number => l * (o.nodeHeight + o.gapY);
   const rowBottom = (l: number): number => rowTop(l) + o.nodeHeight;
   type Piece = { chain: number; k: number; lo: number; hi: number };
@@ -389,9 +385,7 @@ function layoutGroup(members: number[], pairs: ReadonlyArray<readonly [number, n
   };
 }
 
-// ---------------------------------------------------------------------------
 // Mise en page globale
-// ---------------------------------------------------------------------------
 
 type GroupInfo = {
   id: string;

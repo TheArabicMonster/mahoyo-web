@@ -1,16 +1,10 @@
-# Plan perf v2 — réduire encore les temps de chargement (revue Opus 5.5)
+# Temps de chargement après les premières optimisations
 
-> Demande du propriétaire (2026-11-12) : « les temps de chargement sont encore trop longs, redemande à Opus un plan pour améliorer ça. »
-> Contexte : plan v1 [`PERF_PLAN_OPUS.md`](PERF_PLAN_OPUS.md) partiellement livré (#360, #361, #362, #367, #368, #372, #373, #374, #375).
-> Mesures locales du build courant (Chromium, assets réels, `vite preview`) : chargement initial 422 ms ; 23 images, `scene-ready` p50 50,9 ms / p95 67,1 ms ; cache décodé 71,9 Mo ; transferts de session 7,5 Mo dominés par des **SE WAV** (3,07 Mo, 1,34 Mo…) et `title_background.png` (1,19 Mo).
+Le 12 novembre 2026, après une partie du [premier plan](PLAN_PERFORMANCE.md), le lecteur démarrait en 422 ms sous Chromium avec `vite preview`. Sur 23 images, la médiane de `scene-ready` atteignait 50,9 ms et le 95ᵉ centile 67,1 ms. Le cache décodé occupait 71,9 Mo. Les sons WAV et le fond de l’écran titre représentaient l’essentiel des 7,5 Mo transférés.
 
-# Plan perf v2 : chargements encore trop longs
+## 0. Interpréter les mesures
 
-L'écriture de `docs/PERF_PLAN_V2_OPUS.md` a été refusée, donc le plan est ci-dessous. Je n'ai rien commité ni créé comme issue. Les gains chiffrés sont des estimations tant que le propriétaire n'a pas mesuré chez lui.
-
-## 0. Ce que montrent le code et les mesures
-
-En local, le rendu des scènes est déjà presque au minimum possible. Sur les 50,9 ms du p50 `scene-ready`, environ 33 ms viennent des deux `requestAnimationFrame` du marqueur `painted` à 60 Hz. Le décodage ne pèse qu'environ 15 à 20 ms. La plainte vient donc d'ailleurs :
+À 60 Hz, deux appels à `requestAnimationFrame` représentent environ 33 ms. Il reste 15 à 20 ms pour le décodage et les autres opérations. Ces mesures locales ne suffisent pas à expliquer les attentes sur un autre appareil.
 
 | Cause probable | Indice | Où |
 |---|---|---|
@@ -21,9 +15,9 @@ En local, le rendu des scènes est déjà presque au minimum possible. Sur les 5
 
 Une correction sur ton constat : **les 60 BGM sont déjà en OGG** (259 Mo). Seuls les SE sont en WAV.
 
-## 1. Mesurer chez le propriétaire
+## 1. Mesurer sur l’appareil de lecture
 
-**Où mesurer.** Jamais avec `npm run dev`. Une mesure en `vite preview` local sert de référence sans réseau. La mesure principale se fait **sur l'URL et l'appareil qu'il utilise vraiment**. Si `vite preview` est fluide chez lui et que l'URL distante est lente, la cause est le réseau ou la taille des fichiers.
+Comparez la même version compilée sur `vite preview` et à l’adresse de lecture habituelle. Un écart important justifie d’examiner les transferts réseau.
 
 **Protocole (environ 15 min) :**
 1. Noter l'URL, l'appareil, le navigateur et le réseau (avec un speedtest).
@@ -120,7 +114,7 @@ Une correction sur ton constat : **les 60 BGM sont déjà en OGG** (259 Mo). Seu
 | Clic pendant l'attente | Coupure franche vers B quand elle est prête, jamais un fondu vers du vide |
 
   C'est fidèle à KAG : KiriKiri ne lance jamais `trans` avant que l'image soit chargée.
-- **C3 (optionnel, P3)** : miniature floue de 32×18 pour les réseaux lents, désactivable. **Je déconseille** de commencer le fondu avec l'image précédente puis de basculer : un fondu de A vers A ne se voit pas, et la bascule casse la courbe du fondu.
+- **C3 (optionnel, P3)** : miniature floue de 32×18 pour les réseaux lents, désactivable. Éviter de commencer le fondu avec l'image précédente puis de basculer : un fondu de A vers A ne se voit pas, et la bascule casse la courbe du fondu.
 - **C4** : appliquer la même politique aux `fg`, `chgfg`, `partbg` et `ev` dont `time > 0`, en attendant toutes les images du bloc avec `Promise.all`.
 
 **D. Précharger par lots de script**
@@ -178,7 +172,7 @@ Une correction sur ton constat : **les 60 BGM sont déjà en OGG** (259 Mo). Seu
 
 **Ordre recommandé** :
 1. V2-01 et V2-02.
-2. Faire mesurer le propriétaire.
+2. Mesurer sur l’appareil de lecture.
 3. V2-03 et V2-04.
 4. V2-05.
 5. V2-06 et V2-07.
@@ -187,16 +181,9 @@ Une correction sur ton constat : **les 60 BGM sont déjà en OGG** (259 Mo). Seu
 
 Si sa mesure montre que l'attente se situe surtout au démarrage, passer V2-09 juste après V2-03.
 
-## 6. Ce qu'il faut demander au propriétaire
+## 6. Données à relever
 
-1. L'URL utilisée, et où sont hébergés les assets (serveur perso, tunnel, LAN, `vite preview`). L'appareil, le navigateur et sa version, iOS en particulier.
-2. Le réseau utilisé, avec un speedtest (débit et ping).
-3. Où il attend : au lancement, sur l'écran titre, au premier texte, aux changements de fond ou au démarrage des sons. Et si c'est toujours ou seulement la première fois.
-4. Le rapport de la section 1, en passe froide puis chaude, avec les numéros de page.
-5. S'il accepte une image floue de moins d'une seconde sur réseau lent (V2-13).
-6. S'il a `ffmpeg` et `cwebp`/`sharp` sur la machine qui lance le pipeline.
-
-Si tu autorises l'écriture, j'enregistre ce plan dans `docs/PERF_PLAN_V2_OPUS.md`. Je peux aussi créer les issues V2-01 à V2-13 sur le Kanban.
+Notez le navigateur, l’appareil, le type de réseau, les outils de conversion disponibles et les moments où la lecture ralentit. Comparez les rapports à froid et à chaud pour les mêmes pages. Retirez les adresses privées et les chemins locaux avant de partager les mesures.
 
 ## Mise à jour (#397, 2026-11-12) — diagnostic corrigé, double tampon conservé
 

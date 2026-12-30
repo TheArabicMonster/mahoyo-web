@@ -1,11 +1,3 @@
-/**
- * Logique pure du contrôle « aucun asset commité ».
- *
- * La fonction prend une liste de chemins (fichiers trackés par git) et une
- * allowlist, et retourne les chemins qui portent une extension d'asset sans
- * être explicitement autorisés.
- */
-
 import { existsSync, readFileSync, readdirSync, statSync } from "fs";
 import { join } from "path";
 
@@ -17,10 +9,16 @@ export const ASSET_EXTENSIONS = [
   ".xp3",
   ".sar",
   ".ks",
+  ".ksc",
+  ".gc",
+  ".tjs",
   // Audio
   ".ogg",
   ".mp3",
   ".wav",
+  ".m4a",
+  ".opus",
+  ".aac",
   // Images web
   ".png",
   ".webp",
@@ -51,7 +49,7 @@ export interface Violation {
   /** Extension d'asset détectée (vide pour un lien symbolique, une violation d'empreinte ou de binaire). */
   extension: string;
   /** Motif : lien symbolique suivi, extension interdite (défaut), contenu modifié, ou gros binaire hors liste. */
-  reason?: "symlink" | "extension" | "hash" | "binary";
+  reason?: "symlink" | "directory" | "extension" | "hash" | "binary";
   /** Précision pour le message (ex. taille du binaire). */
   detail?: string;
 }
@@ -187,20 +185,20 @@ export function getAssetExtension(path: string): string | null {
   return null;
 }
 
-/** Liste les violations : fichiers trackés ayant une extension d'asset et
- *  absents de l'allowlist. */
 export function findAssetViolations(
   files: readonly string[],
   allowlist: ReadonlySet<string>,
 ): Violation[] {
-  return files
-    .filter((file) => !allowlist.has(file))
-    .map((file): Violation | null => {
-      const extension = getAssetExtension(file);
-      if (!extension) return null;
-      return { path: file, extension };
-    })
-    .filter((v): v is Violation => v !== null);
+  const violations: Violation[] = [];
+  for (const path of files) {
+    if (allowlist.has(path)) continue;
+    const extension = getAssetExtension(path);
+    if (extension) violations.push({ path, extension });
+    else if (path.startsWith(`${ASSETS_DIR}/`)) {
+      violations.push({ path, extension: "", reason: "directory" });
+    }
+  }
+  return violations;
 }
 
 /**
@@ -219,6 +217,7 @@ export function findTrackedAssetSymlinks(entries: readonly TrackedEntry[]): Viol
 }
 
 function describe(v: Violation): string {
+  if (v.reason === "directory") return "dossier réservé aux fichiers du jeu";
   if (v.reason === "symlink") return "lien symbolique suivi par git";
   if (v.reason === "hash") return `contenu modifié : ${v.detail ?? ""}`.trim();
   if (v.reason === "binary") return `gros binaire hors liste, ${v.detail ?? ""}`.trim();

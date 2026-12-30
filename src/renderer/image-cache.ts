@@ -1,5 +1,5 @@
 /**
- * Cache d'images **décodées** borné en octets (PERF-05 / #368, docs/PERF_PLAN_OPUS.md §3.B).
+ * Cache d'images **décodées** borné en octets (PERF-05 / #368, docs/PLAN_PERFORMANCE.md §3.B).
  *
  * Une `HTMLImageElement` référencée garde son décodage : une image déjà décodée peut être
  * réaffichée sans re-décodage (le navigateur peut sinon libérer le décodage entre deux scènes).

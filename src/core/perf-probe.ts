@@ -1,5 +1,5 @@
 /**
- * Sonde de performance « scene-ready » (PERF-01 / #360, docs/PERF_PLAN_OPUS.md §1).
+ * Sonde de performance « scene-ready » (PERF-01 / #360, docs/PLAN_PERFORMANCE.md §1).
  *
  * Instrumentation **désactivée par défaut** : sans `?perf=1` dans l'URL, ce module ne pose aucun
  * marqueur, aucun `PerformanceObserver` et n'écrit rien sur `window` : il renvoie un objet no-op

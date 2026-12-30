@@ -1,6 +1,7 @@
-# Dépendances — sans barre finale : ignore le dossier ET le lien symbolique
-# `node_modules` des worktrees d'agents (#265).
+# Dépendances et extensions locales
 node_modules
+/.dsh-created-plugins/
+/.dsh-plugins/
 
 # Build
 dist/
@@ -26,7 +27,15 @@ npm-debug.log*
 .vscode/
 *.swp
 
-# ⚠️ Assets originaux du jeu — JAMAIS commités
+# Fichiers locaux du jeu
+/jeu/
+*.ks
+*.ksc
+*.gc
+*.tjs
+*.m4a
+*.ogg
+*.wav
 tools/input/
 playdata/
 # Sans barre finale : ignore le dossier ET un lien symbolique public/assets (issue #239).

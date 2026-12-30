@@ -1,9 +1,6 @@
-# Design system du HUD (extrait du jeu d'origine)
+# Conception de l’interface
 
-Ce document fixe le langage visuel de l'interface de *Mahoutsukai no Yoru* (version PC 2012, patch FR) pour que
-chaque écran du port web reste cohérent. Il est assez précis pour qu'un agent implémente un nouvel écran **sans voir
-la vidéo**. Les mesures viennent du walkthrough fourni par l'utilisateur (voir
-[`ANALYSE_HUD_ORIGINAL.md`](ANALYSE_HUD_ORIGINAL.md), §1) ; chaque valeur est un fait mesuré, pas un asset.
+Les dimensions, les couleurs et les durées proviennent de [l’analyse de l’édition PC de 2012](ANALYSE_HUD_ORIGINAL.md) avec le patch français.
 
 > Règle de dépôt : aucune image du jeu n'est commitée. Les ornements et cadres sont **décrits** et renvoient aux clés
 > du manifeste d'assets de l'utilisateur (`public/assets/asset-manifest.json`, `images`). Un écran doit fonctionner

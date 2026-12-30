@@ -1,29 +1,13 @@
-# CI et train de vagues (`v1.1` → `main`)
+# Intégration continue
 
-Ce document décrit le flux de livraison **« SHIP v2 »** (#371) : objectif **15-30 min** entre une PR
-verte et `main`, au lieu de 40-90 min. Le coût était dominé par l'e2e (~9-12 min/navigateur) et par
-l'orchestration manuelle ; la CI filtre désormais les jobs par chemins, shard l'e2e et une gate
-légère protège `main`.
-
-## Flux
-
-```
-PR (feature/fix/docs) ──CI filtrée──▶ merge dans v1.1 (branche d'intégration)
-                                             │
-                          push v1.1 ────────┤ e2e shardé obligatoire (porte)
-                                             ▼
-                                   merge-train (toutes les 45 min) :
-                                   v1.1 en avance + CI tête v1.1 verte
-                                             ▼
-                                           main (gate légère : build-and-test + pwa si chemins)
-```
+GitHub Actions vérifie chaque PR vers `main` ou `v1.1`. Le job `build-and-test` lance les contrôles du dépôt, compile le lecteur et teste la lecture avec des données fictives. Les autres vérifications dépendent des fichiers modifiés et de la branche.
 
 | Élément | Fichier |
 |---|---|
 | CI des PR / pushs | `.github/workflows/ci.yml` |
 | e2e complet la nuit / sur tag | `.github/workflows/e2e-nightly.yml` |
 | Train `v1.1` → `main` | `.github/workflows/merge-train.yml` |
-| Configuration Playwright (projets, `grepInvert`) | `playwright.config.ts` |
+| Configuration Playwright (Chromium et Firefox) | `playwright.config.ts` |
 
 ## Filtres de chemins (`ci.yml`, job `changes`)
 
@@ -48,7 +32,7 @@ Conséquences :
 | Push `v1.1` | `changes` + `build-and-test` + **e2e shardé obligatoire** + `pwa` si chemins PWA |
 | Push `main` | `changes` + `build-and-test` seul (+ `pwa` si chemins PWA) — **e2e non bloquant** |
 
-## E2E local sans risque pour les assets du propriétaire (#417)
+## Isoler les fichiers de test
 
 Les placeholders e2e sont générés dans un **dossier isolé** `<tmp>/mahoyo-e2e-assets` (surchargeable
 par `MAHOYO_E2E_ASSETS`) et **jamais** dans `public/assets` : la config Playwright y pointe le
@@ -130,47 +114,10 @@ après le merge, `v1.1` n'est plus en avance, la prochaine exécution est un no-
 > à la main avec `gh workflow run merge-train.yml --ref v1.1` (ou depuis l'onglet Actions en
 > sélectionnant la branche).
 
-## Automerge des PR
+## Suivre une PR
 
-Le dépôt a `allow_auto_merge=true` et `main` n'est pas protégée. Une fois la CI de la PR verte
-(`build-and-test` + jobs conditionnels), le merge se fait avec :
+Consultez les résultats dans l’onglet Actions ou avec `gh pr checks NUMÉRO --watch`. Pour une PR qui modifie seulement la documentation, les tests navigateur peuvent être ignorés. Relancer la CI conserve le même filtre. Utilisez `npm run test:e2e` pour exécuter la suite localement.
 
-```bash
-gh pr merge <numéro> --auto --merge        # merge automatique dès que les checks requis sont verts
-gh pr merge <numéro> --merge               # merge immédiat (si checks verts)
-```
+Si un seul groupe de tests échoue, consultez les rapports Playwright de ce groupe. Pour reproduire le premier groupe Chromium, lancez `npm run test:e2e -- --project=chromium --shard=1/2`.
 
-Les PR ciblent `v1.1` (branche d'intégration) ; le train promeut `v1.1` → `main`. Un humain peut
-toujours :
-
-```bash
-gh workflow run merge-train.yml            # forcer un passage du train
-gh workflow run e2e-nightly.yml            # forcer la suite e2e complète
-gh pr checks <numéro> --watch              # suivre les checks
-```
-
-## Budgets de durée CI (#371)
-
-| Gate | Cible | Mesure de référence |
-|---|---|---|
-| `build-and-test` | **≤ 3 min** | ~2 min (gates existants : lint, assets, marqueurs, build, tests, full read, audit) |
-| e2e **par shard** | **≤ 6 min** | ~3-4 min (shard = moitié de la suite, installation du navigateur incluse) |
-| Gate `main` (push) | **≤ 4 min** | `changes` + `build-and-test` (~2 min) + pwa si chemins PWA |
-
-Les budgets de bundle, les budgets `scene-ready` (#375, mesure locale via `npm run perf:scenes`,
-non bloquants) et la mesure locale restent dans [`PERFORMANCE.md`](PERFORMANCE.md) et
-[`tools/perf-budgets.ts`](../tools/perf-budgets.ts) ; les budgets ci-dessus sont des durées de
-workflow, suivies dans l'onglet Actions.
-
-## Dépannage
-
-- **PR docs : `e2e`/`pwa` skippés** — normal (filtre de chemins). Pour forcer un run complet sur une
-  PR : ajouter un label ? Non — relancer le workflow ne change pas le diff ; forcer en local
-  (`npm run test:e2e`) ou pousser un changement de chemin surveillé (ex. toucher
-  `playwright.config.ts`).
-- **Push `v1.1` sans e2e** — impossible : la condition force l'e2e sur `refs/heads/v1.1`.
-- **Train ne merge pas** — lire le `::notice::` du job : soit aucune avance, soit la CI de tête
-  `v1.1` n'est pas verte au sha courant (attendre la fin du run puis relancer
-  `workflow_dispatch`).
-- **Shard rouge isolé** — les artefacts du shard concerné contiennent `test-results/` et
-  `playwright-report/` ; rejouer localement `npm run test:e2e -- --project=chromium --shard=1/2`.
+Les [budgets de performance](PERFORMANCE.md) concernent le lecteur. La durée des tâches de CI dépend aussi des machines disponibles sur GitHub Actions.

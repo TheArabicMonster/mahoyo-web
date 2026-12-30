@@ -75,9 +75,7 @@ export function choiceLabelLines(label: string): string[] {
     .filter((line) => line !== "");
 }
 
-// ---------------------------------------------------------------------------
 // Mise en page
-// ---------------------------------------------------------------------------
 
 export type FlowPoint = { x: number; y: number };
 
