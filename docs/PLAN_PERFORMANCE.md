@@ -1,6 +1,6 @@
 # Plan pour réduire la latence entre les scènes de Mahoyo
 
-J'ai d'abord comparé ton état des lieux au code. Quatre points changent les priorités :
+Ce diagnostic précède les premières optimisations. Les valeurs ci-dessous décrivent la version étudiée. Voir les [mesures suivantes](PLAN_PERFORMANCE_V2.md) et les [budgets actuels](PERFORMANCE.md).
 
 | Constat | Où | Conséquence |
 |---|---|---|
@@ -80,7 +80,7 @@ Le vrai goulot dépend de l'endroit où sont les assets :
 **B. Cache d'images décodées en LRU, plafonné en octets.**
 - Clé = URL, valeur = `HTMLImageElement` déjà décodé. Coût estimé à `w×h×4` grâce à `image-dimensions.json`.
 - Plafond : 192 Mo sur desktop, 64 Mo sur iOS et quand `navigator.deviceMemory` vaut 4 ou moins.
-- Je déconseille un LRU d'`ImageBitmap` ou d'`OffscreenCanvas` : ce n'est utile qu'avec un rendu canvas. En DOM, cela doublerait la mémoire sans rien gagner.
+- Éviter un cache LRU d'`ImageBitmap` ou d'`OffscreenCanvas` : ce n'est utile qu'avec un rendu canvas. En DOM, cela doublerait la mémoire sans rien gagner.
 
 **C. Lookahead complet.**
 - Ajouter `runtime.peekAssets(budget)` côté `src/kag/` (à vérifier : il faut que le runtime expose sa position et le programme parsé).
@@ -151,6 +151,4 @@ Le vrai goulot dépend de l'endroit où sont les assets :
 
 En une journée, les n° 3, 4 (version minimale) et le réglage de `fetchPriority` devraient supprimer l'essentiel de l'inconfort signalé en local. La conversion WebP compte surtout si les assets sont servis à distance.
 
-Les pourcentages de gain sont des **estimations à confirmer** par la référence du n° 2. Je n'ai pas encore fait tourner de mesure sur les vrais assets.
-
-Veux-tu que je crée ces issues sur le Kanban (une issue par tâche, en français, avec priorités p0 à p2) ? Je peux aussi commencer directement par les n° 1 et 2 sur une branche `feat/perf-scene-ready`.
+Les gains annoncés sont des estimations à vérifier sur les fichiers du jeu.

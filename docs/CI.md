@@ -7,7 +7,7 @@ GitHub Actions vérifie chaque PR vers `main` ou `v1.1`. Le job `build-and-test`
 | CI des PR / pushs | `.github/workflows/ci.yml` |
 | e2e complet la nuit / sur tag | `.github/workflows/e2e-nightly.yml` |
 | Train `v1.1` → `main` | `.github/workflows/merge-train.yml` |
-| Configuration Playwright (projets, `grepInvert`) | `playwright.config.ts` |
+| Configuration Playwright (Chromium et Firefox) | `playwright.config.ts` |
 
 ## Filtres de chemins (`ci.yml`, job `changes`)
 
@@ -32,7 +32,7 @@ Conséquences :
 | Push `v1.1` | `changes` + `build-and-test` + **e2e shardé obligatoire** + `pwa` si chemins PWA |
 | Push `main` | `changes` + `build-and-test` seul (+ `pwa` si chemins PWA) — **e2e non bloquant** |
 
-## E2E local sans risque pour les assets du propriétaire (#417)
+## Isoler les fichiers de test
 
 Les placeholders e2e sont générés dans un **dossier isolé** `<tmp>/mahoyo-e2e-assets` (surchargeable
 par `MAHOYO_E2E_ASSETS`) et **jamais** dans `public/assets` : la config Playwright y pointe le

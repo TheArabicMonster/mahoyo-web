@@ -1,16 +1,6 @@
-# Guide de captures — écrans complémentaires de l'original
+# Mesurer les écrans de l’édition PC
 
-Issue : **#187 (HUD-17)** — action du propriétaire, prérequis de **#213 (HUD-18, écran de choix)**.
-Document de référence : [`ANALYSE_HUD_ORIGINAL.md`](ANALYSE_HUD_ORIGINAL.md) §6 (15 points non vérifiables) et §4
-(écarts E10, E32, E33…).
-
-> **But** : obtenir du propriétaire, qui possède le jeu PC 2012, de courtes captures des écrans et
-> comportements que la vidéo d'analyse ne montre pas. L'agent en extrait ensuite des **mesures**
-> (positions, couleurs hex, durées, cadences) et met à jour la documentation **en texte uniquement**.
-> Aucune image, capture, ni texte du jeu n'est commité dans le dépôt.
-
-**Aucun merge n'est demandé au propriétaire** : il enregistre les captures, les dépose hors dépôt, et
-l'agent reprend ensuite la documentation (#187 étape 2) puis l'écran de choix (#213).
+Les relevés de l’issue #187 complètent [l’analyse du HUD](ANALYSE_HUD_ORIGINAL.md). Pour l’écran de choix (#213), commencez par le scénario 1. Conservez les captures sur votre machine et publiez uniquement les mesures.
 
 ## 1. Avant de commencer
 
@@ -39,15 +29,7 @@ l'agent reprend ensuite la documentation (#187 étape 2) puis l'écran de choix 
 | Audio | Activé (voix, sons, musique) ; pas de micro |
 | Langue | Interface en français (patch FR) |
 
-**Livraison** (au choix, jamais dans le dépôt) :
-
-1. **Joindre les fichiers** au fil de discussion de l'issue #187 (ou de la PR de documentation) — les
-   pièces jointes GitHub restent hors dépôt ; ou
-2. **Indiquer le chemin local** du dossier (ex. `/Users/<nom>/mahoyo-captures/`) si l'agent travaille sur
-   la même machine et peut les lire directement.
-
-Un simple index local (`INDEX.txt`) listant « fichier → scénario » suffit ; il ne doit contenir **aucun
-texte du jeu**, seulement vos descriptions.
+Rangez les captures hors du dépôt. Un index local peut associer chaque fichier à un numéro de scénario.
 
 ## 3. Ordre conseillé
 
@@ -215,31 +197,8 @@ Cocher chaque scénario une fois le fichier capturé et déposé hors dépôt. L
 
 **Minimum pour débloquer #213 : scénario 1 uniquement.**
 
-## 6. Ce qui se passe ensuite (étape agent)
+## 6. Consigner les mesures
 
-Après réception, l'agent :
+Conservez la résolution et la cadence d’origine. Relevez les positions dans le repère 1024 × 576, les couleurs, les durées et les courbes d’animation. Signalez les valeurs impossibles à mesurer.
 
-1. mesure sur les captures : positions relatives (repère 1024×576 du stage web), couleurs hex, durées,
-   cadences, courbes (échantillonnage image par image) ;
-2. met à jour [`ANALYSE_HUD_ORIGINAL.md`](ANALYSE_HUD_ORIGINAL.md) §4 (écarts E10, E32, E33…) et §6, et
-   [`DESIGN.md`](DESIGN.md) (§2 palette, §8 états, §11 tokens) **en texte et valeurs uniquement** ;
-3. re-classe explicitement en « non vérifiable » tout point qu'aucune capture ne permet de mesurer, avec
-   la raison ;
-4. ne commit **jamais** les fichiers de capture : ils restent locaux, et ne sont joints qu'au fil de
-   discussion/PR si nécessaire.
-
-## 7. À ne pas faire
-
-- Ne **pas** commiter de capture, recadrage, image, dialogue ou traduction du jeu dans le dépôt.
-- Ne **pas** coller de texte du jeu dans les commentaires/PR : décrire les écrans (positions, couleurs,
-  durées) suffit.
-- Ne **pas** saisir de données personnelles à l'écran.
-- Ne **pas** redimensionner/recadrer/compresser les fichiers avant envoi (l'agent a besoin de la
-  résolution native et de la cadence d'origine).
-
-## 8. Suivi
-
-- Issue action utilisateur : **#187** (HUD-17) — cette PR ne la ferme pas.
-- Écran de choix bloqué : **#213** (HUD-18) — débloqué dès réception du scénario 1.
-- Points d'analyse : [`ANALYSE_HUD_ORIGINAL.md`](ANALYSE_HUD_ORIGINAL.md) §6 (état « non vérifié » tant que
-  les captures ne sont pas traitées).
+Reportez uniquement les résultats chiffrés et les descriptions dans [l’analyse du HUD](ANALYSE_HUD_ORIGINAL.md) et le [guide de conception](DESIGN.md). Les pièces jointes des issues et des PR sont publiques. N’y déposez ni capture ni dialogue du jeu.

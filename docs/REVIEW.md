@@ -1,8 +1,6 @@
-# Mode revue : flags en jeu + lanceur `npm run review` (#400)
+# Signaler un défaut pendant la lecture
 
-Mode destiné au **propriétaire** : jouer au jeu et marquer les passages à problème (F2), puis
-envoyer une session JSON exploitable (script, position d'instruction, état scène, capture).
-Tout reste **local** (localStorage + IndexedDB) : aucun envoi réseau, aucun asset/texte commité.
+Le mode revue permet de marquer un passage avec F2 et de retrouver la scène, la position dans le script et une capture. Le navigateur conserve ces données dans localStorage et IndexedDB. Gardez les exports sur votre machine.
 
 ## Lancer : deux modes
 
@@ -12,7 +10,7 @@ Tout reste **local** (localStorage + IndexedDB) : aucun envoi réseau, aucun ass
 # Construit l'app, sert dist/ en local et ouvre un navigateur visible Playwright
 npm run review
 
-# Avec les assets réels locaux du propriétaire (public/assets, non commités)
+# Avec les fichiers locaux du jeu (public/assets, non commités)
 npm run review -- --assets /chemin/vers/public
 
 # Tester un déploiement existant (pas de build ni de serveur local)
@@ -115,7 +113,7 @@ ces fichiers. Les deux formats sont ignorés par git (`reports/`).
 - `reports/review-console.log` : journal continu console (warn/error), `pageerror` et réponses
   HTTP ≥ 400 (404 d'assets), sauf `--no-console-log`.
 
-Le propriétaire peut alors envoyer `reports/review-session.json` (captures incluses) pour l'analyse.
+Le fichier `reports/review-session.json` contient les captures. Ne le joignez pas à une issue publique.
 
 ### Si le lanceur termine avec 0 flag
 
