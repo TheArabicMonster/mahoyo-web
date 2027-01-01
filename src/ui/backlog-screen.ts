@@ -1,3 +1,4 @@
+import { h } from "./dom.js";
 import { t } from "@/ui/i18n.js";
 import type { BacklogEntry, PlayerCommands } from "@/ui/types.js";
 import "./backlog-screen.css";
@@ -37,13 +38,6 @@ export const PAGE_SCROLL_RATIO = 0.9;
 export const ARROW_SCROLL_LINES = 3;
 
 let nextId = 0;
-
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  if (cls) el.className = cls;
-  if (text !== undefined) el.textContent = text;
-  return el;
-}
 
 const ICONS = {
   up: "M6 15l6-6 6 6",

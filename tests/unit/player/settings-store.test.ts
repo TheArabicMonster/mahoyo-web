@@ -1,5 +1,5 @@
 import { createFakeStorage } from "../../fixtures/storage.js";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   DEFAULT_SETTINGS,
   createLocalSettingsStore,
@@ -112,4 +112,18 @@ describe("progression CG vue (HUD-15, #208)", () => {
     loaded.add("cg02");
     expect(await store.loadSeenCg()).toEqual(new Set(["cg01"]));
   });
+});
+
+it("conserve les réglages pour la session sans localStorage", async () => {
+  vi.stubGlobal("localStorage", undefined);
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const store = createLocalSettingsStore();
+    await store.saveRead(new Set(["demo"]));
+    expect(await store.loadRead()).toEqual(new Set(["demo"]));
+    expect(warn).toHaveBeenCalledOnce();
+  } finally {
+    warn.mockRestore();
+    vi.unstubAllGlobals();
+  }
 });

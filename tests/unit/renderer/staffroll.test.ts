@@ -67,7 +67,9 @@ describe("DomStageRenderer — crédits de fin (#286)", () => {
     await renderer.apply([event(state({ running: true }))], { instant: false, signal: sig() });
     const inner = root.querySelector(".mh-stage-staffroll-inner") as HTMLElement;
     expect(inner.style.transition).toContain("10000ms");
-    const waiting = renderer.waitFor("staffroll", undefined, sig());
+    const signal = sig();
+    const remove = vi.spyOn(signal, "removeEventListener");
+    const waiting = renderer.waitFor("staffroll", undefined, signal);
     let waitDone = false;
     void waiting.then(() => {
       waitDone = true;
@@ -75,6 +77,7 @@ describe("DomStageRenderer — crédits de fin (#286)", () => {
     vi.advanceTimersByTime(10000);
     for (let i = 0; i < 5; i++) await Promise.resolve();
     expect(waitDone).toBe(true);
+    expect(remove).toHaveBeenCalledWith("abort", expect.any(Function));
     expect(inner.style.transform).toBe("translateY(-5000px)");
   });
 

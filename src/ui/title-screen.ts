@@ -23,6 +23,7 @@
  * Entrée/Espace activent le bouton (natif), Échap = Back (sous-menu) ou retour au sous-menu (Archive).
  * Les entrées grisées restent atteignables (`aria-disabled`) et décrites par un texte masqué.
  */
+import { h } from "./dom.js";
 import { createArchiveView, type ArchiveView } from "./archive-view.js";
 import { t } from "./i18n.js";
 import type { GameLanguage, ScriptSummary } from "./types.js";
@@ -87,13 +88,6 @@ export type TitleScreen = {
   /** Vue affichée : menu principal, sous-menu Extra ou liste Archive. */
   readonly view: TitleView;
 };
-
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  el.className = cls;
-  if (text !== undefined) el.textContent = text;
-  return el;
-}
 
 function entry(label: string, id: string, run: () => void, cls = ""): HTMLButtonElement {
   const btn = h("button", `mh-ui-title-entry ${cls}`.trim(), label);

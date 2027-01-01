@@ -203,6 +203,7 @@ export async function warmUrlsInServiceWorker(
       controller.postMessage({ type: "WARM_ASSETS", urls: batch });
       sent += batch.length;
     } catch {
+      console.debug("Envoi du lot de préchargement au Service Worker interrompu.");
       break;
     }
     if (i + WARMUP_BATCH_SIZE < urls.length && gapMs > 0) {

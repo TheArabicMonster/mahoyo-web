@@ -9,6 +9,7 @@
  * Clavier : flèches (grille de `ARCHIVE_COLUMNS` colonnes), Début/Fin, Échap = Retour (stoppe la
  * propagation, pour que le titre ne referme pas aussi le sous-menu).
  */
+import { h } from "./dom.js";
 import { chapterLabel } from "./chapter-label.js";
 import { t } from "./i18n.js";
 import { NIGHT_CLASS } from "./night.js";
@@ -36,13 +37,6 @@ export type ArchiveView = {
   /** Focus sur le premier chapitre déverrouillé, sinon sur Retour. */
   focusFirst(): void;
 };
-
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  el.className = cls;
-  if (text !== undefined) el.textContent = text;
-  return el;
-}
 
 function icon(path: string): SVGSVGElement {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");

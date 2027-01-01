@@ -15,6 +15,7 @@
  * résolveur : le dépôt ne contient aucune image du jeu. Une clé absente ou verrouillée ne déclenche
  * aucune requête.
  */
+import { button, h } from "./dom.js";
 import { t } from "./i18n.js";
 import { NIGHT_CLASS } from "./night.js";
 import { UI_ASSET_KEYS } from "./ui-assets.js";
@@ -132,17 +133,6 @@ export type CgMode = {
   readonly selectedKey: string | null;
 };
 
-function h<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  cls: string,
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  el.className = cls;
-  if (text !== undefined) el.textContent = text;
-  return el;
-}
-
 function icon(path: string): SVGSVGElement {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
@@ -161,13 +151,6 @@ const ICONS = {
   zoomIn: "M5 12h14M12 5v14",
   lock: "M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3",
 };
-
-function button(cls: string, label: string, ariaLabel?: string): HTMLButtonElement {
-  const btn = h("button", cls, label);
-  btn.type = "button";
-  if (ariaLabel) btn.setAttribute("aria-label", ariaLabel);
-  return btn;
-}
 
 /** Colonnes effectives de la grille (fallback 4 hors mise en page). */
 function gridColumns(grid: HTMLElement): number {

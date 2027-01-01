@@ -13,6 +13,7 @@
  * Accessibilité (FLOW-07, #206) : flèches = scène voisine, `Entrée` = volet, `Home`/`End`, `Échap` = retour,
  * liste `<ul>` équivalente par chapitre (`.mh-flow-a11y`) et région `aria-live`.
  */
+import { h } from "./dom.js";
 import { choiceLabelLines, endingProgress, groupTitle } from "@/core/flow-graph.js";
 import type { FlowLayout, GraphNode, StoryGraph } from "@/core/flow-graph.js";
 import { layoutTree, TREE, type FlowBand, type TreeLayout } from "@/ui/flowchart-tree.js";
@@ -302,13 +303,6 @@ export function layoutOf(graph: StoryGraph): TreeLayout {
 }
 
 // DOM
-
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  if (cls) el.className = cls;
-  if (text !== undefined) el.textContent = text;
-  return el;
-}
 
 function s<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}, cls?: string): SVGElementTagNameMap[K] {
   const el = document.createElementNS(SVG_NS, tag);

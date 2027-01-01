@@ -1,3 +1,4 @@
+import { h } from "./dom.js";
 import { bindArrowNavigation } from "./arrow-nav.js";
 import { BROWSER_SHORTCUT_DEFINITIONS, cloneShortcuts, formatBinding, type ShortcutAction } from "@/core/shortcuts.js";
 import type { ConfirmOptions, GameLanguage, GameSettings, PlayerCommands, UIView } from "@/ui/types.js";
@@ -43,13 +44,6 @@ export interface ConfigScreen {
 }
 
 type El = HTMLElement;
-
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  if (cls) el.className = cls;
-  if (text !== undefined) el.textContent = text;
-  return el;
-}
 
 let nextScreenId = 0;
 

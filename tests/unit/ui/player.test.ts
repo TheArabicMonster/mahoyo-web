@@ -132,6 +132,10 @@ function setup(steps: Step[] = prologue as Step[], extra: Partial<PlayerDeps> = 
   const runtimes: ScriptedRuntime[] = [];
   const player = new Player({
     root: document.body,
+    loadChain: async () => null,
+    loadTimelines: async () => null,
+    loadLanguages: async () => new Map(),
+    loadGraph: async () => null,
     createStageRenderer: () => stage,
     createAudioPlayer: () => audio,
     createUIManager: () => ui,
@@ -165,6 +169,22 @@ async function start(ctx: ReturnType<typeof setup>) {
 }
 
 describe("Player", () => {
+  it("charge les langues sans attendre la fin du chargement des chronologies", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const languages = vi.fn(async () => new Map());
+    const timelines = vi.fn(async () => { await gate; return null; });
+    const ctx = setup(undefined, { loadLanguages: languages, loadTimelines: timelines });
+    current = ctx.player;
+    try {
+      await until(() => timelines.mock.calls.length > 0, "chronologies");
+      expect(languages).toHaveBeenCalledOnce();
+    } finally {
+      release();
+      await ctx.player.ready;
+    }
+  });
+
   it("ne demande pas la musique du titre si le manifeste ne la contient pas", async () => {
     const resolver = createAssetResolver({
       manifest: { version: 1, generatedAt: "", images: {}, audio: {}, scenarios: {} },
@@ -419,6 +439,20 @@ describe("Player", () => {
     await ctx.player.load(1);
     await until(() => ctx.player.currentState === "waiting-click", "chargement");
     expect(ctx.stage.restores).toBe(1);
+  });
+
+  it.each(["QuotaExceededError", "InvalidStateError"])("autosave après %s", async (name) => {
+    const ctx = setup();
+    const put = vi.spyOn(ctx.saveStore, "put").mockRejectedValueOnce(new DOMException("écriture", name));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await start(ctx);
+      await until(() => put.mock.calls.length > 0, "tentative de sauvegarde");
+      expect(put).toHaveBeenCalledTimes(name === "QuotaExceededError" ? 2 : 1);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("automatique"), name);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("autosave à chaque clic et hasContinue au retour au titre", async () => {

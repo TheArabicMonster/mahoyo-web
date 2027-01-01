@@ -1,3 +1,4 @@
+import { h as el } from "./dom.js";
 import { DEFAULT_GESTURE_CONFIG, GestureRecognizer, type GestureConfig, type GestureKind } from "@/ui/gestures.js";
 import { t, type MessageKey } from "@/ui/i18n.js";
 import type { PlayerCommands, PlayerStatus, UIView } from "@/ui/types.js";
@@ -119,12 +120,6 @@ export function nextTouchSeen(previous: boolean, pointerType: string): boolean {
   if (pointerType === "touch") return true;
   if (pointerType === "mouse") return false;
   return previous;
-}
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  node.className = cls;
-  return node;
 }
 
 export function createTouchControls(

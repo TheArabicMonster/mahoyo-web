@@ -85,7 +85,10 @@ export class ProgressTracker {
    */
   async load(): Promise<void> {
     if (this.loaded) return;
-    const stored = await this.store.loadStoryProgress().catch(() => emptyStoryProgress());
+    const stored = await this.store.loadStoryProgress().catch((error) => {
+      this.warn("Progression du scénario illisible, démarrage à vide.", error);
+      return emptyStoryProgress();
+    });
     this.progress = mergeStoryProgress(stored, this.progress);
     this.loaded = true;
     this.kick();

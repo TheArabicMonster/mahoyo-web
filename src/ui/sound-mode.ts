@@ -12,6 +12,7 @@
  * Le module est autonome : il reçoit le lecteur (`SoundEngine`, `src/renderer/audio-manager.ts`),
  * la liste des pistes et l'action de retour. Il ne connaît ni le gestionnaire d'UI ni le player.
  */
+import { button, h } from "./dom.js";
 import type { SoundEngine, SoundPosition } from "@/renderer/audio-manager.js";
 import { t } from "./i18n.js";
 import { NIGHT_CLASS } from "./night.js";
@@ -277,24 +278,6 @@ export type SoundMode = {
   /** Contrôleur exposé (tests et diagnostic). */
   readonly player: SoundPlayer;
 };
-
-function h<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  cls: string,
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  el.className = cls;
-  if (text !== undefined) el.textContent = text;
-  return el;
-}
-
-function button(cls: string, label: string, ariaLabel?: string): HTMLButtonElement {
-  const btn = h("button", cls, label);
-  btn.type = "button";
-  if (ariaLabel) btn.setAttribute("aria-label", ariaLabel);
-  return btn;
-}
 
 function icon(path: string): SVGSVGElement {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");

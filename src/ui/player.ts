@@ -183,9 +183,13 @@ async function defaultLoadScript(resolver: AssetResolver, file: string, language
   try {
     const url = language ? resolver.translatedScenario(file, language) : resolver.scenario(file);
     const res = await fetch(url);
-    if (!res.ok) return null;
+    if (!res.ok) {
+      console.warn("Script KAG inaccessible", res.status, file);
+      return null;
+    }
     return await parseScriptAsync(await res.text());
-  } catch {
+  } catch (error) {
+    console.warn("Chargement du script KAG impossible", file, error instanceof Error ? error.name : "Erreur");
     return null;
   }
 }
@@ -230,10 +234,11 @@ function snapshotToEvents(snapshot: AudioSnapshot): RenderEvent[] {
 }
 
 function blobToDataUrl(blob: Blob): Promise<string | null> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : null);
-    reader.onerror = () => resolve(null);
+    reader.onerror = () => reject(reader.error);
+    reader.onabort = () => resolve(null);
     reader.readAsDataURL(blob);
   });
 }
@@ -380,10 +385,27 @@ export class Player implements PlayerCommands {
     this.pushStatus();
   };
 
+  private readonly warnings = new Set<string>();
+
+  private warnOnce(message: string, error: unknown): void {
+    const name = error instanceof Error || error instanceof DOMException ? error.name : "Erreur";
+    if (this.warnings.has(message)) return;
+    this.warnings.add(message);
+    console.warn(message, name);
+  }
+
+  private unlockAudio(): void {
+    void this.audio.unlock().catch((error) => this.warnOnce("Activation audio impossible", error));
+  }
+
+  private persistSettings(): void {
+    void this.deps.settingsStore.saveSettings(this.settings).catch((error) => this.warnOnce("Réglages non enregistrés", error));
+  }
+
   private readonly onVisibility = () => {
     if (document.visibilityState === "hidden") {
       this.audio.suspend();
-      void this.deps.settingsStore.saveRead(this.readSet).catch(() => {});
+      void this.deps.settingsStore.saveRead(this.readSet).catch((error) => this.warnOnce("Pages lues non enregistrées", error));
     } else {
       this.audio.resume();
     }
@@ -437,16 +459,29 @@ export class Player implements PlayerCommands {
     setUiLanguage(this.settings.language); // langue demandée, avant le repli éventuel sur le japonais
     this.readSet = await store.loadRead();
     this.completed = (await store.loadProgress()).completed;
-    this.chain = await this.deps.loadChain().catch(() => null);
-    this.storyFiles = this.chain ? mainStoryFiles(this.chain) : [];
-    this.progress.setEndings(this.chain ? reachableEndings(this.chain) : new Set());
+    const [chain, timelines, languages] = await Promise.all([
+      this.deps.loadChain().catch((error) => {
+        this.warnOnce("Enchaînement indisponible", error);
+        return null;
+      }),
+      this.deps.loadTimelines().catch((error) => {
+        this.warnOnce("Chronologie indisponible", error);
+        return null;
+      }),
+      this.deps.loadLanguages().catch((error) => {
+        this.warnOnce("Index de langue indisponible", error);
+        return new Map<string, LanguageIndex>();
+      }),
+    ]);
+    this.chain = chain;
+    this.storyFiles = chain ? mainStoryFiles(chain) : [];
+    this.progress.setEndings(chain ? reachableEndings(chain) : new Set());
     await this.progress.load();
-    this.timelines = await this.deps.loadTimelines().catch(() => null);
-    // Timelines composées page par page (#423, #425) ; `?tlpages=0` rend l’ancienne composition.
-    if (this.timelines && typeof location !== "undefined" && new URLSearchParams(location.search).get("tlpages") !== "0") {
-      this.timelines = usePageComposite(this.timelines);
+    this.timelines = timelines;
+    if (timelines && typeof location !== "undefined" && new URLSearchParams(location.search).get("tlpages") !== "0") {
+      this.timelines = usePageComposite(timelines);
     }
-    this.languageIndexes = await this.deps.loadLanguages().catch(() => new Map());
+    this.languageIndexes = languages;
     if (this.settings.language !== "ja" && !this.languageIndexes.has(this.settings.language)) {
       this.settings = { ...this.settings, language: "ja" };
     }
@@ -518,7 +553,7 @@ export class Player implements PlayerCommands {
 
   advance(): void {
     // Synchrone, avant tout await : politique autoplay.
-    void this.audio.unlock().catch(() => {});
+    this.unlockAudio();
     if (this.overlays.length > 0 || this.state === "title" || this.state === "loading") return;
     if (this.userHidden) {
       this.toggleUserHide();
@@ -755,7 +790,7 @@ export class Player implements PlayerCommands {
   // Commandes : navigation
 
   startScript(file: string, label?: string): void {
-    void this.audio.unlock().catch(() => {});
+    this.unlockAudio();
     void this.beginScript(file, label);
   }
 
@@ -885,7 +920,7 @@ export class Player implements PlayerCommands {
       this.stage.setUserHidden(false);
       this.stage.clear();
       this.audio.stopAll();
-      await this.deps.settingsStore.saveRead(this.readSet).catch(() => {});
+      await this.deps.settingsStore.saveRead(this.readSet).catch((error) => this.warnOnce("Pages lues non enregistrées", error));
       await this.showTitle();
     } catch (err) {
       transition?.cancel();
@@ -909,8 +944,7 @@ export class Player implements PlayerCommands {
       return;
     }
     if (existing && !(await this.ui.confirm(t("confirm.overwriteSave"), { action: "overwriteSave" }))) return;
-    const blob = await this.stage.captureThumbnail(THUMBNAIL_WIDTH).catch(() => null);
-    const thumbnailUrl = blob ? await blobToDataUrl(blob) : null;
+    const thumbnailUrl = await this.thumbnail(THUMBNAIL_WIDTH);
     try {
       await this.deps.saveStore.put(slot, this.toRecord(entry, thumbnailUrl));
     } catch (err) {
@@ -928,7 +962,7 @@ export class Player implements PlayerCommands {
 
   async load(slot: SlotId): Promise<void> {
     // Synchrone, avant le premier await : politique autoplay.
-    void this.audio.unlock().catch(() => {});
+    this.unlockAudio();
     if (this.state === "loading") return;
     if (this.saveLoadRefused()) return;
     const record = await this.deps.saveStore.get(slot);
@@ -1039,7 +1073,7 @@ export class Player implements PlayerCommands {
     }
     this.applySettings();
     this.pushStatus();
-    void this.deps.settingsStore.saveSettings(this.settings).catch(() => {});
+    this.persistSettings();
     if (patch.flowchartRevealAll !== undefined && this.overlays[this.overlays.length - 1] === "flowchart") {
       void this.showOverlay("flowchart");
     }
@@ -1061,7 +1095,7 @@ export class Player implements PlayerCommands {
     this.autoSkipDeclined = false;
     this.applySettings();
     this.pushStatus();
-    void this.deps.settingsStore.saveSettings(this.settings).catch(() => {});
+    this.persistSettings();
     if (this.overlays[this.overlays.length - 1] === "settings") void this.showOverlay("settings");
   }
 
@@ -1078,9 +1112,9 @@ export class Player implements PlayerCommands {
       document.documentElement
         .requestFullscreen?.(options)
         .then(() => keyboard?.lock?.(["Escape"]))
-        .catch(() => {});
+        .catch((error) => this.warnOnce("Plein écran ou verrouillage clavier indisponible", error));
     } else {
-      document.exitFullscreen?.().catch(() => {});
+      document.exitFullscreen?.().catch((error) => this.warnOnce("Sortie du plein écran impossible", error));
     }
   }
 
@@ -1358,7 +1392,7 @@ export class Player implements PlayerCommands {
       for (const entry of stop.schedule) {
         for (const ev of entry.events) if (ev.kind === "track" && ev.track.layer && !["@page", "black", "white"].includes(ev.track.layer.storage)) images.add(ev.track.layer.storage);
       }
-      if (images.size > 0) void this.stage.preload([...images], signal).catch(() => {});
+      if (images.size > 0) void this.stage.preload([...images], signal).catch((error) => this.warnOnce("Préchargement des images impossible", error));
 
       // Horloge monotone unique (#158) : un seul minuteur ré-armé sur le temps réellement écoulé,
       // sans dérive cumulée ; les entrées en retard sont rattrapées dans l'ordre.
@@ -1675,15 +1709,29 @@ export class Player implements PlayerCommands {
     };
   }
 
+  private async thumbnail(width: number): Promise<string | null> {
+    try {
+      const blob = await this.stage.captureThumbnail(width);
+      return blob ? await blobToDataUrl(blob) : null;
+    } catch (error) {
+      this.warnOnce("Capture de la vignette impossible", error);
+      return null;
+    }
+  }
+
   private async autosave(entry: HistoryEntry): Promise<void> {
     try {
-      const blob = await this.stage.captureThumbnail(THUMBNAIL_WIDTH).catch(() => null);
-      const thumbnailUrl = blob ? await blobToDataUrl(blob) : null;
-      const record = this.toRecord(entry, thumbnailUrl);
-      // Si la place manque, la sauvegarde sans son historique vaut mieux que rien.
-      await this.deps.saveStore.put("auto", record).catch(() => this.deps.saveStore.put("auto", { ...record, history: [] }));
-    } catch {
-      // quota dépassé : l'autosave est facultatif
+      const thumbnail = await this.thumbnail(THUMBNAIL_WIDTH);
+      const record = this.toRecord(entry, thumbnail);
+      try {
+        await this.deps.saveStore.put("auto", record);
+      } catch (error) {
+        if (!(error instanceof DOMException || error instanceof Error) || error.name !== "QuotaExceededError") throw error;
+        this.warnOnce("Quota atteint, nouvel essai de sauvegarde automatique sans historique", error);
+        await this.deps.saveStore.put("auto", { ...record, history: [] });
+      }
+    } catch (error) {
+      this.warnOnce("Échec de la sauvegarde automatique", error);
     }
   }
 
@@ -1693,7 +1741,7 @@ export class Player implements PlayerCommands {
    */
   private async restoreEntry(entry: HistoryEntry, options: { keepAudio?: boolean } = {}): Promise<boolean> {
     if (this.state === "loading") return false;
-    void this.audio.unlock().catch(() => {});
+    this.unlockAudio();
     await this.endSession();
     const signal = this.abort.signal;
     this.setState("loading");
@@ -1751,7 +1799,16 @@ export class Player implements PlayerCommands {
     const script = this.deps.scripts.find((s) => s.file === this.scriptFile);
     if (script && !this.completed.includes(script.id)) {
       this.completed = [...this.completed, script.id];
-      void this.deps.settingsStore.saveProgress({ completed: this.completed }).catch(() => {});
+      void this.deps.settingsStore.saveProgress({ completed: this.completed }).catch((error) => this.warnOnce("Progression non enregistrée", error));
+    }
+  }
+
+  private async prefetchScript(file: string): Promise<ParsedScript | null> {
+    try {
+      return await this.getScript(file);
+    } catch (error) {
+      this.warnOnce("Préchargement du script impossible", error);
+      return null;
     }
   }
 
@@ -1759,7 +1816,7 @@ export class Player implements PlayerCommands {
     const names = new Set([record.scriptFile]);
     for (const frame of record.runtime.callStack ?? []) names.add(frame.scriptName);
     await Promise.all([
-      ...Array.from(names, (name) => this.getScript(name).catch(() => null)),
+      ...Array.from(names, (name) => this.prefetchScript(name)),
       this.predecodeSceneSnapshot(record.stage.scene, signal),
     ]);
   }
@@ -1794,11 +1851,9 @@ export class Player implements PlayerCommands {
         if (!peek || signal.aborted) return;
         this.preloadAudio(peek.audio);
         const urls = this.resolveAssetUrls(peek.assets, 4);
-        await Promise.all(
-          urls.map((url) => this.stage.prepare?.(url, { decode: true, fetchPriority: "low", signal }).catch(() => {})),
-        );
-      } catch {
-        // Préchargement opportuniste : jamais bloquant.
+        await this.prepareImages(urls, "low", signal);
+      } catch (error) {
+        if (!signal.aborted) this.warnOnce("Préchargement interrompu", error);
       } finally {
         if (this.prefetchController === controller) this.prefetchController = null;
       }
@@ -1877,21 +1932,17 @@ export class Player implements PlayerCommands {
   /** Attend une promesse de préchauffage sans dépasser `capMs` (et annulable via `signal`). */
   private async waitCapped(task: Promise<unknown>, capMs: number, signal?: AbortSignal): Promise<void> {
     if (signal?.aborted) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let finish!: () => void;
+    const timeout = new Promise<void>((resolve) => { finish = resolve; });
+    signal?.addEventListener("abort", finish, { once: true });
+    const timer = setTimeout(finish, capMs);
     try {
-      await Promise.race([
-        task.catch(() => {}),
-        new Promise<void>((resolve) => {
-          const onAbort = () => resolve();
-          signal?.addEventListener("abort", onAbort, { once: true });
-          timer = setTimeout(() => {
-            signal?.removeEventListener("abort", onAbort);
-            resolve();
-          }, capMs);
-        }),
-      ]);
+      await Promise.race([task, timeout]);
+    } catch (error) {
+      this.warnOnce("Préchauffage interrompu", error);
     } finally {
-      if (timer !== undefined) clearTimeout(timer);
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", finish);
     }
   }
 
@@ -1908,16 +1959,24 @@ export class Player implements PlayerCommands {
     return [];
   }
 
+  private async prepareImages(urls: readonly string[], fetchPriority: "high" | "low", signal?: AbortSignal): Promise<void> {
+    if (!this.stage.prepare || signal?.aborted || !urls.length) return;
+    await Promise.all(urls.map(async (url) => {
+      try {
+        await this.stage.prepare!(url, { decode: true, fetchPriority, signal });
+      } catch (error) {
+        if (!signal?.aborted) this.warnOnce("Préparation d’image impossible", error);
+      }
+    }));
+  }
+
   /** Pré-décode les premiers visuels et l'audio d'ouverture d'un runtime prêt (pendant le rideau noir). */
   private async predecodeOpeningFrame(runtime: RuntimeLike, signal?: AbortSignal): Promise<void> {
     if (this.isSaveDataEnabled() || !runtime.peekAssets || signal?.aborted) return;
     const peek = runtime.peekAssets(36);
     this.preloadAudio(peek.audio);
     const urls = this.resolveAssetUrls(peek.assets, 14);
-    if (urls.length === 0 || !this.stage.prepare) return;
-    await Promise.all(
-      urls.map((url) => this.stage.prepare!(url, { decode: true, fetchPriority: "high", signal }).catch(() => {})),
-    );
+    await this.prepareImages(urls, "high", signal);
   }
 
   /** Pré-décode le fond et les sprites d'un snapshot de sauvegarde (pendant le rideau noir). */
@@ -1942,10 +2001,7 @@ export class Player implements PlayerCommands {
         add(this.deps.resolver.background(sprite.crop.bgStorage));
       }
     }
-    if (urls.length === 0) return;
-    await Promise.all(
-      urls.map((url) => this.stage.prepare!(url, { decode: true, fetchPriority: "high", signal }).catch(() => {})),
-    );
+    await this.prepareImages(urls, "high", signal);
   }
 
   /** Précharge les scripts et premiers visuels de toutes les branches d'un choix affiché. */
@@ -1955,16 +2011,14 @@ export class Player implements PlayerCommands {
     void (async () => {
       for (const file of unique) {
         if (signal.aborted) return;
-        const script = await this.getScript(file).catch(() => null);
+        const script = await this.prefetchScript(file);
         if (!script || signal.aborted) continue;
         const tempRuntime = this.makeTempPeekRuntime(script, file);
         const peek = tempRuntime?.peekAssets?.(16);
         if (!peek) continue;
         this.preloadAudio(peek.audio);
         const urls = this.resolveAssetUrls(peek.assets, 4);
-        await Promise.all(
-          urls.map((url) => this.stage.prepare?.(url, { decode: true, fetchPriority: "low", signal }).catch(() => {})),
-        );
+        await this.prepareImages(urls, "low", signal);
       }
     })();
   }
@@ -1975,7 +2029,8 @@ export class Player implements PlayerCommands {
       const rt = this.deps.createRuntime(script, name);
       rt.timelines = this.timelines;
       return rt;
-    } catch {
+    } catch (error) {
+      this.warnOnce("Prélecture KAG impossible", error);
       return null;
     }
   }
@@ -2056,7 +2111,7 @@ export class Player implements PlayerCommands {
           if (this.chain && this.chainQueue.length === 0) {
             const after = resolveNext(this.chain, nextFile);
             if (after.kind === "script" && !signal.aborted) {
-              void this.getScript(after.file).catch(() => null);
+              void this.prefetchScript(after.file);
             }
           }
         }
@@ -2065,8 +2120,8 @@ export class Player implements PlayerCommands {
       const urls = this.resolveAssetUrls([...priority, ...secondary], 14);
       this.stage.pinLookahead?.(urls.slice(0, Player.LOOKAHEAD_P0_COUNT));
       await this.runImagePool(urls, this.lookaheadConcurrency(), "high", signal, true);
-    } catch {
-      // Préchargement opportuniste : jamais bloquant.
+    } catch (error) {
+      if (!signal.aborted) this.warnOnce("Préchargement interrompu", error);
     } finally {
       if (this.lookaheadController === controller) this.lookaheadController = null;
     }
@@ -2155,8 +2210,8 @@ export class Player implements PlayerCommands {
 
       const p1Urls = this.resolveAssetUrls(images, Player.LOOKAHEAD_MAX_IMAGES).filter((u) => !p0Set.has(u));
       await this.runImagePool(p1Urls, this.lookaheadConcurrency(), "low", signal, false);
-    } catch {
-      // Préchargement opportuniste : jamais bloquant pour la lecture.
+    } catch (error) {
+      if (!signal.aborted) this.warnOnce("Préchargement interrompu", error);
     } finally {
       if (this.lookaheadController === controller) this.lookaheadController = null;
     }
@@ -2195,8 +2250,8 @@ export class Player implements PlayerCommands {
           });
           for (let i = 0; i < sent; i++) this.warmedUrls.add(urls[i]!);
         }
-      } catch {
-        // Préchauffage opportuniste : jamais bloquant pour la lecture.
+      } catch (error) {
+        if (!signal.aborted) this.warnOnce("Préchauffage du chapitre interrompu", error);
       } finally {
         if (this.warmerController === controller) this.warmerController = null;
       }
@@ -2233,8 +2288,8 @@ export class Player implements PlayerCommands {
           const oldest = this.audioPreloads.keys().next().value;
           if (oldest !== undefined) this.audioPreloads.delete(oldest);
         }
-      } catch {
-        // Audio indisponible : le préchargement audio est opportuniste.
+      } catch (error) {
+        this.warnOnce("Audio indisponible", error);
       }
     }
   }
@@ -2423,7 +2478,7 @@ export class Player implements PlayerCommands {
 
   private readonly unlockTitle = (): void => {
     this.removeTitleUnlock();
-    void this.audio.unlock().catch(() => {});
+    this.unlockAudio();
   };
 
   private removeTitleUnlock(): void {
@@ -2499,7 +2554,10 @@ export class Player implements PlayerCommands {
         this.ui.show({ screen: "backlog", entries: this.backlog() });
         break;
       case "flowchart": {
-        this.graphPromise ??= this.deps.loadGraph().catch(() => null);
+        this.graphPromise ??= this.deps.loadGraph().catch((error) => {
+          this.warnOnce("Graphe indisponible", error);
+          return null;
+        });
         const graph = await this.localizedGraph(await this.graphPromise);
         if (stale()) break;
         this.ui.show({
@@ -2522,9 +2580,7 @@ export class Player implements PlayerCommands {
     if (!graph || language === "ja") return graph;
     let pending = this.choiceLabelsCache.get(language);
     if (!pending) {
-      pending = fetch(this.deps.resolver.choiceLabels(language))
-        .then(async (res) => (res.ok ? ((await res.json()) as Record<string, string>) : null))
-        .catch(() => null);
+      pending = loadOptionalJson(this.deps.resolver.choiceLabels(language), (data) => data as Record<string, string>);
       this.choiceLabelsCache.set(language, pending);
     }
     const labels = await pending;
@@ -2544,10 +2600,7 @@ export class Player implements PlayerCommands {
     const { finished } = this.progress.snapshot;
     const { arc, files } = chapterProgress(scriptFile, this.chain, finished);
     return {
-      image: this.pauseImage ??= this.stage
-        .captureThumbnail(1280)
-        .then((blob) => (blob ? blobToDataUrl(blob) : null))
-        .catch(() => null),
+      image: this.pauseImage ??= this.thumbnail(1280),
       scriptFile,
       sceneTitle: arc || deriveSceneTitle(scriptFile, this.deps.scripts),
       quote: this.lastPageText(),

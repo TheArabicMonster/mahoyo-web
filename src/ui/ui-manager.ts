@@ -1,3 +1,4 @@
+import { h } from "./dom.js";
 import {
   actionForEvent,
   bindingFromEvent,
@@ -52,17 +53,6 @@ const DEFAULT_STATUS: PlayerStatus = {
 };
 
 type El = HTMLElement;
-
-function h<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  cls?: string,
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  if (cls) el.className = cls;
-  if (text !== undefined) el.textContent = text;
-  return el;
-}
 
 /** Galerie CG (HUD-15, #208) : catalogue calculé à l'exécution et progression des CG vues. */
 export type CgGallerySource = {
@@ -874,13 +864,6 @@ export class DomUIManager implements UIManager {
     }
   }
 
-  /** La touche relâchée correspond-elle à la touche d'avance rapide configurée ? */
-  private isConfiguredFastRelease(e: KeyboardEvent): boolean {
-    if (this.status.fastForwardKey === "enter") return e.key === "Enter";
-    if (this.status.fastForwardKey === "ctrl") return e.key === "Control";
-    return e.key === "Shift";
-  }
-
   private isFastKey(e: KeyboardEvent): boolean {
     if (this.status.fastForwardKey === "enter") return e.key === "Enter";
     if (this.status.fastForwardKey === "ctrl") return e.key === "Control";
@@ -970,7 +953,7 @@ export class DomUIManager implements UIManager {
   }
 
   private onKeyUp(e: KeyboardEvent): void {
-    if (this.fastKeyHeld !== null && this.isConfiguredFastRelease(e) && this.fastForwardKeyMatchesHeld(e)) {
+    if (this.fastKeyHeld !== null && this.isFastKey(e) && this.fastForwardKeyMatchesHeld(e)) {
       this.releaseFastKey();
     }
     // Rétrocompatibilité Ctrl maintenu (lorsque Ctrl n'est pas la touche configurée).

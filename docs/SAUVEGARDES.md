@@ -27,7 +27,7 @@ plus que le calque `partbg` de l'ouverture est réaffiché après un chargement 
 
 ## Retour arrière
 
-Chaque clic de lecture ou choix crée un point de reprise. Pendant la partie, le lecteur conserve les 100 derniers points. Une sauvegarde locale enregistre jusqu’à 50 points antérieurs en plus du point courant. Si l’écriture automatique échoue, le lecteur réessaie sans cet historique.
+Chaque clic de lecture ou choix crée un point de reprise. Pendant la partie, le lecteur conserve les 100 derniers points. Une sauvegarde locale enregistre jusqu’à 50 points antérieurs en plus du point courant. Si le navigateur signale un dépassement de quota (`QuotaExceededError`), le lecteur réessaie une seule fois sans cet historique. Pour toute autre erreur, il conserve l’historique et signale l’échec dans la console. La lecture continue.
 
 La flèche gauche et la molette vers le haut permettent de remonter la lecture, y compris après un changement de script. L’écran Historique affiche la dernière version de chaque page pour éviter de répéter le début des paragraphes.
 

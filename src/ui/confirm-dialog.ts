@@ -1,3 +1,4 @@
+import { h as el } from "./dom.js";
 import "./confirm-dialog.css";
 import { lastInputModality } from "./focus-modality.js";
 import { t, type MessageKey } from "./i18n.js";
@@ -82,12 +83,6 @@ function icon(d: string): SVGSVGElement {
 let nextId = 0;
 /** Boîtes ouvertes, la plus récente en dernier : seule celle-ci capte le clavier et le focus. */
 const openStack: symbol[] = [];
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  node.className = cls;
-  return node;
-}
 
 /** Ouvre la boîte dans `parent` et donne le focus au bouton par défaut. */
 export function openConfirmDialog(parent: HTMLElement, options: ConfirmDialogOptions): ConfirmDialog {

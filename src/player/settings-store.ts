@@ -6,6 +6,7 @@ import { isGameLanguage, type GameLanguage } from "@/core/language.js";
 import { defaultShortcuts, mergeShortcuts } from "@/core/shortcuts.js";
 import { DEFAULT_AUDIO_SETTINGS, DEFAULT_DISPLAY_SETTINGS } from "@/renderer/types.js";
 import type { GameSettings, StoryProgress } from "@/ui/types.js";
+import { resolveLocalStorage } from "./save-store.js";
 import { emptyStoryProgress, normalizeStoryProgress } from "./story-progress.js";
 
 export const DEFAULT_SETTINGS: GameSettings = {
@@ -115,12 +116,17 @@ function readJson<T>(storage: Storage, key: string): T | null {
   try {
     const raw = storage.getItem(key);
     return raw ? (JSON.parse(raw) as T) : null;
-  } catch {
+  } catch (error) {
+    console.warn("Donnée locale illisible", key, error instanceof Error ? error.name : "Erreur");
     return null;
   }
 }
 
-export function createLocalSettingsStore(storage: Storage = localStorage, prefix = "mahoyo."): SettingsStore {
+export function createLocalSettingsStore(storage: Storage | null = resolveLocalStorage(), prefix = "mahoyo."): SettingsStore {
+  if (!storage) {
+    console.warn("Stockage local indisponible, réglages et progression limités à cette session.");
+    return createMemorySettingsStore();
+  }
   return {
     async loadSettings() {
       return mergeSettings(DEFAULT_SETTINGS, readJson<Partial<GameSettings>>(storage, `${prefix}settings`) ?? {});

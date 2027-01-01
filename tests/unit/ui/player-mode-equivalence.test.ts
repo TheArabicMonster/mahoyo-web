@@ -111,6 +111,10 @@ function setup(steps: Step[] = STEPS) {
   const ui = new FakeUIManager();
   const player = new Player({
     root: document.body,
+    loadChain: async () => null,
+    loadTimelines: async () => null,
+    loadLanguages: async () => new Map(),
+    loadGraph: async () => null,
     createStageRenderer: () => stage,
     createAudioPlayer: () => audio,
     createUIManager: () => ui,

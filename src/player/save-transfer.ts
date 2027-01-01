@@ -54,8 +54,8 @@ export async function exportSaves(
   if (progress) {
     try {
       storyProgress = normalizeStoryProgress(await progress.loadStoryProgress());
-    } catch {
-      /* progression illisible : export des sauvegardes seules */
+    } catch (error) {
+      console.warn("Export sans progression du scénario, lecture impossible.", error);
     }
   }
   return {

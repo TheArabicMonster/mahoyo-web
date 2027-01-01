@@ -522,7 +522,8 @@ export class Runtime {
     const seenAssets = new Set<string>();
     const visited = new Set<string>();
     type Cursor = { script: ParsedScript; page: number; index: number; name: string; next: boolean };
-    const queue: Cursor[] = [
+    const branches: Cursor[] = [];
+    const pages: Cursor[] = [
       { script: this.context.script, page: this.context.pc, index: this.context.instructionIndex, name: this.context.scriptName, next: false },
     ];
     let scanned = 0;
@@ -579,15 +580,18 @@ export class Runtime {
       return { ...cursor, page, index: cursor.script.labelInstructionIndex[label] ?? 0 };
     };
 
-    while (queue.length > 0 && scanned < budget) {
-      const cursor = queue.shift()!;
-      if (visited.has(`${cursor.name}:${cursor.page}:${cursor.index}`)) continue;
-      visited.add(`${cursor.name}:${cursor.page}:${cursor.index}`);
+    // Les sauts passent avant les pages, qui restent en ordre de lecture.
+    let head = 0;
+    while ((branches.length || head < pages.length) && scanned < budget) {
+      const cursor = branches.pop() ?? pages[head++]!;
+      const position = `${cursor.name}:${cursor.page}:${cursor.index}`;
+      if (visited.has(position)) continue;
+      visited.add(position);
 
       if (cursor.page >= cursor.script.pages.length) {
         atEnd = true;
         if (!cursor.next && nextScript) {
-          queue.push({ script: nextScript, page: 0, index: 0, name: nextScriptName ?? "next", next: true });
+          pages.push({ script: nextScript, page: 0, index: 0, name: nextScriptName ?? "next", next: true });
         }
         continue;
       }
@@ -600,18 +604,18 @@ export class Runtime {
         scanned++;
         collect(instruction, cursor.name);
         if (instruction.kind === "jumpIndex") {
-          queue.unshift({ ...cursor, index: instruction.target });
+          branches.push({ ...cursor, index: instruction.target });
           jumped = true;
           break;
         }
         if (instruction.kind === "jumpIfNot") {
           // Les deux branches : la cible et la suite linéaire (flatten #80).
-          queue.unshift({ ...cursor, index: instruction.target });
+          branches.push({ ...cursor, index: instruction.target });
         }
         if (instruction.kind === "jump" || instruction.kind === "call") {
           const target = followLabel(cursor, instruction.target);
           if (target) {
-            queue.unshift(target);
+            branches.push(target);
             if (instruction.kind === "jump") {
               jumped = true;
               break;
@@ -627,7 +631,7 @@ export class Runtime {
       if (!jumped) {
         // Suite de la page, puis page suivante, puis script d'enchaînement.
         if (index >= page.instructions.length) {
-          queue.push({ ...cursor, page: cursor.page + 1, index: 0 });
+          pages.push({ ...cursor, page: cursor.page + 1, index: 0 });
         }
       }
     }

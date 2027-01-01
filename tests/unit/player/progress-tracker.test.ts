@@ -201,8 +201,10 @@ describe("ProgressTracker", () => {
       ...createMemorySettingsStore(),
       loadStoryProgress: () => Promise.reject(new Error("boom")),
     };
-    const t = new ProgressTracker(store, () => {});
+    const warnings: string[] = [];
+    const t = new ProgressTracker(store, (message) => warnings.push(message));
     await expect(t.load()).resolves.toBeUndefined();
+    expect(warnings).toHaveLength(1);
     expect(t.snapshot).toEqual(emptyStoryProgress());
   });
 

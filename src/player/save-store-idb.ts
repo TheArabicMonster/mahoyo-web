@@ -290,7 +290,8 @@ export async function migrateLocalSaves(
       const key = storage.key(i);
       if (key !== null && key.startsWith(prefix)) keys.push(key);
     }
-  } catch {
+  } catch (error) {
+    console.warn("Inventaire des sauvegardes locales impossible", error);
     return report;
   }
   keys = keys.filter((key) => parseSlotKey(key.slice(prefix.length)) !== null);
@@ -340,7 +341,7 @@ function removeKey(storage: Storage, key: string): void {
   try {
     storage.removeItem(key);
   } catch {
-    /* la clé restera ; elle sera retrouvée à l'identique au prochain lancement */
+    console.warn("Copie locale conservée après migration", key);
   }
 }
 
@@ -386,7 +387,10 @@ export function createSaveStore(options: CreateSaveStoreOptions = {}): Resilient
       try {
         const db = await openDatabase(factory, options.dbName ?? SAVE_DB_NAME, options.openTimeoutMs ?? DEFAULT_OPEN_TIMEOUT_MS);
         const store = createIndexedDbSaveStore(db);
-        const report = storage ? await migrateLocalSaves(store, storage).catch(() => null) : null;
+        const report = storage ? await migrateLocalSaves(store, storage).catch((error) => {
+          console.warn("Migration des sauvegardes interrompue", error);
+          return null;
+        }) : null;
         return { store, backend: "indexeddb", report };
       } catch (err) {
         console.warn("[save-store] IndexedDB indisponible, repli sur localStorage :", err);

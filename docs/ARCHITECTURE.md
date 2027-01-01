@@ -25,7 +25,7 @@ src/renderer/ + src/ui/  ── rendu navigateur
 ### `src/kag/` — moteur KAG
 
 1. **`lexer.ts`** : découpe des lignes, parsing des arguments, tags inline.
-2. **`parser.ts`** : produit une liste d'instructions + table des labels.
+2. **`parser.ts`** produit les instructions et la table des labels. À partir de 4 096 unités UTF-16, `async-parser.ts` confie l’analyse à un Worker si le navigateur le permet. Si le Worker s’arrête ou si un échange échoue, le lecteur termine les analyses en attente sur le fil principal.
 3. **`runtime.ts`** : exécute instruction par instruction et produit des `Step { events, stop }`.
 4. **`types.ts`** : types partagés (Token, Instruction, Page, TextSegment).
 5. **`events.ts`** : contrat de sortie du runtime (`RenderEvent`, `StopReason`, `Step`, snapshots).
@@ -111,8 +111,9 @@ src/renderer/ + src/ui/  ── rendu navigateur
 - **`save-transfer.ts`** (#198) : export / import JSON (`exportSaves`, `parseSaveExport`, `importSaves`) ; helpers DOM
   (téléchargement, sélecteur de fichier, messages i18n) dans `src/ui/save-transfer.ts`.
 - **`settings-store.ts`** : réglages (`mahoyo.settings`), « déjà lu » (`mahoyo.read`), progression par chapitre
-  (`mahoyo.progress`) et progression par scène (`mahoyo.story-progress`). Lecture tolérante (absent, partiel,
-  corrompu ou stockage inaccessible = valeurs vides/par défaut).
+  (`mahoyo.progress`) et progression par scène (`mahoyo.story-progress`). Si le navigateur interdit l’accès à `localStorage`,
+  le lecteur conserve les réglages et la progression en mémoire jusqu’au rechargement de la page.
+  Une entrée illisible déclenche un avertissement et le lecteur utilise sa valeur par défaut.
 - **`story-progress.ts`** : fonctions pures de la progression par scène pour le flowchart (`StoryProgress` :
   `visited`, `finished`, `choices` = arêtes `{from, to}` en scripts, **jamais de libellé**, `endings`).
   `normalizeStoryProgress` sert aussi à l'import ; `mergeStoryProgress` à l'union de deux exports.

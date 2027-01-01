@@ -85,7 +85,10 @@ export function createCgProgress(
           for (const key of stored) seen.add(key);
           return new Set(seen);
         })
-        .catch(() => new Set(seen));
+        .catch((error) => {
+          console.warn("Galerie illisible, seules les images vues pendant cette session sont disponibles.", error);
+          return new Set(seen);
+        });
       return loaded;
     },
     mark(storage: string): void {
