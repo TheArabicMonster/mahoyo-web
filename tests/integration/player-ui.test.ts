@@ -1,28 +1,20 @@
-/**
- * Test d'intégration UI : le player démarre le prologue réel dans jsdom.
- *
- * On importe src/main.ts après avoir mocké fetch pour qu'il trouve le manifest
- * et le scénario 1-0.ks. On vérifie ensuite que le viewport et le texte
- * s'affichent dans le DOM.
- */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
+import { createFakeStorage } from "../fixtures/storage.js";
 import { hasAssets, manifestPath, scenarioDir } from "./skip-if-no-assets.js";
 
 describe.skipIf(!hasAssets)("Player UI — prologue", () => {
   const MANIFEST = hasAssets
-    ? JSON.parse(readFileSync(join(manifestPath), "utf-8"))
+    ? JSON.parse(readFileSync(manifestPath, "utf-8"))
     : null;
   const SCENARIO_1_0 = hasAssets ? readFileSync(join(scenarioDir, "1-0.ks"), "utf-8") : "";
 
   beforeEach(() => {
-    // L'index de langue répond 404 : le player retombe sur le japonais malgré le français par défaut.
-    // Nettoie le DOM entre les tests.
+    vi.stubGlobal("localStorage", createFakeStorage());
     document.body.innerHTML = '<div id="app"></div>';
 
-    // Mock fetch pour les assets locaux.
-    globalThis.fetch = vi.fn(async (url: RequestInfo | URL) => {
+    vi.stubGlobal("fetch", async (url: RequestInfo | URL) => {
       const path = typeof url === "string" ? url : url.toString();
       if (path.endsWith("/asset-manifest.json")) {
         return new Response(JSON.stringify(MANIFEST), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -32,14 +24,14 @@ describe.skipIf(!hasAssets)("Player UI — prologue", () => {
       }
       // Images/audio : retourne 404 (jsdom ne les chargera pas de toute façon).
       return new Response("not found", { status: 404 });
-    }) as unknown as typeof fetch;
+    });
   });
 
+  afterEach(() => { vi.unstubAllGlobals(); });
+
   it("démarre le prologue et affiche du texte", async () => {
-    // Importe main.ts qui démarre automatiquement le player.
     await import("@/main.js");
 
-    // Depuis l'écran titre, le prologue démarre sur « Nouvelle partie ».
     let newGame: HTMLElement | null = null;
     for (let i = 0; i < 50 && !newGame; i++) {
       newGame = document.querySelector<HTMLElement>(".mh-ui-new-game");
@@ -56,7 +48,6 @@ describe.skipIf(!hasAssets)("Player UI — prologue", () => {
     const viewport = document.getElementById("viewport");
     expect(viewport).toBeTruthy();
 
-    // Le texte du prologue doit être présent dans la textbox.
     const textEl = document.getElementById("text");
     expect(textEl).toBeTruthy();
     // Comparé au script chargé à l'exécution : aucune réplique du jeu n'est figée dans le dépôt.

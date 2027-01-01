@@ -1,3 +1,4 @@
+import { createFakeStorage } from "../../fixtures/storage.js";
 import { describe, it, expect, beforeEach } from "vitest";
 import { IDBFactory } from "fake-indexeddb";
 import { createSaveStore } from "@/player/save-store-idb.js";
@@ -11,20 +12,6 @@ import {
   type SaveStore,
 } from "@/player/save-store.js";
 
-/** Storage en mémoire (le localStorage de jsdom n'est pas disponible sous cette configuration). */
-function createFakeStorage(): Storage {
-  const data = new Map<string, string>();
-  return {
-    get length() {
-      return data.size;
-    },
-    clear: () => data.clear(),
-    getItem: (k) => data.get(k) ?? null,
-    key: (i) => [...data.keys()][i] ?? null,
-    removeItem: (k) => void data.delete(k),
-    setItem: (k, v) => void data.set(k, String(v)),
-  };
-}
 const memStorage = createFakeStorage();
 
 /** Enregistrement tel qu'écrit avant HUD-11 : aucun des trois nouveaux champs. */
