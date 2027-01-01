@@ -116,7 +116,8 @@ export class SpriteComposer {
         }
         return url;
       })
-      .catch(() => {
+      .catch((error) => {
+        console.debug("Composition du sprite impossible", error instanceof Error ? error.name : "Erreur");
         this.pending.delete(key);
         return null;
       });

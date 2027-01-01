@@ -1,5 +1,5 @@
 /**
- * Sonde de performance « scene-ready » (PERF-01 / #360, docs/PERF_PLAN_OPUS.md §1).
+ * Sonde de performance « scene-ready » (PERF-01 / #360, docs/PLAN_PERFORMANCE.md §1).
  *
  * Instrumentation **désactivée par défaut** : sans `?perf=1` dans l'URL, ce module ne pose aucun
  * marqueur, aucun `PerformanceObserver` et n'écrit rien sur `window` : il renvoie un objet no-op
@@ -314,7 +314,7 @@ export function isPerfRequested(env: PerfRequestEnv = {}): boolean {
     try {
       storage?.removeItem(PERF_STORAGE_KEY);
     } catch {
-      /* ignore */
+      console.debug("Impossible de désactiver les mesures pour les prochains chargements.");
     }
   };
 
@@ -435,15 +435,20 @@ export function createPerfProbe(env: PerfProbeEnv = {}): PerfProbe {
   const audioRequestAt = new Map<string, number>();
   const audioStartDelays: { bgm: number[]; se: number[] } = { bgm: [], se: [] };
 
+  // Le rapport local reste exploitable si le navigateur refuse les marques.
+  let reportedMarkFailure = false;
+  const markPerformance = (name: string, options?: PerformanceMarkOptions): void => {
+    try {
+      globalThis.performance?.mark?.(name, options);
+    } catch {
+      if (!reportedMarkFailure) console.debug("Marques de performance indisponibles.");
+      reportedMarkFailure = true;
+    }
+  };
+
   const mark = (name: string, url: string): number => {
     const time = now();
-    try {
-      if (typeof performance !== "undefined" && typeof performance.mark === "function") {
-        performance.mark(name, { detail: { url } });
-      }
-    } catch {
-      // jsdom / vieux navigateurs : le tampon ci-dessous reste la source de vérité.
-    }
+    markPerformance(name, { detail: { url } });
     return time;
   };
 
@@ -538,7 +543,7 @@ export function createPerfProbe(env: PerfProbeEnv = {}): PerfProbe {
     summary,
   };
 
-  // ── PerformanceObserver : blocages + INP ──
+  // PerformanceObserver : blocages + INP
 
   const observe = (type: string, onEntry: (entry: PerformanceEntry) => void): void => {
     if (typeof PerformanceObserver !== "function") return;
@@ -645,11 +650,7 @@ export function createPerfProbe(env: PerfProbeEnv = {}): PerfProbe {
     markBoot(name) {
       if (boot[name] !== undefined) return; // idempotent : premier événement gagnant
       boot[name] = Math.round(now() * 100) / 100;
-      try {
-        performance.mark(`mh:boot:${name}`);
-      } catch {
-        /* tampon = source de vérité */
-      }
+      markPerformance(`mh:boot:${name}`);
       touchGlobal();
     },
     markTransitionWait(durationMs, outcome) {
@@ -659,11 +660,7 @@ export function createPerfProbe(env: PerfProbeEnv = {}): PerfProbe {
         at: Math.round(now() * 100) / 100,
       };
       pushCircular(transitionWaits, entry, limit);
-      try {
-        performance.mark("mh:transition:wait", { detail: { duration: entry.duration, outcome } });
-      } catch {
-        /* ignore */
-      }
+      markPerformance("mh:transition:wait", { detail: { duration: entry.duration, outcome } });
       touchGlobal();
     },
     markScriptSwitch(file, kind, durationMs, cached) {
@@ -675,19 +672,11 @@ export function createPerfProbe(env: PerfProbeEnv = {}): PerfProbe {
         at: Math.round(now() * 100) / 100,
       };
       pushCircular(scriptSwitches, entry, limit);
-      try {
-        performance.mark("mh:script:switch", { detail: entry });
-      } catch {
-        /* ignore */
-      }
+      markPerformance("mh:script:switch", { detail: entry });
       touchGlobal();
     },
     markTimeline(name, detail) {
-      try {
-        performance.mark(`mh:${name}`, { detail: detail ?? null });
-      } catch {
-        /* ignore */
-      }
+      markPerformance(`mh:${name}`, { detail: detail ?? null });
     },
     markAudio(kind, phase, detail) {
       audio[kind][phase] += 1;
@@ -708,11 +697,7 @@ export function createPerfProbe(env: PerfProbeEnv = {}): PerfProbe {
           pushCircular(audioStartDelays[kind], Math.round(Math.max(0, delay) * 100) / 100, limit);
         }
       }
-      try {
-        performance.mark(`mh:audio:${phase}`, { detail: { kind, ...detail } });
-      } catch {
-        /* ignore */
-      }
+      markPerformance(`mh:audio:${phase}`, { detail: { kind, ...detail } });
       touchGlobal();
     },
     trackImage(url, elem) {

@@ -1,3 +1,4 @@
+import { systemPrefersReducedMotion } from "@/core/reduced-motion.js";
 import "./transitions.css";
 
 /**
@@ -84,14 +85,6 @@ const INSTANT_TRANSITION: ScreenTransition = {
   reveal: () => Promise.resolve(),
   cancel: () => {},
 };
-
-function systemPrefersReducedMotion(): boolean {
-  try {
-    return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-  } catch {
-    return false;
-  }
-}
 
 /**
  * Lit une durée CSS (`1200ms`, `1.2s`, `0s`) en millisecondes.

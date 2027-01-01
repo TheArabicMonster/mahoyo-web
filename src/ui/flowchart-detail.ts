@@ -5,6 +5,7 @@
  * et ne peut être relue (`describeNode` renvoie `null`). Quand « tout révéler » est activé, les scènes
  * révélées (`unvisited`) deviennent également ouvrables et lisibles.
  */
+import { h } from "./dom.js";
 import type { GraphNode, StoryGraph } from "@/core/flow-graph.js";
 import type { FlowNodeState } from "@/ui/flowchart-view.js";
 import { t } from "@/ui/i18n.js";
@@ -86,13 +87,6 @@ export async function requestReplay(node: Pick<NodeDetails, "id" | "file">, deps
   if (!ok) return false;
   deps.replay({ id: node.id, file: node.file });
   return true;
-}
-
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  if (cls) el.className = cls;
-  if (text !== undefined) el.textContent = text;
-  return el;
 }
 
 const STATE_KEY = {

@@ -194,12 +194,7 @@ interlude partagé, cycle, sections, performance) et, sur les vrais assets locau
 
 ## Rendu du flowchart (`flowchart-view.ts`)
 
-L'écran (`src/ui/flowchart-view.ts` + `flowchart-view.css`, FLOW-05 / #197) dessine la mise en page de
-`layoutFlowchart` sans rien recalculer : groupes (DOM), arêtes (SVG), nœuds (DOM), libellés de choix (SVG au-dessus des
-nœuds). Fond `mh-ui-night`, tokens de `tokens.css`, aucune image du jeu. L'écran défile nativement (la colonne mesure
-environ 790 × 15 900 unités) et se positionne d'abord sur le nœud courant ; les interactions (pan, zoom, clic sur un nœud,
-« Relire depuis ici ») sont décrites plus bas (FLOW-06, #202), l'accessibilité clavier/lecteur d'écran/portrait en
-FLOW-07 (#206).
+La vue répartit les scènes en arbres verticaux, un par chapitre. Chaque branche garde les indices des liens dans le graphe source pour distinguer les choix qui mènent au même script. Les liens sont dessinés en SVG et les scènes sont des éléments HTML. La mise en page reste en mémoire tant que le graphe est utilisé.
 
 **Données** : `Player` charge `story-graph.json` (`AssetResolver.graph()`, `<assets>/story-graph.json`) à la première
 ouverture, la vue `flowchart` porte `graph`, `revealAll` (`flowchartRevealAll`), `thumbnail` (clé -> URL via
@@ -231,36 +226,11 @@ Une arête non-choix est dite parcourue quand ses deux extrémités ont été ou
 seules les fins atteignables depuis le début comptent ; masqué quand y = 0). Pas de « x/4 ». Les isolés et pages annexes
 sont dans la section « Bonus ».
 
-### Interactions (`flowchart-viewport.ts`, `flowchart-detail.ts`, FLOW-06 / #202)
+### Interactions
 
-La carte `.mh-flow-scroll` garde son **défilement natif** (barres, molette, `PageUp`/`PageDown`, région focalisable nommée) ; le zoom met à
-l'échelle un conteneur `.mh-flow-sizer` (taille `contenu × zoom`, centré) qui contient la scène (`transform: scale`). La vue est `{ scale, x, y }`
-(`x`/`y` = `scrollLeft`/`scrollTop`). Les calculs sont des fonctions pures (`zoomAround`, `centerOn`, `pinchView`, `panBy`, `keyAction`,
-`wheelZoomFactor`), testées sans DOM ; `attachViewport` les branche sur la région.
+Chaque chapitre se replie et se déplie indépendamment. La barre latérale permet de rejoindre un chapitre. Les flèches déplacent le focus entre les scènes. Début et Fin rejoignent les extrémités du parcours. Entrée ou Espace ouvre le détail d’une scène accessible et Échap le ferme.
 
-| Geste | Effet |
-|---|---|
-| Glisser (souris, doigt, stylet) | Pan, après 5 px de déplacement (en deçà c'est un clic). Le clic qui suit un glissement est ignoré. Le clic droit et la barre de défilement ne déclenchent rien. |
-| Molette | Défilement natif (`Maj` + molette : horizontal). |
-| `Ctrl` + molette, pincement du pavé tactile | Zoom sous le curseur (un cran de souris = ×1,25). |
-| Pincement à deux doigts | Zoom ancré sur le milieu des doigts ; le glissement à deux doigts déplace aussi la carte. |
-| Boutons `+` / `−` (ronds, en bas à droite de la carte) | Zoom ×1,25 / ÷1,25 sur le centre, désactivés aux bornes (25 % à 300 %), pourcentage affiché entre les deux. |
-| Bouton « Centrer sur ma position » | Centre le nœud courant (défilement animé, instantané sous `prefers-reduced-motion`) ; inactif sans position courante (écran titre). |
-| Clavier (région focalisée, focus donné à l'ouverture) | Flèches (96 px, `Maj` ×3), `+` / `-` / `0` (zoom, retour à 100 %), `Début` / `Fin`. `Ctrl`/`Alt`/`Méta` + touche restent au navigateur. |
-
-Le zoom est **mémorisé** pour la session (variable du module) : l'écran rouvert reprend le zoom précédent, puis centre le nœud courant (ou reste en
-haut sans position). Les libellés de choix (12 px à 100 %) deviennent lisibles en zoomant : 24 px à l'écran à 200 %.
-
-**Clic sur un nœud** : seul un nœud **ouvert** (visité, terminé ou courant, `data-interactive="true"`) ouvre le **volet de détails** (en haut à
-droite de la carte, `Échap` ou × pour le fermer, l'écran ne se ferme qu'à l'`Échap` suivant). Il affiche l'arc, le chapitre, l'état et « Fins
-atteintes depuis ici » (x/y, seulement les fins atteignables depuis le début, comme le compteur global ; masqué si y = 0 ; jamais le nom
-d'une fin). Une silhouette, un nœud « révélé » non visité (mode « tout révéler ») et le fond n'ouvrent rien ; les silhouettes restent sans
-identifiant ni attribut ajouté.
-
-**« Relire depuis ici »** (bouton du volet, présent seulement si l'écran reçoit `confirm` et `replay`) : boîte de confirmation (`UIManager.confirm`,
-**Non** par défaut), puis `PlayerCommands.startScript(file)` du nœud. Comme tout démarrage de script, cela remet le chemin de partie à zéro
-(`operate` non repris, voir « Limites connues »), marque le script comme visité et **n'efface rien** de la progression globale. Sur Non, Échap
-ou entrées bloquées, rien ne démarre.
+La disposition des branches est calculée dans `src/ui/flowchart-tree.ts`. La navigation et le volet de détail sont gérés par `flowchart-view.ts` et `flowchart-detail.ts`.
 
 ### Accessibilité (FLOW-07 / #206)
 
@@ -279,15 +249,7 @@ ou entrées bloquées, rien ne démarre.
 - **Contraste et état** : libellés ≥ 4,5:1 (pire cas `--mh-text-ui` sur `--mh-teal-on-top` = 4,81:1 ; le libellé du
   nœud est aligné en bas du dégradé, à 10,9:1) ; les états gardent forme + pastille + texte accessible, jamais la seule
   couleur ; le focus clavier est un anneau de 3 px `--mh-focus` doublé d'un pointillé clair (marque non colorée).
-- **Portrait** (`@media (orientation: portrait)`) : une seule colonne, colonne latérale (compteurs, légende) masquée, zoom
-  initial ajusté à la largeur, `scroll-snap-type: y proximity` sur les groupes de chapitre
-  (`.mh-flow-group { scroll-snap-align: start }`) pour défiler un chapitre à la fois. La mini-carte reste facultative et
-  n'est pas implémentée.
-- **Preuves** : `tests/unit/ui/flowchart-accessibility.test.ts` (navigation par arêtes, liste, anti-spoiler, roving
-  tabindex, `aria-live`) et `flowchart-a11y-css.test.ts` (focus, portrait, contrastes) ; e2e
-  `tests/e2e/flowchart-a11y.spec.ts` (audit axe-core via `@axe-core/playwright` — nouvelle devDependency de #206 —,
-  parcours clavier, anti-spoiler de l'arbre, portrait). La CI n'exécute pas encore les tests e2e : l'audit axe-core est
-  donc lancé à la main / en local, écart connu.
+Les tests de navigation et de lecture d’écran se trouvent dans `tests/unit/ui/flowchart-accessibility.test.ts`. Le parcours Playwright de `tests/e2e/flowchart-a11y.spec.ts` vérifie aussi la présentation en portrait et exécute axe-core.
 
 ### Intégration (FLOW-08 / #207)
 

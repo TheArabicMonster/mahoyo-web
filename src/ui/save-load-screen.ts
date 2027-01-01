@@ -14,6 +14,7 @@
  * suppression sont confirmés par le player (`save`, `deleteSave`), *Non* présélectionné, et refusés sur un emplacement
  * verrouillé : le bouton *Supprimer* est alors désactivé et *Sauvegarder* explique le refus par un message.
  */
+import { h } from "./dom.js";
 import { getUiLanguage, t } from "./i18n.js";
 import { chapterLabel } from "./chapter-label.js";
 import {
@@ -57,13 +58,6 @@ export interface SaveLoadDeps {
 
 type SlotData = NonNullable<SaveSlot["data"]>;
 type El = HTMLElement;
-
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  if (cls) el.className = cls;
-  if (text !== undefined) el.textContent = text;
-  return el;
-}
 
 /** Nom affiché d'un emplacement ("Slot 3", "Sauvegarde rapide"…). */
 export function slotName(id: SlotId): string {
@@ -226,7 +220,7 @@ export class SaveLoadScreen {
     this.sync(focusKey);
   }
 
-  // ── Rendu ──
+  // Rendu
 
   private sync(forceFocusKey?: string): void {
     const focusKey = forceFocusKey ?? this.activeFocusKey();
@@ -537,7 +531,7 @@ export class SaveLoadScreen {
     return btn;
   }
 
-  // ── Actions ──
+  // Actions
 
   /** Action principale d'une fiche : charger (avec confirmation) ou sauvegarder. */
   private async primaryAction(slot: SaveSlot): Promise<void> {
@@ -558,7 +552,7 @@ export class SaveLoadScreen {
     await this.deps.commands.save(slot.id);
   }
 
-  // ── Clavier et focus ──
+  // Clavier et focus
 
   private onFocusIn(e: FocusEvent): void {
     const card = e.target instanceof Element ? e.target.closest<El>(".mh-sl-card") : null;

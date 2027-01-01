@@ -60,7 +60,7 @@ export function applyViewportScale(element: HTMLElement, scale: number): void {
  * Disposition du viewport (#210) : paysage = repère logique 1280×720 mis à l'échelle ;
  * portrait = **aucune mise à l'échelle** (1 px logique = 1 px CSS réel), le viewport prend la
  * taille réelle de la fenêtre pour que la scène 16:9 occupe la largeur et que le texte dispose
- * d'une zone dédiée sous la scène (décision propriétaire 4). Les préréglages de taille et les
+ * d'une zone dédiée sous la scène. Les préréglages de taille et les
  * modes plein écran ne s'appliquent qu'au paysage.
  */
 export type ViewportLayout = {

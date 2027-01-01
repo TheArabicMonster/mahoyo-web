@@ -66,6 +66,13 @@ describe("ASSET_EXTENSIONS", () => {
 });
 
 describe("findAssetViolations", () => {
+  it("protège les fichiers du moteur, les conversions audio et les données générées", () => {
+    const paths = ["main.gc", "a.ksc", "b.tjs", "a.M4A", "b.opus", "c.aac",
+      "public/assets/asset-manifest.json", "public/assets/data/raw"];
+    const files = [...paths, "public/assets-old/example.json"];
+    expect(findAssetViolations(files, new Set()).map((v) => v.path)).toEqual(paths);
+  });
+
   it("signale un faux asset non allowlisté", () => {
     const files = ["src/main.ts", "fake-asset.tlg", "public/icon.png"];
     const allowlist = new Set<string>(["public/icon.png"]);

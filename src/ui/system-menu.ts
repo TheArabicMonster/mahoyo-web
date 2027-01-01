@@ -1,3 +1,4 @@
+import { h as el } from "./dom.js";
 import { formatBinding, isFunctionKey, type ShortcutAction } from "@/core/shortcuts.js";
 import { t, uiLocale, type MessageKey } from "@/ui/i18n.js";
 import { NIGHT_CLASS, NIGHT_VEIL_CLASS } from "@/ui/night.js";
@@ -57,7 +58,7 @@ function thenResume(ctx: SystemMenuContext, action: () => void): void {
 
 /**
  * Entrées du menu, dans l'ordre. Insérer ou retirer une entrée = une ligne ici (plus son libellé dans
- * le dictionnaire). `exitgame` n'existe pas (décision 3 du propriétaire) ; `flowchart` ouvre l'écran
+ * le dictionnaire). `exitgame` n'existe pas ; `flowchart` ouvre l'écran
  * intégré (FLOW-05/06/07, branchement FLOW-08 / #207), entre `backlog` et `graphic`.
  */
 export const SYSTEM_MENU_ENTRIES: readonly SystemMenuEntry[] = [
@@ -95,13 +96,6 @@ const MENU_KEYS: Record<SystemMenuEntryId | "resume" | "back", ShortcutAction> =
 };
 
 const SELECTOR_BUTTONS = "button:not(:disabled)";
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  node.className = cls;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
 
 /** Pictogrammes des actions secondaires (traits, `currentColor`). */
 const ICONS: Partial<Record<SystemMenuEntryId, string>> = {

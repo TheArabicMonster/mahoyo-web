@@ -1,3 +1,4 @@
+import { systemPrefersReducedMotion } from "@/core/reduced-motion.js";
 import "./toast.css";
 import type { ToastAction } from "@/ui/types.js";
 
@@ -31,14 +32,6 @@ interface Entry {
   el: HTMLElement;
   timers: Set<ReturnType<typeof setTimeout>>;
   actionKey?: string;
-}
-
-function systemPrefersReducedMotion(): boolean {
-  try {
-    return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-  } catch {
-    return false;
-  }
 }
 
 export class ToastStack {

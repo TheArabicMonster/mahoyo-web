@@ -6,7 +6,7 @@ import type { ShortcutBindings } from "@/core/shortcuts.js";
 import type { StoryGraph } from "@/core/story-graph.js";
 import type { AudioSettings, DisplaySettings, MouseMode } from "@/renderer/types.js";
 
-// ── Réglages et état du player ──
+// Réglages et état du player
 
 export type GameLanguage = "ja" | "en" | "fr";
 
@@ -56,7 +56,7 @@ export type PlayerStatus = {
 
 export type SlotId = number | "quick" | "auto";
 
-// ── Commandes UI → player ──
+// Commandes UI → player
 
 /**
  * Commandes que l'UI peut envoyer au player.
@@ -109,7 +109,7 @@ export interface PlayerCommands {
   prefetchTarget?(target: PrefetchTarget): void;
 }
 
-// ── Données affichées ──
+// Données affichées
 
 export type ScriptSummary = {
   id: string;
@@ -181,7 +181,7 @@ export type BacklogEntry = {
   voices?: readonly string[];
 };
 
-// ── Écrans ──
+// Écrans
 
 export type OverlayScreen = "pause" | "save" | "load" | "settings" | "backlog" | "flowchart";
 

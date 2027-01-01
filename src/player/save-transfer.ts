@@ -1,18 +1,3 @@
-/**
- * Export / import JSON des sauvegardes (#198, WEB-03) : l'équivalent web des fichiers `.dat` du jeu d'origine.
- *
- * Le fichier contient les enregistrements tels que stockés (vignette, `locked`, `comment`, `sceneTitle`, `choices`)
- * et la progression du flowchart. Il est produit par l'utilisateur à partir de ses propres parties et n'est jamais
- * versionné dans le dépôt.
- *
- * Règles d'import :
- * - un emplacement **verrouillé** n'est jamais écrasé : il est conservé et rapporté (`skippedLocked`) ;
- * - les autres emplacements sont écrasés (`overwritten` les liste, pour qu'une interface puisse prévenir) ;
- * - une entrée invalide est ignorée et comptée (`invalid`), sans interrompre le reste ;
- * - la progression est **fusionnée** (union) avec celle de l'appareil, jamais remplacée.
- *
- * Fonctions sans DOM : le téléchargement et le sélecteur de fichier sont dans `src/ui/save-transfer.ts`.
- */
 import type { StoryProgress, SlotId } from "@/ui/types.js";
 import { migrateSaveRecord, parseSlotKey, SaveLockedError, slotKey, type SaveRecord, type SaveStore } from "./save-store.js";
 import type { SettingsStore } from "./settings-store.js";
@@ -69,8 +54,8 @@ export async function exportSaves(
   if (progress) {
     try {
       storyProgress = normalizeStoryProgress(await progress.loadStoryProgress());
-    } catch {
-      /* progression illisible : export des sauvegardes seules */
+    } catch (error) {
+      console.warn("Export sans progression du scénario, lecture impossible.", error);
     }
   }
   return {
@@ -102,17 +87,26 @@ function toImportableRecord(raw: unknown): SaveRecord | null {
   if (!isObject(raw)) return null;
   if (typeof raw.scriptFile !== "string" || raw.scriptFile === "") return null;
   if (typeof raw.timestamp !== "number" || !Number.isFinite(raw.timestamp)) return null;
-  for (const field of ["runtime", "audio", "position", "stop", "stage"] as const) {
+  for (const field of ["audio", "position", "stop", "stage"] as const) {
     if (!isObject(raw[field])) return null;
   }
-  const record = migrateSaveRecord(raw);
+  if (!isObject(raw.runtime)) return null;
+  const stack = raw.runtime.callStack;
+  if (stack !== undefined && (!Array.isArray(stack) || !stack.every(
+    (frame) => isObject(frame) && typeof frame.scriptName === "string" && frame.scriptName.length > 0,
+  ))) return null;
+  for (const list of [raw.voices, raw.chainQueue]) {
+    if (list !== undefined && (!Array.isArray(list) || !list.every((name) => typeof name === "string"))) return null;
+  }
+
+  // Les anciens points d’arrêt contiennent eux aussi des macros. Les écarter
+  // avant la migration évite de parcourir un historique qui ne sera pas restauré.
+  const local = { ...raw };
+  delete local.history;
+  const record = migrateSaveRecord(local);
   if (!record) return null;
   const url = record.thumbnailUrl;
-  // Un point d'historique porte des macros, évaluées comme du code à la reprise : ceux d'un fichier importé
-  // sont écartés (le retour arrière se reconstitue en jouant).
-  delete record.history;
-  // Même raison pour les macros de l'état courant. Aucune perte : les scripts qui en définissent
-  // (`first.ks`, `receiver.ks`) sont hors du parcours jouable.
+  // Les macros exécutables doivent provenir du scénario installé.
   if (record.runtime.macros) record.runtime = { ...record.runtime, macros: {} };
   return { ...record, thumbnailUrl: typeof url === "string" && THUMBNAIL_PATTERN.test(url) ? url : null };
 }

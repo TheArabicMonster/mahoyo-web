@@ -149,7 +149,7 @@ export function isEncrypted(text: string): boolean {
   return detectBinaryAsset(text) !== null;
 }
 
-// ── Types du rapport ──
+// Types du rapport
 
 export interface ScriptAuditResult {
   /** Nom du fichier .ks (relatif à scenario/). */
@@ -228,7 +228,7 @@ export interface AuditReport {
   unresolvedVariantsGlobal?: Record<string, number>;
 }
 
-// ── Logique d'audit d'un script ──
+// Logique d'audit d'un script
 
 /**
  * Exécute un script .ks en mode headless et collecte les diagnostics.
@@ -372,7 +372,7 @@ export async function auditScript(
   };
 }
 
-// ── Collecte d'assets ──
+// Collecte d'assets
 
 /** Résultat de la résolution des assets référencés par un script. */
 export interface AssetCollection {
@@ -453,7 +453,7 @@ function checkAsset(
   }
 }
 
-// ── Agrégation ──
+// Agrégation
 
 export function aggregateGlobal(results: ScriptAuditResult[]): {
   unknownCommandsGlobal: Record<string, number>;
@@ -513,7 +513,7 @@ export function aggregateGlobal(results: ScriptAuditResult[]): {
   };
 }
 
-// ── Formatage du rapport Markdown ──
+// Formatage du rapport Markdown
 
 /** Échappe les `|` pour les cellules de tableaux Markdown. */
 function escapeMdPipe(s: string): string {
@@ -722,7 +722,7 @@ export function formatMarkdownReport(report: AuditReport): string {
   return lines.join("\n");
 }
 
-// ── Helpers de listing / filtrage du corpus ──
+// Helpers de listing / filtrage du corpus
 
 export interface CorpusListing {
   allKsFiles: string[];

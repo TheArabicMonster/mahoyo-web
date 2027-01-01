@@ -114,7 +114,7 @@ function str(v: TjsValue | undefined): string | undefined {
   return typeof v === "string" && v !== "" && v !== "void" ? v : undefined;
 }
 
-// ── Courbes ──
+// Courbes
 
 /**
  * Courbe d'une propriété numérique, en unités de temps : linéaire entre deux points
@@ -264,7 +264,7 @@ function storageAt(keys: { t: number; storage: string }[], t: number): string | 
   return found;
 }
 
-// ── Fonds visibles ──
+// Fonds visibles
 
 /** Position et transformation d'un fond à un instant. */
 type Pose = { left: number; top: number; zoomx: number; zoomy: number; rotate: number };
@@ -473,7 +473,7 @@ function buildPages(pageTrack: Track | null, pages: Map<number, Page>, sources: 
   return complete ? keys.sort((a, b) => a.at - b.at) : null;
 }
 
-// ── Calques ──
+// Calques
 
 /** Colonne de l'indicateur « calque masqué ». */
 const HIDDEN_COLUMN = 1;

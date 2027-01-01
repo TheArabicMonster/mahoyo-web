@@ -12,6 +12,7 @@
  * Le module est autonome : il reçoit le lecteur (`SoundEngine`, `src/renderer/audio-manager.ts`),
  * la liste des pistes et l'action de retour. Il ne connaît ni le gestionnaire d'UI ni le player.
  */
+import { button, h } from "./dom.js";
 import type { SoundEngine, SoundPosition } from "@/renderer/audio-manager.js";
 import { t } from "./i18n.js";
 import { NIGHT_CLASS } from "./night.js";
@@ -278,24 +279,6 @@ export type SoundMode = {
   readonly player: SoundPlayer;
 };
 
-function h<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  cls: string,
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  el.className = cls;
-  if (text !== undefined) el.textContent = text;
-  return el;
-}
-
-function button(cls: string, label: string, ariaLabel?: string): HTMLButtonElement {
-  const btn = h("button", cls, label);
-  btn.type = "button";
-  if (ariaLabel) btn.setAttribute("aria-label", ariaLabel);
-  return btn;
-}
-
 function icon(path: string): SVGSVGElement {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
@@ -347,12 +330,12 @@ export function createSoundMode(options: SoundModeOptions): SoundMode {
   screen.setAttribute("aria-modal", "true");
   screen.setAttribute("aria-label", t("sound.title"));
 
-  // ── En-tête ──
+  // En-tête
   const header = h("header", "mh-sound-header");
   header.appendChild(h("h2", "mh-sound-title", t("sound.title")));
   screen.appendChild(header);
 
-  // ── Liste des morceaux ──
+  // Liste des morceaux
   const scroll = h("div", "mh-sound-scroll");
   const grid = h("ul", "mh-sound-grid");
   grid.setAttribute("role", "list");
@@ -362,12 +345,12 @@ export function createSoundMode(options: SoundModeOptions): SoundMode {
   scroll.append(grid, empty);
   screen.appendChild(scroll);
 
-  // ── Ligne d'information (compositeur / titre) ──
+  // Ligne d'information (compositeur / titre)
   const info = h("p", "mh-sound-info");
   info.setAttribute("aria-live", "polite");
   screen.appendChild(info);
 
-  // ── Commandes ──
+  // Commandes
   const transport = h("div", "mh-sound-transport");
   transport.setAttribute("role", "toolbar");
   transport.setAttribute("aria-label", t("sound.controls"));
@@ -413,14 +396,14 @@ export function createSoundMode(options: SoundModeOptions): SoundMode {
   transport.appendChild(volumeGroup);
   screen.appendChild(transport);
 
-  // ── Pied ──
+  // Pied
   const footer = h("footer", "mh-sound-footer");
   const back = button("mh-sound-back", t("common.back"));
   back.prepend(icon(ICONS.back));
   footer.append(back, h("kbd", "mh-sound-esc", t("slot.escKey")));
   screen.appendChild(footer);
 
-  // ── Grille ──
+  // Grille
   const tiles: HTMLButtonElement[] = [];
   let selectedKey: string | null = tracks[0]?.key ?? null;
   if (tracks.length > 0) {
@@ -466,7 +449,7 @@ export function createSoundMode(options: SoundModeOptions): SoundMode {
     select(target.dataset.key ?? null);
   });
 
-  // ── Rendu de l'état du lecteur ──
+  // Rendu de l'état du lecteur
   const render = (state: ReturnType<SoundPlayer["state"]>): void => {
     if (destroyed) return;
     play.replaceChildren(icon(state.playing ? ICONS.pause : ICONS.play));
@@ -532,7 +515,7 @@ export function createSoundMode(options: SoundModeOptions): SoundMode {
 
   const unsubscribe = player.subscribe(render);
 
-  // ── Clavier global (capture : l'écran prime sur le menu du titre) ──
+  // Clavier global (capture : l'écran prime sur le menu du titre)
   const onKeyDown = (event: KeyboardEvent): void => {
     if (destroyed) return;
     if (event.altKey || event.ctrlKey || event.metaKey) return;
@@ -545,7 +528,7 @@ export function createSoundMode(options: SoundModeOptions): SoundMode {
     const target = event.target as HTMLElement | null;
     const inField = target !== null && target.closest("input, select, textarea") !== null;
     if (event.key === " " && !inField) {
-      // Espace = lecture/pause, comme demandé par l'issue (sauf dans un contrôle de formulaire).
+      // Espace = lecture/pause (sauf dans un contrôle de formulaire).
       event.preventDefault();
       event.stopPropagation();
       player.toggle();

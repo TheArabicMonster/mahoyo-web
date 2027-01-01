@@ -108,7 +108,7 @@ function main(): void {
   ];
 
   // Cohérence des assets locaux : un manifeste de placeholders dans un dossier rempli de vrais
-  // fichiers signale l'incident #417 (assets du propriétaire écrasés).
+  // fichiers signale l'incident #417 (fichiers locaux écrasés).
   const placeholderIssues = findPlaceholderIntegrityIssues(join(REPO_ROOT, "public", "assets"));
   if (placeholderIssues.length > 0) {
     console.error("public/assets : manifeste de placeholders incohérent —");

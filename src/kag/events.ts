@@ -27,7 +27,7 @@ export type Position = {
   segment?: number;
 };
 
-// ── Scène (état affiché, normalisé : pas de fore/back) ──
+// Scène (état affiché, normalisé : pas de fore/back)
 
 /** État d'un sprite / layer tel qu'il doit être affiché.
  *
@@ -272,7 +272,7 @@ export type StaffrollState = {
   elapsed: number;
 };
 
-// ── Audio ──
+// Audio
 
 export type AudioChannel = "bgm" | "voice" | `se:${number}`;
 
@@ -332,7 +332,7 @@ export type AudioSnapshot = {
   loops: readonly { channel: AudioChannel; storage: AssetRef; volume: number }[];
 };
 
-// ── Événements de rendu ──
+// Événements de rendu
 
 /** Propriété animée par une piste (#317). */
 export type TrackProp = "transform" | "opacity";
@@ -468,7 +468,7 @@ export type RenderEvent =
   /** Événement audio. */
   | { kind: "audio"; event: AudioEvent };
 
-// ── Points d'arrêt ──
+// Points d'arrêt
 
 export type Awaitable =
   | "transition"

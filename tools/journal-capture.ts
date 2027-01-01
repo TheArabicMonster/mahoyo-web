@@ -13,11 +13,11 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { loadScenario } from "./load-scenario.js";
 import { lex } from "../src/kag/lexer.js";
 import { parse } from "../src/kag/parser.js";
 import { Runtime } from "../src/kag/runtime.js";
 import type { RuntimeJournalEntry } from "../src/kag/journal.js";
-import type { ParsedScript } from "../src/kag/types.js";
 import { annotateSource, buildLineMap } from "./trace-visual.js";
 
 const DEFAULT_MAX_STEPS = 20_000;
@@ -50,17 +50,6 @@ function parseArgs(argv: string[]): Cli {
   return { script, assetsDir: resolve(assetsDir), out, maxSteps, speedFactor };
 }
 
-async function loadScenario(assetsDir: string, storage: string): Promise<ParsedScript | null> {
-  const candidates = [storage, `${storage}.ks`, `${storage}.KS`].map((name) =>
-    join(assetsDir, "scenario", name),
-  );
-  for (const path of candidates) {
-    if (!existsSync(path)) continue;
-    return parse(lex(readFileSync(path, "utf-8")));
-  }
-  return null;
-}
-
 /** Exécute le script et renvoie les entrées de journal (exporté pour les tests). */
 export async function captureJournal(
   scriptPath: string,
@@ -78,7 +67,7 @@ export async function captureJournal(
   runtime.onWarning = (message: string) => {
     if (!message.includes("__line")) warnings.push(message);
   };
-  runtime.scriptLoader = (storage: string) => loadScenario(assetsDir, storage);
+  runtime.scriptLoader = (storage) => loadScenario(assetsDir, storage);
 
   const entries: RuntimeJournalEntry[] = [];
   runtime.onJournal = (entry: RuntimeJournalEntry) => {

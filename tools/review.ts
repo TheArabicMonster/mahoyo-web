@@ -7,7 +7,7 @@
  *   flag** dans `reports/review-session.json` (+ `reports/review-shots/`), la raison de fin est
  *   journalisée (`page.close`/`page.crash`/`browser.disconnected`) ;
  * - **manuel** (`--manual` / `--no-open`) : **pas de Playwright** ; sert l'app et affiche l'URL
- *   `?review=1` à ouvrir dans le navigateur du propriétaire, jusqu'à Ctrl+C. Le JSON est récupéré
+ *   `?review=1` à ouvrir dans le navigateur, jusqu'à Ctrl+C. Le JSON est récupéré
  *   par **Maj+E** (téléchargement) ; Maj+J copie le JSON.
  *
  * Journal continu (console warn/error, `pageerror`, HTTP ≥ 400) dans `reports/review-console.log`.
@@ -15,7 +15,7 @@
  */
 import { spawn, spawnSync } from "child_process";
 import { existsSync, lstatSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from "fs";
-import { createServer as createNetServer } from "net";
+import { freePort, waitForHttp } from "./local-server.js";
 import { join, resolve } from "path";
 import { chromium, firefox, type Browser, type Page } from "playwright";
 import {
@@ -35,32 +35,6 @@ import {
 
 const ROOT = resolve(import.meta.dirname, "..");
 const DIST_DIR = join(ROOT, "dist");
-
-function freePort(): Promise<number> {
-  return new Promise((ok, ko) => {
-    const server = createNetServer();
-    server.once("error", ko);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      const port = typeof address === "object" && address ? address.port : 0;
-      server.close(() => ok(port));
-    });
-  });
-}
-
-async function waitForHttp(url: string, timeoutMs = 30000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(1500) });
-      if (response.ok) return;
-    } catch {
-      // serveur pas prêt
-    }
-    await new Promise((r) => setTimeout(r, 150));
-  }
-  throw new Error(`serveur non disponible : ${url}`);
-}
 
 /** Lie les assets réels dans `dist/assets` (évite de copier plusieurs Go). */
 function linkRealAssets(assetsDir: string): void {
@@ -96,7 +70,7 @@ async function startPreview(port: number | null): Promise<{ url: string; stop: (
   });
   const url = `http://127.0.0.1:${chosen}/`;
   try {
-    await waitForHttp(url);
+    await waitForHttp(url, 30000, 150, 1500);
   } catch (error) {
     child.kill("SIGTERM");
     throw error;
@@ -166,7 +140,7 @@ async function main(): Promise<void> {
   };
   logLine(`[review] session ${startedAt} — ${url}`);
 
-  // ── Mode manuel (#405) : aucun navigateur Playwright, l'utilisateur ouvre l'URL ────────────
+  // Mode manuel (#405) : aucun navigateur Playwright, l'utilisateur ouvre l'URL
   if (options.manual) {
     logLine("[review] MODE MANUEL : aucune fenêtre Playwright ne sera lancée.");
     logLine(`[review] Ouvrez cette URL dans votre navigateur : ${url}`);

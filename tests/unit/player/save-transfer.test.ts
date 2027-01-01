@@ -157,6 +157,22 @@ describe("export / import JSON", () => {
     });
   });
 
+  it("écarte les listes mal formées avant le chargement et conserve les autres emplacements", () => {
+    const good = record();
+    const saves = [
+      { runtime: { callStack: "invalide" } },
+      { runtime: { callStack: [null] } },
+      { runtime: { callStack: [{ scriptName: "" }] } },
+      { chainQueue: [42] },
+      { voices: {} },
+      { runtime: { ...good.runtime, callStack: [{ scriptName: "autre.ks" }] }, voices: ["v1"] },
+      {},
+    ].map((patch, index) => ({ slot: index + 1, record: { ...good, ...patch } }));
+    const result = parseSaveExport(JSON.stringify({ format: SAVE_EXPORT_FORMAT, version: SAVE_EXPORT_VERSION, saves }));
+    expect(result.ok && result.invalid).toBe(5);
+    expect(result.ok && result.data.saves.map(({ slot }) => slot)).toEqual([6, 7]);
+  });
+
   it("ignore les entrées invalides sans interrompre l'import et les compte", async () => {
     const good = record({ previewText: "bon" });
     const file = JSON.stringify({

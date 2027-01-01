@@ -15,6 +15,7 @@
  * résolveur : le dépôt ne contient aucune image du jeu. Une clé absente ou verrouillée ne déclenche
  * aucune requête.
  */
+import { button, h } from "./dom.js";
 import { t } from "./i18n.js";
 import { NIGHT_CLASS } from "./night.js";
 import { UI_ASSET_KEYS } from "./ui-assets.js";
@@ -132,17 +133,6 @@ export type CgMode = {
   readonly selectedKey: string | null;
 };
 
-function h<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  cls: string,
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  el.className = cls;
-  if (text !== undefined) el.textContent = text;
-  return el;
-}
-
 function icon(path: string): SVGSVGElement {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
@@ -161,13 +151,6 @@ const ICONS = {
   zoomIn: "M5 12h14M12 5v14",
   lock: "M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3",
 };
-
-function button(cls: string, label: string, ariaLabel?: string): HTMLButtonElement {
-  const btn = h("button", cls, label);
-  btn.type = "button";
-  if (ariaLabel) btn.setAttribute("aria-label", ariaLabel);
-  return btn;
-}
 
 /** Colonnes effectives de la grille (fallback 4 hors mise en page). */
 function gridColumns(grid: HTMLElement): number {
@@ -196,7 +179,7 @@ export function createCgMode(options: CgModeOptions): CgMode {
   screen.setAttribute("aria-label", t("cg.title"));
   screen.dataset.category = category;
 
-  // ── En-tête : titre + bascule Évènement / Arrière-plan ──
+  // En-tête : titre + bascule Évènement / Arrière-plan
   const header = h("header", "mh-cg-header");
   header.appendChild(h("h2", "mh-cg-title", t("cg.title")));
 
@@ -221,7 +204,7 @@ export function createCgMode(options: CgModeOptions): CgMode {
   header.appendChild(tabs);
   screen.appendChild(header);
 
-  // ── Grille (une seule zone, remplie pour la catégorie active) ──
+  // Grille (une seule zone, remplie pour la catégorie active)
   // Le rôle `tabpanel` est porté par la zone défilante, pas par le `<ul>` : sinon les `<li>` de la
   // grille ne sont plus dans une liste (violation axe `listitem`, #97).
   const scroll = h("div", "mh-cg-scroll");
@@ -234,7 +217,7 @@ export function createCgMode(options: CgModeOptions): CgMode {
   scroll.append(grid, empty);
   screen.appendChild(scroll);
 
-  // ── Pied : Retour ──
+  // Pied : Retour
   const footer = h("footer", "mh-cg-footer");
   const back = button("mh-cg-back", t("common.back"));
   back.addEventListener("click", () => onClose());
@@ -242,7 +225,7 @@ export function createCgMode(options: CgModeOptions): CgMode {
   footer.append(back, h("kbd", "mh-cg-esc", t("slot.escKey")));
   screen.appendChild(footer);
 
-  // ── Visionneuse plein écran ──
+  // Visionneuse plein écran
   const viewer = h("section", "mh-cg-viewer");
   viewer.setAttribute("role", "dialog");
   viewer.setAttribute("aria-modal", "true");
@@ -357,7 +340,7 @@ export function createCgMode(options: CgModeOptions): CgMode {
     { passive: false },
   );
 
-  // ── Onglets ──
+  // Onglets
   function setCategory(next: CgCategory): void {
     category = next;
     screen.dataset.category = category;
@@ -374,7 +357,7 @@ export function createCgMode(options: CgModeOptions): CgMode {
     else tabButtons[category].focus();
   }
 
-  // ── Grille ──
+  // Grille
   let tiles: HTMLButtonElement[] = [];
 
   function renderGrid(): void {
@@ -450,7 +433,7 @@ export function createCgMode(options: CgModeOptions): CgMode {
   };
   grid.addEventListener("focusin", onGridFocusIn);
 
-  // ── Clavier global (capture : l'écran prime sur le menu du titre) ──
+  // Clavier global (capture : l'écran prime sur le menu du titre)
   const onKeyDown = (event: KeyboardEvent): void => {
     if (destroyed) return;
     if (event.altKey || event.ctrlKey || event.metaKey) return;
@@ -542,7 +525,7 @@ export function createCgMode(options: CgModeOptions): CgMode {
   };
   document.addEventListener("keydown", onKeyDown, true);
 
-  // ── État initial ──
+  // État initial
   setCategory(category);
   if (tiles.length === 0 && cgCatalogSize(catalog) === 0) back.focus();
 

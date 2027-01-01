@@ -1,7 +1,7 @@
 {
   "name": "mahoyo-web",
   "version": "0.1.0",
-  "description": "Port web de Mahoutsukai no Yoru (Mahoyo) — projet réel",
+  "description": "Lecteur web et outils de conversion pour Mahoutsukai no Yoru (PC, 2012)",
   "type": "module",
   "scripts": {
     "pages:index": "tsx tools/page-index.ts",

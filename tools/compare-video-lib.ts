@@ -1,8 +1,3 @@
-/**
- * Logique pure et testable de l'outil de comparaison vidéo mathématique frame par frame
- * (`tools/compare-video.ts`) — 0 token LLM, 100 % calculs mathématiques (SSIM + PSNR via ffmpeg).
- */
-
 import {
   V2_DEFAULT_HYBRID_THRESHOLD,
   type FrameAnalysisV2,

@@ -1,5 +1,5 @@
 /**
- * Étage 1 — Scanner parallélisé d'invariants navigateur sur la walkthrough complète.
+ * Contrôle des scripts en parallèle dans Chromium.
  *
  * Rejoue chaque script `.ks` dans Chromium (Playwright) avec les **vrais assets locaux**
  * (jamais commités), en sautant les pauses de lecture mais en laissant le vrai rendu
@@ -12,7 +12,7 @@
  * - sprites visibles de taille 0×0 ou complètement hors cadre ;
  * - débordements de texte (`scrollHeight > clientHeight + 8`) ;
  * - écrans noirs inattendus (fond image déclaré mais aucun calque `<img>` affiché) ;
- * - blocages / boucles infinies (aucune progression pendant > 10 s) ;
+ * - blocages / boucles infinies (aucune progression pendant > 35 s) ;
  * - warnings moteur (commandes/timelines introuvables, assets manquants).
  *
  * Usage :
@@ -22,34 +22,18 @@
  *
  * Sorties : `reports/qa-walkthrough.json` (ignoré par git). Aucun asset commité.
  */
-import { appendFileSync, createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { createServer as createHttpServer, type Server } from "node:http";
-import { extname, join, normalize, resolve } from "node:path";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import type { StoryChain } from "../src/core/story-chain.js";
+import { resolveScriptList } from "./qa-scripts.js";
 import { chromium, type Browser, type Page } from "playwright";
+import { captureInputWarning, prepareCapture } from "./prepare-capture.js";
+import { startStaticServer } from "./static-server.js";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const DIST_DIR = join(ROOT, "dist");
 const DEFAULT_ASSETS = join(ROOT, "public");
 const DEFAULT_OUT = join(ROOT, "reports", "qa-walkthrough.json");
-
-const MIME: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "application/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  ".webp": "image/webp",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".svg": "image/svg+xml",
-  ".ogg": "audio/ogg",
-  ".opus": "audio/ogg",
-  ".wav": "audio/wav",
-  ".mp3": "audio/mpeg",
-  ".ks": "text/plain; charset=utf-8",
-  ".woff2": "font/woff2",
-  ".ttf": "font/ttf",
-};
 
 type Cli = {
   assets: string;
@@ -128,114 +112,6 @@ export type ScriptQaResult = {
   issues: QaIssue[];
 };
 
-type StoryChainJson = {
-  version: 1;
-  first: string;
-  next: Record<string, { to: string; then?: string[]; choice?: string; condition?: string }[]>;
-  chapters?: { id: string; label: string; file: string; arc: string }[];
-};
-
-function resolveScriptList(chain: StoryChainJson, cli: Cli): string[] {
-  if (cli.scripts) return cli.scripts;
-  const all = new Set<string>([chain.first]);
-  for (const [k, routes] of Object.entries(chain.next)) {
-    all.add(k);
-    for (const r of routes) {
-      all.add(r.to);
-      for (const t of r.then ?? []) all.add(t);
-    }
-  }
-  let list: string[];
-  if (cli.all) {
-    // Ordre BFS depuis chain.first puis reste trié
-    const ordered: string[] = [];
-    const seen = new Set<string>();
-    const queue = [chain.first];
-    while (queue.length > 0) {
-      const cur = queue.shift()!;
-      if (seen.has(cur)) continue;
-      seen.add(cur);
-      ordered.push(cur);
-      for (const r of chain.next[cur] ?? []) {
-        if (!seen.has(r.to)) queue.push(r.to);
-        for (const t of r.then ?? []) if (!seen.has(t)) queue.push(t);
-      }
-    }
-    for (const s of [...all].sort()) if (!seen.has(s)) ordered.push(s);
-    list = ordered;
-  } else {
-    const ch = cli.chapter ?? "1";
-    const prefix = `${ch}-`;
-    const ordered: string[] = [];
-    const seen = new Set<string>();
-    const start = chain.chapters?.find((c) => c.id === `${ch}-0` || c.id === `${ch}-1`)?.file ?? `${ch}-0.ks`;
-    const queue = [start];
-    while (queue.length > 0) {
-      const cur = queue.shift()!;
-      if (seen.has(cur)) continue;
-      if (ch === "1" && (cur.startsWith("2-") || cur.startsWith("1.5-"))) continue;
-      if (ch !== "1" && !cur.startsWith(prefix) && cur !== start) continue;
-      seen.add(cur);
-      ordered.push(cur);
-      for (const r of chain.next[cur] ?? []) {
-        if (!seen.has(r.to)) queue.push(r.to);
-        for (const t of r.then ?? []) if (!seen.has(t)) queue.push(t);
-      }
-    }
-    list = ordered;
-  }
-  return cli.limit ? list.slice(0, cli.limit) : list;
-}
-
-/** Serveur statique combinant `dist/` (app) et `public/assets` (vrais assets locaux). */
-function startStaticServer(distDir: string, assetsRoot: string): Promise<{ server: Server; baseUrl: string }> {
-  return new Promise((resolveStart, rejectStart) => {
-    const server = createHttpServer((req, res) => {
-      const rawUrl = (req.url ?? "/").split("?")[0]!;
-      let pathname = "/";
-      try {
-        pathname = decodeURIComponent(rawUrl);
-      } catch {
-        res.statusCode = 400;
-        res.end();
-        return;
-      }
-      if (pathname === "/") pathname = "/index.html";
-      const safePath = normalize(pathname).replace(/^(\.\.(\/|\\|$))+/, "");
-      const candidates = safePath.startsWith("/assets/")
-        ? [join(assetsRoot, safePath), join(distDir, safePath)]
-        : [join(distDir, safePath), join(assetsRoot, safePath)];
-
-      let chosen: string | null = null;
-      for (const candidate of candidates) {
-        try {
-          if (existsSync(candidate) && statSync(candidate).isFile()) {
-            chosen = candidate;
-            break;
-          }
-        } catch {
-          // ignore
-        }
-      }
-      if (!chosen) {
-        res.statusCode = 404;
-        res.end("Not found");
-        return;
-      }
-      const ext = extname(chosen).toLowerCase();
-      res.setHeader("Content-Type", MIME[ext] ?? "application/octet-stream");
-      res.setHeader("Cache-Control", "public, max-age=3600");
-      createReadStream(chosen).pipe(res);
-    });
-    server.once("error", rejectStart);
-    server.listen(0, "127.0.0.1", () => {
-      const addr = server.address();
-      if (!addr || typeof addr === "string") return rejectStart(new Error("Port invalide"));
-      resolveStart({ server, baseUrl: `http://127.0.0.1:${addr.port}` });
-    });
-  });
-}
-
 type DomAudit = {
   snap: {
     screen: string;
@@ -277,43 +153,13 @@ async function runScriptCheck(
   });
   const page: Page = await context.newPage();
 
-  // Pré-configuration rapide : texte instantané + skipUnread autorisé, transitions conservées.
-  await page.addInitScript(() => {
-    try {
-      sessionStorage.setItem("mahoyo-review-help-seen", "1");
-      localStorage.setItem(
-        "mahoyo.settings",
-        JSON.stringify({
-          language: "fr",
-          skipUnread: true,
-          display: {
-            textSpeedUnread: 0,
-            textSpeedRead: 0,
-            instantUnreadPage: true,
-            instantReadPage: true,
-            stopAnimations: true,
-            reduceMotion: false,
-          },
-          audio: { muted: true },
-        }),
-      );
-    } catch {
-      // ignore
-    }
+  const warnInput = captureInputWarning(script);
+  await prepareCapture(page, {
+    chapter: { id: script.replace(/\.ks$/i, ""), label: script, file: script, arc: "QA" },
+    language: "fr",
+    instantText: true,
+    stopAnimations: true,
   });
-
-  // Isole strictement le script cible : démarre dessus, termine sans enchaîner sur le suivant.
-  await page.route("**/story-chain.json", (route) =>
-    route.fulfill({
-      contentType: "application/json",
-      body: JSON.stringify({
-        version: 1,
-        first: script,
-        next: {},
-        chapters: [{ id: script.replace(/\.ks$/i, ""), label: script, file: script, arc: "QA" }],
-      }),
-    }),
-  );
 
   let currentPage: number | null = null;
   let currentInst: number | null = null;
@@ -470,27 +316,16 @@ async function runScriptCheck(
       }
 
       if (snap.state === "waiting-choice" && audit.choiceCount > 0) {
-        await page.locator(".mh-ui-choices button").first().click().catch(() => {});
+        await page.locator(".mh-ui-choices button").first().click().catch(warnInput);
         skipArmed = false;
         steps += 1;
         await page.waitForTimeout(25);
-      } else if (snap.state === "waiting-click") {
-        if (!skipArmed) {
-          await page.keyboard.press("f").catch(() => {});
-          skipArmed = true;
-        } else {
-          await page.keyboard.press("Enter").catch(() => {});
-        }
-        steps += 1;
-        await page.waitForTimeout(20);
-      } else if (snap.state === "waiting-wait" || snap.state === "playing") {
-        if (!skipArmed) {
-          await page.keyboard.press("f").catch(() => {});
-          skipArmed = true;
-        } else {
-          await page.keyboard.press("Enter").catch(() => {});
-        }
-        await page.waitForTimeout(25);
+      } else if (snap.state === "waiting-click" || snap.state === "waiting-wait" || snap.state === "playing") {
+        await page.keyboard.press(skipArmed ? "Enter" : "f").catch(warnInput);
+        skipArmed = true;
+        const waitingClick = snap.state === "waiting-click";
+        if (waitingClick) steps += 1;
+        await page.waitForTimeout(waitingClick ? 20 : 25);
       } else {
         await page.waitForTimeout(30);
       }
@@ -517,7 +352,7 @@ async function main(): Promise<void> {
   if (!existsSync(chainPath)) throw new Error(`story-chain.json introuvable : ${chainPath}`);
   if (!existsSync(join(DIST_DIR, "index.html"))) throw new Error(`dist/ manquant — lancez npm run build`);
 
-  const chain = JSON.parse(readFileSync(chainPath, "utf8")) as StoryChainJson;
+  const chain = JSON.parse(readFileSync(chainPath, "utf8")) as StoryChain;
   const scripts = resolveScriptList(chain, cli);
   const checkpointPath = `${cli.out}.jsonl`;
   mkdirSync(resolve(cli.out, ".."), { recursive: true });
@@ -530,7 +365,7 @@ async function main(): Promise<void> {
         const parsed = JSON.parse(line) as ScriptQaResult;
         if (parsed.script) cachedByScript.set(parsed.script, parsed);
       } catch {
-        // ligne partielle ignorée
+        console.warn("[qa-walkthrough] Ligne de reprise illisible, entrée ignorée.");
       }
     }
     console.log(`[qa-walkthrough] reprise (--resume) : ${cachedByScript.size} script(s) déjà en cache`);
@@ -547,7 +382,7 @@ async function main(): Promise<void> {
   }
   console.log(`[qa-walkthrough] ${scripts.length} script(s) au total, ${pendingIndices.length} à exécuter (${cli.workers} workers)`);
 
-  const { server, baseUrl } = await startStaticServer(DIST_DIR, cli.assets);
+  const { server, baseUrl } = await startStaticServer(DIST_DIR, cli.assets, "all");
   const browser = await chromium.launch({ headless: true });
 
   let cursor = 0;

@@ -1,3 +1,4 @@
+import { h } from "./dom.js";
 import {
   actionForEvent,
   bindingFromEvent,
@@ -52,17 +53,6 @@ const DEFAULT_STATUS: PlayerStatus = {
 };
 
 type El = HTMLElement;
-
-function h<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  cls?: string,
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  if (cls) el.className = cls;
-  if (text !== undefined) el.textContent = text;
-  return el;
-}
 
 /** Galerie CG (HUD-15, #208) : catalogue calculé à l'exécution et progression des CG vues. */
 export type CgGallerySource = {
@@ -164,7 +154,7 @@ export class DomUIManager implements UIManager {
     this.soundGallery = options.soundGallery;
   }
 
-  // ── Cycle de vie ──
+  // Cycle de vie
 
   init(root: HTMLElement, commands: PlayerCommands): void {
     if (this.root) this.dispose();
@@ -250,7 +240,7 @@ export class DomUIManager implements UIManager {
     this.status = { ...DEFAULT_STATUS };
   }
 
-  // ── API UIManager ──
+  // API UIManager
 
   show(view: UIView): void {
     const fromGame = this.view.screen === "game";
@@ -398,7 +388,7 @@ export class DomUIManager implements UIManager {
     }
   }
 
-  // ── Helpers internes ──
+  // Helpers internes
 
   /** Pose `lang` sur la racine de l'interface et sur le document (lecteurs d'écran, césure, polices CJK). */
   private applyLang(): void {
@@ -422,25 +412,6 @@ export class DomUIManager implements UIManager {
   ): void {
     target.addEventListener(type, handler);
     this.cleanups.push(() => target.removeEventListener(type, handler));
-  }
-
-  private button(label: string, onClick: () => void, cls = ""): HTMLButtonElement {
-    const btn = h("button", `mh-ui-button ${cls}`.trim(), label);
-    btn.type = "button";
-    btn.addEventListener("click", () => {
-      if (this.inputEnabled) onClick();
-    });
-    return btn;
-  }
-
-  private panel(title: string, cls: string): El {
-    const p = h("section", `mh-ui-panel ${cls}`);
-    p.appendChild(h("h2", "mh-ui-title", title));
-    return p;
-  }
-
-  private backButton(): HTMLButtonElement {
-    return this.button(t("common.back"), () => this.commands?.closeScreen(), "mh-ui-back");
   }
 
   private resolveConfirm(value: boolean): void {
@@ -479,7 +450,7 @@ export class DomUIManager implements UIManager {
     this.touch?.sync(this.view.screen, this.status);
   }
 
-  // ── Galerie CG (HUD-15, #208) ──
+  // Galerie CG (HUD-15, #208)
 
   /** Catalogue CG (calculé une fois) : vide sans manifeste ou sans image de CG. */
   private cgCatalogFor(): CgCatalog {
@@ -515,7 +486,7 @@ export class DomUIManager implements UIManager {
     }
   }
 
-  // ── Galerie sonore (HUD-16, #209) ──
+  // Galerie sonore (HUD-16, #209)
 
   /** Pistes de la galerie (calculées une fois) : vide sans manifeste ou sans BGM. */
   private soundTracksFor(): readonly SoundTrack[] {
@@ -555,7 +526,7 @@ export class DomUIManager implements UIManager {
     }
   }
 
-  // ── Écrans ──
+  // Écrans
 
   private renderTitle(title: Extract<UIView, { screen: "title" }>): void {
     const { scripts, hasContinue, resume, unlockedChapters, quick } = title;
@@ -706,7 +677,7 @@ export class DomUIManager implements UIManager {
     );
   }
 
-  // ── Entrées ──
+  // Entrées
 
   /** Vrai si l'événement vient d'un élément interactif ou d'un panneau (pas du fond de jeu). */
   private onInteractive(target: EventTarget | null): boolean {
@@ -893,13 +864,6 @@ export class DomUIManager implements UIManager {
     }
   }
 
-  /** La touche relâchée correspond-elle à la touche d'avance rapide configurée ? */
-  private isConfiguredFastRelease(e: KeyboardEvent): boolean {
-    if (this.status.fastForwardKey === "enter") return e.key === "Enter";
-    if (this.status.fastForwardKey === "ctrl") return e.key === "Control";
-    return e.key === "Shift";
-  }
-
   private isFastKey(e: KeyboardEvent): boolean {
     if (this.status.fastForwardKey === "enter") return e.key === "Enter";
     if (this.status.fastForwardKey === "ctrl") return e.key === "Control";
@@ -989,7 +953,7 @@ export class DomUIManager implements UIManager {
   }
 
   private onKeyUp(e: KeyboardEvent): void {
-    if (this.fastKeyHeld !== null && this.isConfiguredFastRelease(e) && this.fastForwardKeyMatchesHeld(e)) {
+    if (this.fastKeyHeld !== null && this.isFastKey(e) && this.fastForwardKeyMatchesHeld(e)) {
       this.releaseFastKey();
     }
     // Rétrocompatibilité Ctrl maintenu (lorsque Ctrl n'est pas la touche configurée).

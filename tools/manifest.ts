@@ -218,7 +218,7 @@ function collectStorageRefs(
   });
 }
 
-// ── Manifest depuis résultats réels ──
+// Manifest depuis résultats réels
 
 /**
  * Construit le manifest à partir des résultats réels des tâches.

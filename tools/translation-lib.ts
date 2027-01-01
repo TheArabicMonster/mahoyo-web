@@ -303,7 +303,7 @@ export function compareScripts(
   };
 }
 
-// ── Pauses `[l]` vides (#141) ──
+// Pauses `[l]` vides (#141)
 
 /** Une pause de ligne repérée dans le script, avec sa position dans le texte source. */
 type PauseSite = {

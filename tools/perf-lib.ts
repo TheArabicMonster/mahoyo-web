@@ -194,7 +194,7 @@ function check(
 export function checkBudgets(metrics: PerfMetrics, budgets: PerfBudgets): BudgetCheck[] {
   const browser = metrics.browser;
   return [
-    check("jsGzipBytes", "JS gzip (bundle initial)", "bytes", budgets.jsGzipBytes, metrics.bundle.js.gzipBytes),
+    check("jsGzipBytes", "JS gzip (tous les fichiers)", "bytes", budgets.jsGzipBytes, metrics.bundle.js.gzipBytes),
     check("cssGzipBytes", "CSS gzip", "bytes", budgets.cssGzipBytes, metrics.bundle.css.gzipBytes),
     check("buildMs", "Durée du build", "ms", budgets.buildMs, metrics.buildMs),
     check("firstRenderMs", "Premier rendu (titre visible)", "ms", budgets.firstRenderMs, browser?.firstRenderMs ?? null),
@@ -218,7 +218,7 @@ export function checkBudgets(metrics: PerfMetrics, budgets: PerfBudgets): Budget
   ];
 }
 
-// ── Budgets `scene-ready` (#375, PERF-09) ────────────────────────────────────
+// Budgets `scene-ready` (#375, PERF-09)
 
 export type SceneProfile = "desktop" | "mobile";
 export type ScenePass = "cold" | "warm";
@@ -363,13 +363,4 @@ export function checkSceneBudgets(runs: readonly SceneRunSummary[], budgets: Sce
   return checks;
 }
 
-/** Percentile (interpolation linéaire) d'une liste de nombres ; 0 si vide. */
-export function percentile(values: readonly number[], p: number): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const index = (sorted.length - 1) * p;
-  const lo = Math.floor(index);
-  const hi = Math.ceil(index);
-  if (lo === hi) return sorted[lo]!;
-  return sorted[lo]! * (hi - index) + sorted[hi]! * (index - lo);
-}
+export { percentile } from "./percentile.js";

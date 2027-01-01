@@ -1,5 +1,5 @@
 /**
- * Outil de comparaison vidéo mathématique frame par frame (0 token LLM) — SSIM + PSNR via ffmpeg.
+ * Comparaison image par image avec les filtres SSIM et PSNR de FFmpeg.
  *
  * Deux modes d'entrée :
  * 1. Mode 2 vidéos manuelles : `--ref-video <path> --web-video <path>` (+ timestamps optionnels)
@@ -11,11 +11,13 @@
  * - `report.html` : rapport interactif autonome (sans CDN) avec courbe SSIM synchronisée.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { createReadStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { createServer as createHttpServer, type Server } from "node:http";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import type { Server } from "node:http";
 import { cpus } from "node:os";
-import { basename, extname, join, normalize, resolve } from "node:path";
+import { basename, extname, join, resolve } from "node:path";
 import { chromium } from "playwright";
+import { captureInputWarning, prepareCapture } from "./prepare-capture.js";
+import { startStaticServer } from "./static-server.js";
 import {
   COMPARE_VIDEO_USAGE,
   V2_ANALYSIS_HEIGHT,
@@ -59,74 +61,6 @@ const DEFAULT_OUT_ROOT = join(ROOT, "reports", "video-compare");
 const OFFSET_WIDTH = 64;
 const OFFSET_HEIGHT = 36;
 const OFFSET_FPS = 10;
-
-const MIME: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "application/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  ".webp": "image/webp",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".svg": "image/svg+xml",
-  ".ogg": "audio/ogg",
-  ".opus": "audio/ogg",
-  ".wav": "audio/wav",
-  ".mp3": "audio/mpeg",
-  ".ks": "text/plain; charset=utf-8",
-  ".woff2": "font/woff2",
-  ".ttf": "font/ttf",
-};
-
-function startStaticServer(distDir: string, assetsRoot: string): Promise<{ server: Server; baseUrl: string }> {
-  return new Promise((resolveStart, rejectStart) => {
-    const server = createHttpServer((req, res) => {
-      const rawUrl = (req.url ?? "/").split("?")[0]!;
-      let pathname = "/";
-      try {
-        pathname = decodeURIComponent(rawUrl);
-      } catch {
-        res.statusCode = 400;
-        res.end();
-        return;
-      }
-      if (pathname === "/") pathname = "/index.html";
-      const safePath = normalize(pathname).replace(/^(\.\.(\/|\\|$))+/, "");
-      const candidates = safePath.startsWith("/assets/")
-        ? [join(assetsRoot, safePath), join(distDir, safePath)]
-        : [join(distDir, safePath), join(assetsRoot, safePath)];
-      let chosen: string | null = null;
-      for (const candidate of candidates) {
-        try {
-          if (existsSync(candidate) && statSync(candidate).isFile()) {
-            chosen = candidate;
-            break;
-          }
-        } catch {
-          // ignore
-        }
-      }
-      if (!chosen) {
-        res.statusCode = 404;
-        res.end("Not found");
-        return;
-      }
-      const ext = extname(chosen).toLowerCase();
-      res.setHeader("Content-Type", MIME[ext] ?? "application/octet-stream");
-      if (safePath.startsWith("/assets/")) {
-        res.setHeader("Cache-Control", "public, max-age=3600");
-      }
-      createReadStream(chosen).pipe(res);
-    });
-    server.once("error", rejectStart);
-    server.listen(0, "127.0.0.1", () => {
-      const addr = server.address();
-      if (!addr || typeof addr === "string") return rejectStart(new Error("Port invalide"));
-      resolveStart({ server, baseUrl: `http://127.0.0.1:${addr.port}` });
-    });
-  });
-}
 
 /** Mesure la durée d'une vidéo via ffprobe (avec repli par paquets si l'en-tête WebM omet la durée). */
 function probeVideoDuration(videoPath: string): number | null {
@@ -249,7 +183,7 @@ async function capturePlaywrightVideo(
       throw new Error("dist/index.html introuvable — lancez `npm run build` ou passez `--url http://localhost:5173`");
     }
     const assetsRoot = resolve(ROOT, cli.assets);
-    const started = await startStaticServer(DIST_DIR, assetsRoot);
+    const started = await startStaticServer(DIST_DIR, assetsRoot, "assets");
     server = started.server;
     baseUrl = started.baseUrl;
   }
@@ -282,45 +216,13 @@ async function capturePlaywrightVideo(
     const page = await context.newPage();
     pageCreateWallMs = Date.now();
 
-    await page.addInitScript(
-      ({ lang, instantText }: { lang: string; instantText: boolean }) => {
-        try {
-          sessionStorage.setItem("mahoyo-review-help-seen", "1");
-          localStorage.setItem(
-            "mahoyo.settings",
-            JSON.stringify({
-              language: lang,
-              skipUnread: true,
-              display: {
-                textSpeedUnread: instantText ? 0 : 30,
-                textSpeedRead: 0,
-                instantUnreadPage: instantText,
-                instantReadPage: true,
-                fastForwardScope: "all",
-                stopAnimations: false,
-                reduceMotion: false,
-              },
-              audio: { muted: true },
-            }),
-          );
-        } catch {
-          // ignore
-        }
-      },
-      { lang: cli.lang, instantText: cli.instantText },
-    );
-
-    await page.route("**/story-chain.json", (route) =>
-      route.fulfill({
-        contentType: "application/json",
-        body: JSON.stringify({
-          version: 1,
-          first: scriptName,
-          next: {},
-          chapters: [{ id: "cmp-video", label: "Compare", file: scriptName, arc: "Compare" }],
-        }),
-      }),
-    );
+    const warnInput = captureInputWarning(scriptName);
+    await prepareCapture(page, {
+      chapter: { id: "cmp-video", label: "Compare", file: scriptName, arc: "Compare" },
+      language: cli.lang,
+      instantText: cli.instantText,
+      stopAnimations: false,
+    });
 
     await page.goto(buildEntryUrl(baseUrl), { waitUntil: "domcontentloaded", timeout: 25_000 });
     await page.locator(".mh-ui-new-game").waitFor({ state: "visible", timeout: 25_000 });
@@ -435,10 +337,10 @@ async function capturePlaywrightVideo(
         }
         if (snap.state === "waiting-choice" && choices > 0) {
           if (ctrlHeld) {
-            await page.keyboard.up("Control").catch(() => undefined);
+            await page.keyboard.up("Control").catch(warnInput);
             ctrlHeld = false;
           }
-          await page.locator(".mh-ui-choices button").first().click().catch(() => undefined);
+          await page.locator(".mh-ui-choices button").first().click().catch(warnInput);
           await page.waitForTimeout(40);
           continue;
         }
@@ -446,19 +348,19 @@ async function capturePlaywrightVideo(
         const remaining = curPage !== null ? cli.fromPage - curPage : 10;
         if (remaining > 2) {
           if (!ctrlHeld) {
-            await page.keyboard.down("Control").catch(() => undefined);
+            await page.keyboard.down("Control").catch(warnInput);
             ctrlHeld = true;
           }
           await page.waitForTimeout(40);
         } else {
           if (ctrlHeld) {
-            await page.keyboard.up("Control").catch(() => undefined);
+            await page.keyboard.up("Control").catch(warnInput);
             ctrlHeld = false;
           }
           if (snap.mode === "skip") {
             await page.waitForTimeout(30);
           } else if (snap.state === "waiting-click") {
-            await page.keyboard.press("Enter").catch(() => undefined);
+            await page.keyboard.press("Enter").catch(warnInput);
             await page.waitForTimeout(70);
           } else {
             await page.waitForTimeout(40);
@@ -466,7 +368,7 @@ async function capturePlaywrightVideo(
         }
       }
       if (ctrlHeld) {
-        await page.keyboard.up("Control").catch(() => undefined);
+        await page.keyboard.up("Control").catch(warnInput);
         ctrlHeld = false;
       }
       if (reachedPage === null) {
@@ -518,7 +420,7 @@ async function capturePlaywrightVideo(
           break;
         }
         if (snap.state === "waiting-choice" && choices > 0) {
-          await page.locator(".mh-ui-choices button").first().click().catch(() => undefined);
+          await page.locator(".mh-ui-choices button").first().click().catch(warnInput);
           lastStaticAt = 0;
         } else if (snap.state === "waiting-click") {
           if (activeAnims > 0 || snap.transition !== null) {
@@ -526,7 +428,7 @@ async function capturePlaywrightVideo(
           } else {
             if (lastStaticAt === 0) lastStaticAt = Date.now();
             if (Date.now() - lastStaticAt >= cli.clickDelayMs) {
-              await page.keyboard.press("Enter").catch(() => undefined);
+              await page.keyboard.press("Enter").catch(warnInput);
               lastStaticAt = 0;
             }
           }

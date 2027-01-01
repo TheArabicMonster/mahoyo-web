@@ -141,12 +141,17 @@ export function migrateSaveRecord(raw: unknown): SaveRecord | null {
 /** Préfixe des clés localStorage historiques des sauvegardes. */
 export const LOCAL_SAVE_PREFIX = "mahoyo.save.";
 
-export function createLocalSaveStore(storage: Storage = localStorage, prefix = LOCAL_SAVE_PREFIX): SaveStore {
+export function createLocalSaveStore(storage: Storage | null = resolveLocalStorage(), prefix = LOCAL_SAVE_PREFIX): SaveStore {
+  if (!storage) {
+    console.warn("Stockage local indisponible, sauvegardes limitées à cette session.");
+    return createMemorySaveStore();
+  }
   const read = (slot: SlotId): SaveRecord | null => {
     try {
       const raw = storage.getItem(prefix + String(slot));
       return raw ? migrateSaveRecord(JSON.parse(raw)) : null;
-    } catch {
+    } catch (error) {
+      console.warn("Sauvegarde locale illisible", slot, error instanceof Error ? error.name : "Erreur");
       return null;
     }
   };
@@ -162,8 +167,8 @@ export function createLocalSaveStore(storage: Storage = localStorage, prefix = L
           const record = slot === null ? null : read(slot);
           if (slot !== null && record) entries.push({ slot, record });
         }
-      } catch {
-        return entries;
+      } catch (error) {
+        console.warn("Liste de sauvegardes incomplète", error);
       }
       return entries;
     },

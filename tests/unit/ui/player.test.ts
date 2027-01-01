@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
+import { createAssetResolver } from "@/core/asset-resolver.js";
 import { Player, type PlayerDeps, type RuntimeLike } from "@/ui/player.js";
 import { createMemorySaveStore, type SaveRecord } from "@/player/save-store.js";
 import { createMemorySettingsStore } from "@/player/settings-store.js";
@@ -131,6 +132,10 @@ function setup(steps: Step[] = prologue as Step[], extra: Partial<PlayerDeps> = 
   const runtimes: ScriptedRuntime[] = [];
   const player = new Player({
     root: document.body,
+    loadChain: async () => null,
+    loadTimelines: async () => null,
+    loadLanguages: async () => new Map(),
+    loadGraph: async () => null,
     createStageRenderer: () => stage,
     createAudioPlayer: () => audio,
     createUIManager: () => ui,
@@ -164,6 +169,43 @@ async function start(ctx: ReturnType<typeof setup>) {
 }
 
 describe("Player", () => {
+  it("charge les langues sans attendre la fin du chargement des chronologies", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const languages = vi.fn(async () => new Map());
+    const timelines = vi.fn(async () => { await gate; return null; });
+    const ctx = setup(undefined, { loadLanguages: languages, loadTimelines: timelines });
+    current = ctx.player;
+    try {
+      await until(() => timelines.mock.calls.length > 0, "chronologies");
+      expect(languages).toHaveBeenCalledOnce();
+    } finally {
+      release();
+      await ctx.player.ready;
+    }
+  });
+
+  it("ne demande pas la musique du titre si le manifeste ne la contient pas", async () => {
+    const resolver = createAssetResolver({
+      manifest: { version: 1, generatedAt: "", images: {}, audio: {}, scenarios: {} },
+    });
+    const ctx = setup(undefined, { resolver });
+    current = ctx.player;
+    await current.ready;
+    expect(ctx.audio.events.some((event) => event.kind === "play" && event.channel === "bgm")).toBe(false);
+  });
+
+  it("déverrouille le son au premier geste sans conserver le second écouteur", async () => {
+    const ctx = setup();
+    current = ctx.player;
+    await current.ready;
+    expect(ctx.audio.events).toContainEqual(expect.objectContaining({ kind: "play", storage: "m35" }));
+    const unlock = vi.spyOn(ctx.audio, "unlock");
+    window.dispatchEvent(new Event("pointerdown"));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift" }));
+    expect(unlock).toHaveBeenCalledTimes(1);
+  });
+
   it("construit les composants, injecte les commandes et affiche le titre", async () => {
     const ctx = setup();
     current = ctx.player;
@@ -397,6 +439,20 @@ describe("Player", () => {
     await ctx.player.load(1);
     await until(() => ctx.player.currentState === "waiting-click", "chargement");
     expect(ctx.stage.restores).toBe(1);
+  });
+
+  it.each(["QuotaExceededError", "InvalidStateError"])("autosave après %s", async (name) => {
+    const ctx = setup();
+    const put = vi.spyOn(ctx.saveStore, "put").mockRejectedValueOnce(new DOMException("écriture", name));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await start(ctx);
+      await until(() => put.mock.calls.length > 0, "tentative de sauvegarde");
+      expect(put).toHaveBeenCalledTimes(name === "QuotaExceededError" ? 2 : 1);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("automatique"), name);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("autosave à chaque clic et hasContinue au retour au titre", async () => {
@@ -636,6 +692,21 @@ describe("Player", () => {
       expect(ctx.ui.toasts).toHaveLength(0);
       ctx.player.closeScreen();
       expect(ctx.player.currentState).toBe("waiting-click");
+    });
+
+    it("la pause retrouve la dernière page lisible après une page vide", async () => {
+      const step = (page: number, value: string): Step => ({
+        position: { scriptName: "t.ks", page, instruction: 0 },
+        events: [{ kind: "clearText" }, { kind: "text", segments: [{ text: value }] }],
+        stop: { kind: "click", style: "page" },
+      });
+      const ctx = setup([step(0, "  Nuit  "), step(1, "  ")]);
+      await start(ctx);
+      ctx.player.advance();
+      await until(() => ctx.stage.applyCalls.length >= 2 && ctx.player.currentState === "waiting-click");
+      ctx.player.openScreen("pause");
+      await until(() => ctx.ui.views.at(-1)?.screen === "pause");
+      expect(ctx.ui.views.at(-1)).toMatchObject({ info: { quote: "Nuit" } });
     });
 
     it("une entrée par page, alinéas et retours à la ligne conservés", async () => {

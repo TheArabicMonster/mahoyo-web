@@ -1,8 +1,3 @@
-/**
- * Export / import des sauvegardes côté navigateur (#198, WEB-03) : téléchargement du fichier JSON,
- * sélecteur de fichier et messages. La logique est dans `src/player/save-transfer.ts` ; l'habillage final
- * (boutons dans l'écran de sauvegarde) relève de HUD-10 (#196), qui appellera ces fonctions.
- */
 import {
   exportSaves,
   importSavesFromText,

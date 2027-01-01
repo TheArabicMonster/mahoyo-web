@@ -228,6 +228,18 @@ describe("WebAudioPlayer", () => {
     expect(created[0]!.paused).toBe(false);
   });
 
+  it("réessaie aussi après une exception synchrone de play", async () => {
+    const audio = new FakeAudio("test");
+    const start = vi.spyOn(audio, "play").mockImplementationOnce(() => {
+      throw new DOMException("geste requis", "NotAllowedError");
+    });
+    const engine = new WebAudioPlayer({ resolver: createAssetResolver() }, () => audio);
+    engine.apply(play("bgm", "m01", true), { instant: false });
+    await engine.unlock();
+    expect(start).toHaveBeenCalledTimes(2);
+    engine.dispose();
+  });
+
   it("unlock relance les lectures bloquées par l'autoplay", async () => {
     const blockedFactory = new WebAudioPlayer({ resolver: createAssetResolver() }, (url) => {
       const a = new FakeAudio(url);

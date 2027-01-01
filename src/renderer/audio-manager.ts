@@ -220,7 +220,7 @@ export function createSoundEngine(createElement: SoundElementFactory = defaultSo
       emitPosition();
       if (started && typeof started.catch === "function") {
         // Autoplay refusé ou piste illisible : on ne casse pas l'écran, la position reste à 0.
-        return started.catch(() => undefined);
+        return started.catch(() => { console.debug("Lecture de la piste refusée."); });
       }
       return started;
     },
@@ -369,7 +369,7 @@ export class WebAudioPlayer implements AudioPlayer {
     // Corps synchrone : on retente immédiatement les lectures bloquées par l'autoplay,
     // tant que l'on est encore dans le handler du geste utilisateur.
     const ctx = this.ensureAudioContext();
-    if (ctx && ctx.state === "suspended") void ctx.resume().catch(() => {});
+    if (ctx && ctx.state === "suspended") void ctx.resume().catch(() => { console.debug("Reprise audio refusée."); });
     for (const [channel, voice] of this.voices) {
       if (voice.blocked && !voice.suspended && !voice.paused) this.startPlayback(channel, voice);
     }
@@ -393,7 +393,7 @@ export class WebAudioPlayer implements AudioPlayer {
           if (oldest !== undefined) this.audioPreloads.delete(oldest);
         }
       } catch {
-        // Audio indisponible : opportuniste.
+        console.debug("Préchargement audio indisponible.");
       }
     }
     if (kind === "se" && policy === "auto" && this.createAudio === defaultFactory) {
@@ -424,7 +424,7 @@ export class WebAudioPlayer implements AudioPlayer {
         this.seBufferBytes += bytes;
       })
       .catch(() => {
-        // Décodage Web Audio optionnel : le repli HTMLAudioElement reste toujours fonctionnel.
+        console.debug("Décodage Web Audio indisponible, lecture via HTMLAudioElement.");
       })
       .finally(() => {
         this.seBufferInflight.delete(url);
@@ -625,13 +625,13 @@ export class WebAudioPlayer implements AudioPlayer {
     this.seBufferInflight.clear();
     this.seBufferBytes = 0;
     if (this.audioCtx) {
-      void this.audioCtx.close().catch(() => {});
+      void this.audioCtx.close().catch(() => { console.debug("Fermeture audio impossible."); });
       this.audioCtx = null;
     }
     this.disposed = true;
   }
 
-  // ── Interne ──
+  // Interne
 
   private channelGain(channel: AudioChannel): number {
     if (this.settings.muted) return 0;
@@ -786,20 +786,19 @@ export class WebAudioPlayer implements AudioPlayer {
     voice.started = { at: performance.now(), from: currentTimeOf(voice.audio) };
     const audioKind = channel === "bgm" ? ("bgm" as const) : ("se" as const);
     const perf = getPerfProbe();
-    let result: Promise<void> | undefined;
+    const blocked = (error: unknown) => {
+      perf.markAudio(audioKind, "rejected", { url: voice.audio.src });
+      if (this.voices.get(channel) !== voice) return;
+      voice.blocked = true;
+      if (error instanceof Error && error.name !== "NotAllowedError" && error.name !== "AbortError") {
+        console.debug("Lecture audio suspendue", channel, error.name);
+      }
+    };
     try {
-      result = voice.audio.play();
-    } catch {
-      result = undefined;
+      voice.audio.play()?.then(() => perf.markAudio(audioKind, "played", { url: voice.audio.src }), blocked);
+    } catch (error) {
+      blocked(error);
     }
-    result?.then(
-      () => perf.markAudio(audioKind, "played", { url: voice.audio.src }),
-      () => {
-        // Autoplay refusé : sera retenté par unlock() ou resume().
-        perf.markAudio(audioKind, "rejected", { url: voice.audio.src });
-        if (this.voices.get(channel) === voice) voice.blocked = true;
-      },
-    );
   }
 
   /** Fin naturelle ou erreur : libère le canal et réveille les waitFor. */

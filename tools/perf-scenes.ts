@@ -28,7 +28,7 @@
  */
 import { spawn, spawnSync } from "child_process";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "fs";
-import { createServer as createNetServer } from "net";
+import { freePort, waitForHttp } from "./local-server.js";
 import { tmpdir } from "os";
 import { dirname, join, resolve } from "path";
 import { deflateSync } from "zlib";
@@ -86,33 +86,7 @@ function parseArgs(argv: readonly string[]): Cli {
   return cli;
 }
 
-function freePort(): Promise<number> {
-  return new Promise((ok, ko) => {
-    const srv = createNetServer();
-    srv.once("error", ko);
-    srv.listen(0, "127.0.0.1", () => {
-      const address = srv.address();
-      const port = typeof address === "object" && address ? address.port : 0;
-      srv.close(() => ok(port));
-    });
-  });
-}
-
-async function waitForHttp(url: string, timeoutMs = 30000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(1500) });
-      if (res.ok) return;
-    } catch {
-      // pas prêt
-    }
-    await new Promise((r) => setTimeout(r, 150));
-  }
-  throw new Error(`serveur non disponible : ${url}`);
-}
-
-// ── PNG de bruit synthétique (placeholders lourds, aucun asset du jeu) ──────
+// PNG de bruit synthétique (placeholders lourds, aucun asset du jeu)
 
 function crc32(buffer: Uint8Array): number {
   let crc = 0xffffffff;
@@ -195,7 +169,7 @@ export function generateHeavyBenchAssets(publicDir: string, scenes = 8): { scrip
   return { script, images: scenes };
 }
 
-// ── Build + serveur `vite preview` ──────────────────────────────────────────
+// Build + serveur `vite preview`
 
 function buildDist(publicDir: string | null): void {
   console.log(`[perf-scenes] build vite${publicDir ? ` (publicDir=${publicDir})` : " (publicDir par défaut)"}…`);
@@ -222,7 +196,7 @@ async function startPreview(): Promise<{ url: string; stop: () => Promise<void> 
   const child = spawn(viteBin, ["preview", "--host", "127.0.0.1", "--port", String(port), "--strictPort"], { cwd: ROOT, stdio: "ignore" });
   const url = `http://127.0.0.1:${port}/`;
   try {
-    await waitForHttp(url);
+    await waitForHttp(url, 30000, 150, 1500);
   } catch (error) {
     child.kill("SIGTERM");
     throw error;
@@ -230,7 +204,7 @@ async function startPreview(): Promise<{ url: string; stop: () => Promise<void> 
   return { url, stop: () => new Promise<void>((done) => { child.kill("SIGTERM"); child.once("exit", () => done()); }) };
 }
 
-// ── Mesure d'une passe ──────────────────────────────────────────────────────
+// Mesure d'une passe
 
 type SceneSample = {
   index: number;
@@ -487,7 +461,7 @@ function summarize(result: RunResult): Record<string, number | null> {
   };
 }
 
-// ── main ────────────────────────────────────────────────────────────────────
+// main
 
 async function main(): Promise<void> {
   const cli = parseArgs(process.argv.slice(2));

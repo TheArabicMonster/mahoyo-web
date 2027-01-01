@@ -1,9 +1,3 @@
-/**
- * Web Worker dédié au lexing + parsing des scripts `.ks` (Phase 3 perf).
- *
- * Déporte `parse(lex(text))` hors du thread principal pour éviter tout micro-gel
- * (> 50 ms) sur les gros chapitres lors des transitions ou du lookahead.
- */
 import { lex } from "./lexer.js";
 import { parse } from "./parser.js";
 import type { ParsedScript } from "./types.js";

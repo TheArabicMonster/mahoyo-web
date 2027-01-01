@@ -1,9 +1,6 @@
-# Design system du HUD (extrait du jeu d'origine)
+# Conception de l’interface
 
-Ce document fixe le langage visuel de l'interface de *Mahoutsukai no Yoru* (version PC 2012, patch FR) pour que
-chaque écran du port web reste cohérent. Il est assez précis pour qu'un agent implémente un nouvel écran **sans voir
-la vidéo**. Les mesures viennent du walkthrough fourni par l'utilisateur (voir
-[`ANALYSE_HUD_ORIGINAL.md`](ANALYSE_HUD_ORIGINAL.md), §1) ; chaque valeur est un fait mesuré, pas un asset.
+Les dimensions, les couleurs et les durées proviennent de [l’analyse de l’édition PC de 2012](ANALYSE_HUD_ORIGINAL.md) avec le patch français.
 
 > Règle de dépôt : aucune image du jeu n'est commitée. Les ornements et cadres sont **décrits** et renvoient aux clés
 > du manifeste d'assets de l'utilisateur (`public/assets/asset-manifest.json`, `images`). Un écran doit fonctionner
@@ -370,15 +367,11 @@ Premier composant à suivre ce principe : `src/ui/night.css` (importé par `src/
 - **Menu** : `<nav aria-label>` de `<button>` : *Start*, *Load*, *Continuer* (si autosave), *Flowchart*, *Config*, *Extra*. Pas d'Exit. Serif, interlettrage 0,25 em, repos `--mh-ink`, survol et focus `--mh-ink-hover` avec lueur, sans contour. Flèches, Début, Fin déplacent le focus ; Entrée et Espace activent (natif).
 - **Extra** : remplace sur place les entrées du menu par Archive, Cgmode, Soundmode, Back (HUD-08, #199, voir §9.9). Les classes `mh-ui-scripts` / `mh-ui-script` et l'attribut `data-file` de la liste des chapitres sont conservés.
 
-### 9.4 Écran « Flowchart » (FLOW-05 / #197, « Chapitres en lignes »)
+### 9.4 Organigramme
 
-`src/ui/flowchart-view.ts` + `flowchart-view.css`, fond `mh-ui-night` (§9.0).
+L’écran affiche les scènes de haut en bas, regroupées par chapitre. L’index latéral permet de rejoindre un chapitre. Une branche indique les choix possibles et un interlude partagé relie deux chapitres. Les bonus se trouvent en fin de parcours.
 
-- **Disposition** : en-tête (titre, compteurs, « Ma position », interrupteur « Tout révéler »), carte sur toute la largeur, pied (aide « Clic sur une scène lue pour la rejouer », légende repliée dans un `<details>`, zoom, « Retour » et rappel Échap). Il n'y a plus de colonne latérale.
-- **Carte** : un chapitre par ligne, lecture de gauche à droite (`layoutRows`), section Bonus en fin ; un interlude partagé entre deux chapitres devient une carte hexagonale.
-- **Nœuds** : 148 × 84 (unités de mise en page), colonnes espacées de 56, branches de 40. Libellés de choix à 12 px : le zoom les agrandit (§9.11).
-
-Détail des états et de l'anti-spoiler : `ENCHAINEMENT_SCRIPTS.md`.
+La grille de `src/ui/flowchart-tree.ts` réserve 112 × 88 unités par scène, avec un espacement de 28 unités entre les colonnes et de 26 entre les niveaux. Voir les [règles de visibilité](ENCHAINEMENT_SCRIPTS.md).
 
 ### 9.5 Écrans de sauvegarde et de chargement (HUD-10 / #196, « Liste et aperçu »)
 
@@ -473,16 +466,11 @@ Pas d'élément visuel : l'URL décrit l'écran ouvert, pour le lien direct, le 
 - **Portrait** : catégories en ligne (← → pour changer, ↓ pour entrer), raccourcis sur une colonne, cibles d'au moins 44 px.
 - **Tests** : `tests/unit/ui/config-screen.test.ts`, `config-screen-css.test.ts`, `tests/e2e/config-screen.spec.ts`.
 
-### 9.11 Interactions du flowchart (FLOW-06 / #202)
+### 9.11 Interactions de l’organigramme
 
-`src/ui/flowchart-viewport.ts` (pan, zoom, mémoire du zoom), `src/ui/flowchart-detail.ts` (volet de détails, relecture), styles dans `flowchart-view.css`. Description des gestes : `ENCHAINEMENT_SCRIPTS.md` (« Interactions »).
+Chaque chapitre se replie et se déplie indépendamment. La barre latérale permet de rejoindre un chapitre. Les flèches déplacent le focus entre les scènes. Début et Fin rejoignent les extrémités du parcours. Entrée ou Espace ouvre le détail d’une scène accessible et Échap le ferme.
 
-- **Disposition** : zoom dans le pied, « Ma position » dans l'en-tête ; volet de détails de 304 px de large à 14 px du haut et 18 px de la droite de la carte. Cibles de 44 px en `pointer: coarse`.
-- **Zoom** : 25 % à 300 %, cran ×1,25. Libellés de choix à 12 px à 100 % (sous les 16 px recommandés, voir 9.4) : 24 px à l'écran à 200 %, ce qui les rend lisibles ; le pincement et `Ctrl` + molette zooment sous le curseur.
-- **Habillage** : tokens `--mh-theme-*` et rayons « Galet » (§9.0). Aucune image, l'icône de centrage est dessinée en CSS.
-- **Curseurs** : `grab` / `grabbing` sur la carte, `pointer` seulement sur les nœuds ouverts ; silhouettes et nœuds révélés non visités gardent le curseur de la carte.
-- **Mouvement** : le zoom est instantané ; le centrage défile en douceur sauf sous `prefers-reduced-motion` (instantané) ; l'animation d'ouverture de l'écran est supprimée dans ce mode.
-- **Tactile** : `touch-action: none` sur la carte (le glissement et le pincement passent par les pointer events) ; cibles de 44 px.
+La disposition des branches est calculée dans `src/ui/flowchart-tree.ts`. La navigation et le volet de détail sont gérés par `flowchart-view.ts` et `flowchart-detail.ts`.
 
 ### 9.12 Transitions plein écran (`src/ui/transitions.ts`, HUD-14 / #205)
 

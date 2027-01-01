@@ -18,7 +18,7 @@
  *     modèle, lancement audio observé vs `audio[].at`, durées d'animation demandées vs `fade` ;
  *  4. **transition ouverture → titre** : durée, opacité, absence de coupure.
  *
- * Mode `--reference <video>` : extraction d'images de la vidéo OP du propriétaire (ffmpeg requis)
+ * Mode `--reference <video>` : extraction d'images de la vidéo OP de référence (ffmpeg requis)
  * puis alignement temporel (corrélation des luminances) et comparaison flash/cuts/MAE finale.
  *
  * Captures, rapports et vidéo restent **hors dépôt** (`--out`, défaut `/tmp/mahoyo-opening`).
@@ -28,7 +28,7 @@
 import { spawn, spawnSync } from "child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "fs";
 import { createServer as createHttpServer } from "http";
-import { createServer as createNetServer } from "net";
+import { freePort, waitForHttp } from "./local-server.js";
 import { extname, join, resolve } from "path";
 import { chromium } from "playwright";
 import { tlaProgress } from "../src/core/easing.js";
@@ -85,32 +85,6 @@ function parseArgs(argv: readonly string[]): Cli {
   return cli;
 }
 
-function freePort(): Promise<number> {
-  return new Promise((ok, ko) => {
-    const srv = createNetServer();
-    srv.once("error", ko);
-    srv.listen(0, "127.0.0.1", () => {
-      const address = srv.address();
-      const port = typeof address === "object" && address ? address.port : 0;
-      srv.close(() => ok(port));
-    });
-  });
-}
-
-async function waitForHttp(url: string, timeoutMs = 20000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(1000) });
-      if (res.ok) return;
-    } catch {
-      // pas prêt
-    }
-    await new Promise((r) => setTimeout(r, 120));
-  }
-  throw new Error(`serveur non disponible : ${url}`);
-}
-
 function startFileServer(rootDir: string): Promise<{ url: string; stop: () => Promise<void> }> {
   return new Promise((ok) => {
     const server = createHttpServer((req, res) => {
@@ -137,7 +111,7 @@ function startFileServer(rootDir: string): Promise<{ url: string; stop: () => Pr
   });
 }
 
-// ── Modèle `timelines.json` ──────────────────────────────────────────────────
+// Modèle `timelines.json`
 
 type SceneBg = { at: number; storage: string; fade?: number; left?: number; top?: number; zoomx?: number; zoomy?: number; rotate?: number };
 type SceneMove = { at: number; left?: number; top?: number; time: number; accel?: number };
@@ -225,7 +199,7 @@ function expectedLayerAt(scene: OpeningScene, id: string, time: number): { x: nu
   return current;
 }
 
-// ── Capture ──────────────────────────────────────────────────────────────────
+// Capture
 
 type DomSample = {
   t: number;
@@ -265,7 +239,7 @@ async function capture(cli: Cli): Promise<{ framesDir: string; samples: DomSampl
   });
   void log;
   const baseUrl = `http://127.0.0.1:${port}/`;
-  await waitForHttp(baseUrl);
+  await waitForHttp(baseUrl, 20000, 120);
 
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
@@ -448,7 +422,7 @@ async function capture(cli: Cli): Promise<{ framesDir: string; samples: DomSampl
   }
 }
 
-// ── Analyse ─────────────────────────────────────────────────────────────────
+// Analyse
 
 type FrameLuminance = { t: number; value: number };
 
@@ -652,7 +626,7 @@ async function main(): Promise<void> {
       .filter((entry): entry is { t: number; delta: number } => entry !== null && entry.delta > CUT_DELTA)
       .filter((entry) => !flash.intervals.some((interval) => entry.t >= interval.startMs - 200 && entry.t <= interval.endMs + 200));
 
-    // ── Panoramique final : positions du fond aux instants clés du modèle ──
+    // Panoramique final : positions du fond aux instants clés du modèle
     const bgCheckpoints = KEY_TIMES.map((modelTime) => {
       const sampleTime = modelTime + scheduleOffsetMs;
       const lastSample = samples.at(-1)?.t ?? 0;
@@ -685,7 +659,7 @@ async function main(): Promise<void> {
       frozen: observedTops.length > 0 ? Math.max(...observedTops) - Math.min(...observedTops) < 5 : true,
     };
 
-    // ── Calques finaux : 12_手前c (L8) et 00_タイトル (L6/L11) ──
+    // Calques finaux : 12_手前c (L8) et 00_タイトル (L6/L11)
     const layerCheckpoints = ["L8", "L11"].flatMap((layerId) =>
       KEY_TIMES.map((modelTime) => {
         const expected = expectedLayerAt(scene, layerId, modelTime);
@@ -702,7 +676,7 @@ async function main(): Promise<void> {
       }),
     );
 
-    // ── Logo `00_タイトル` : apparition sur le ciel (panoramique final) ──
+    // Logo `00_タイトル` : apparition sur le ciel (panoramique final)
     const logoAtMs = 176750; // opacité pleine du calque L11 (173 750 + 3 000 ms)
     const logoExpected = expectedBgAt(scene, logoAtMs);
     const lastSampleForLogo = samples.at(-1)?.t ?? 0;
@@ -715,7 +689,7 @@ async function main(): Promise<void> {
       deltaTopPx: logoObserved && logoObserved.bg.top !== null ? Math.round((logoObserved.bg.top - logoExpected.top) * 10) / 10 : null,
     };
 
-    // ── Sync : changements de fond observés vs modèle, audio observé vs modèle ──
+    // Sync : changements de fond observés vs modèle, audio observé vs modèle
     const bgChanges = samples
       .map((sample, index) => (index === 0 ? null : { t: sample.t, from: decodeStorage(samples[index - 1]!.bg.storage), to: decodeStorage(sample.bg.storage) }))
       .filter((entry): entry is { t: number; from: string; to: string } => entry !== null && entry.from !== entry.to && entry.to !== "");
@@ -730,7 +704,7 @@ async function main(): Promise<void> {
     const animationDurations = [...new Set(samples.flatMap((sample) => sample.animations.map((animation) => animation.duration)))].sort((a, b) => a - b);
     const fadeDurations = [...new Set(scene.bg.map((entry) => entry.fade ?? 0).filter((fade) => fade > 0))].sort((a, b) => a - b);
 
-    // ── Ouverture → titre ──
+    // Ouverture → titre
     const firstGame = samples.find((sample) => sample.overlay === "game" && sample.phase === "idle");
     const lastGame = [...samples].reverse().find((sample) => sample.overlay === "game");
     const titleSamples = samples.filter((sample) => sample.title);
@@ -817,7 +791,7 @@ async function main(): Promise<void> {
         `fermeture → titre : ${titleTransition.closingTransitionMs === null ? "n/a" : `${titleTransition.closingTransitionMs} ms`} ; phases : ${titleTransition.phases.map((phase) => `${phase.phase}=${phase.durationMs} ms`).join(", ")}`,
     );
 
-    // ── Mode référence (vidéo OP du propriétaire) ──
+    // Mode référence (vidéo de référence)
     if (cli.reference !== null) {
       const referenceFrames = extractReferenceFrames(cli.reference, join(cli.out, "reference-frames"));
       if (referenceFrames) {

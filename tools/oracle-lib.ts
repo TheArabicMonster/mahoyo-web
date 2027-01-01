@@ -135,7 +135,7 @@ export function pageOf(page: PageState, dims?: ImageDims): OraclePage {
   return { base, layers };
 }
 
-// ── Comparaison ──
+// Comparaison
 
 export type DiffKind =
   | "bg.storage"

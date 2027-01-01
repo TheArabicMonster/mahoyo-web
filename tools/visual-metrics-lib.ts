@@ -1,5 +1,5 @@
 /**
- * Bibliothèque pure de métriques visuelles v2 (0 token LLM, 100 % Node/TypeScript + TypedArrays).
+ * Mesures de similarité sur les plans de luminance et les gradients.
  *
  * Implémente les 5 pistes validées sur le jeu de référence :
  * - Piste 1 : masque texte NVL par crêtes 1D bidirectionnelles (insensible aux contours anime)
@@ -151,7 +151,7 @@ function roundTo(val: number, decimals: number): number {
   return Math.round(val * f) / f;
 }
 
-// ─── Piste 1 : Luminance, masque texte par crêtes 1D et normalisation affine IRLS ───
+// Piste 1 : Luminance, masque texte par crêtes 1D et normalisation affine IRLS
 
 export function rgbToLumaAndSat(rgb: Uint8Array, width: number, height: number): LumaSatBuffers {
   const n = width * height;
@@ -408,7 +408,7 @@ export function affineNormalizeLumaIrls(
   return { a, b, yNorm };
 }
 
-// ─── Piste 2 : SSIM masqué (global + tuilé 8×6) et gradients (GMS, GMSD, Edge Cosine) ───
+// Piste 2 : SSIM masqué (global + tuilé 8×6) et gradients (GMS, GMSD, Edge Cosine)
 
 function ssimBlock(
   yA: Float32Array,
@@ -641,7 +641,7 @@ export function computeMaskedGradientMetrics(
   };
 }
 
-// ─── Piste 3 & Piste 5 : Pyramide multi-échelle de décalage géométrique (Δx, Δy) ───
+// Piste 3 & Piste 5 : Pyramide multi-échelle de décalage géométrique (Δx, Δy)
 
 type PyramidLevel = {
   w: number;
@@ -1135,9 +1135,10 @@ export function analyzeFramePairV2(
     const pyr = buildShiftPyramid(yW, affine.yNorm, mask, width, height);
     if (opts.sprites && opts.sprites.length > 0) {
       spriteDiagnostics = diagnoseSpriteRois(pyr, sobW, sobP, mask, width, height, opts.sprites);
-      const worstSprite = spriteDiagnostics
-        .filter((s) => s.shifted)
-        .sort((a, b) => b.gain - a.gain)[0];
+      let worstSprite: SpriteRoiDiagnostic | undefined;
+      for (const sprite of spriteDiagnostics) {
+        if (sprite.shifted && (!worstSprite || sprite.gain > worstSprite.gain)) worstSprite = sprite;
+      }
       if (worstSprite) {
         shift = {
           region: worstSprite.storage || worstSprite.id,
@@ -1224,7 +1225,7 @@ export function analyzeFramePairV2(
   };
 }
 
-// ─── Piste 4 : Empreinte gradients 16×9, Viterbi DP monotone, steady-state & panoramiques ───
+// Piste 4 : Empreinte gradients 16×9, Viterbi DP monotone, steady-state & panoramiques
 
 /** Calcule une grille 16×9 d'énergie de gradients Sobel (0..255) sur une miniature RGB (ex. 64×36). */
 export function computeEdgeGrid16x9(rgb: Uint8Array, width = 64, height = 36): number[] {

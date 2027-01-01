@@ -36,7 +36,7 @@ const THUMBS = "thumbnails";
 /** Au-delà, on considère qu'IndexedDB ne répondra pas (certains navigateurs en navigation privée) et on replie. */
 const DEFAULT_OPEN_TIMEOUT_MS = 4000;
 
-// ── Utilitaires IndexedDB ──
+// Utilitaires IndexedDB
 
 function openDatabase(factory: IDBFactory, name: string, timeoutMs: number): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -150,7 +150,7 @@ function isLocked(value: unknown): boolean {
   return typeof value === "object" && value !== null && (value as { locked?: unknown }).locked === true;
 }
 
-// ── Magasin IndexedDB ──
+// Magasin IndexedDB
 
 /** Magasin sur une base déjà ouverte. `get` et `list` ne rejettent pas (lecture impossible = vide). */
 export function createIndexedDbSaveStore(db: IDBDatabase): SaveStore {
@@ -240,7 +240,7 @@ export function createIndexedDbSaveStore(db: IDBDatabase): SaveStore {
   };
 }
 
-// ── Migration depuis localStorage ──
+// Migration depuis localStorage
 
 export type MigrationReport = {
   /** Anciennes clés copiées, vérifiées, puis retirées du localStorage. */
@@ -290,7 +290,8 @@ export async function migrateLocalSaves(
       const key = storage.key(i);
       if (key !== null && key.startsWith(prefix)) keys.push(key);
     }
-  } catch {
+  } catch (error) {
+    console.warn("Inventaire des sauvegardes locales impossible", error);
     return report;
   }
   keys = keys.filter((key) => parseSlotKey(key.slice(prefix.length)) !== null);
@@ -340,11 +341,11 @@ function removeKey(storage: Storage, key: string): void {
   try {
     storage.removeItem(key);
   } catch {
-    /* la clé restera ; elle sera retrouvée à l'identique au prochain lancement */
+    console.warn("Copie locale conservée après migration", key);
   }
 }
 
-// ── Point d'entrée avec repli ──
+// Point d'entrée avec repli
 
 export type SaveBackend = "indexeddb" | "localstorage" | "memory";
 
@@ -386,7 +387,10 @@ export function createSaveStore(options: CreateSaveStoreOptions = {}): Resilient
       try {
         const db = await openDatabase(factory, options.dbName ?? SAVE_DB_NAME, options.openTimeoutMs ?? DEFAULT_OPEN_TIMEOUT_MS);
         const store = createIndexedDbSaveStore(db);
-        const report = storage ? await migrateLocalSaves(store, storage).catch(() => null) : null;
+        const report = storage ? await migrateLocalSaves(store, storage).catch((error) => {
+          console.warn("Migration des sauvegardes interrompue", error);
+          return null;
+        }) : null;
         return { store, backend: "indexeddb", report };
       } catch (err) {
         console.warn("[save-store] IndexedDB indisponible, repli sur localStorage :", err);

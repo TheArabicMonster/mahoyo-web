@@ -24,6 +24,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { loadScenario } from "./load-scenario.js";
 import { lex } from "../src/kag/lexer.js";
 import { parse } from "../src/kag/parser.js";
 import { Runtime, type PageState, type RuntimeTraceSample } from "../src/kag/runtime.js";
@@ -345,15 +346,6 @@ function summarizeInstruction(instruction: Instruction): string {
   return instruction.kind;
 }
 
-async function loadScenario(assetsDir: string, storage: string): Promise<ParsedScript | null> {
-  const candidates = [storage, `${storage}.ks`, `${storage}.KS`].map((name) => join(assetsDir, "scenario", name));
-  for (const path of candidates) {
-    if (!existsSync(path)) continue;
-    return parse(lex(readFileSync(path, "utf-8")));
-  }
-  return null;
-}
-
 /** Rejoue un script et renvoie la trace complète. Exporté pour les tests. */
 export async function runTrace(scriptPath: string, assetsDir: string, maxSteps = DEFAULT_MAX_STEPS): Promise<{
   report: TraceReport;
@@ -386,7 +378,7 @@ export async function runTrace(scriptPath: string, assetsDir: string, maxSteps =
   runtime.onWarning = (message: string) => {
     if (!message.includes("__line")) warnings.push(message);
   };
-  runtime.scriptLoader = (storage: string) => loadScenario(assetsDir, storage);
+  runtime.scriptLoader = (storage) => loadScenario(assetsDir, storage);
 
   const samples: SampleTrace[] = [];
   runtime.onTrace = (sample: RuntimeTraceSample) => {

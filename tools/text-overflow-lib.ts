@@ -10,6 +10,7 @@
  * Ce module ne dépend d'aucun DOM : extraction des pages de texte (runtime KAG), conversions
  * d'unités, verdict de débordement, agrégats et rendu du rapport Markdown (sans texte du jeu).
  */
+import { percentile } from "./percentile.js";
 import { parse } from "../src/kag/parser.js";
 import { lex } from "../src/kag/lexer.js";
 import { Runtime } from "../src/kag/runtime.js";
@@ -222,7 +223,7 @@ export function compareFontSize(scriptPx: number): FontSizeComparison {
   };
 }
 
-// ── Extraction des pages de texte ─────────────────────────────────────────────
+// Extraction des pages de texte
 
 /** Fragment de texte d'une page, avec la taille `@font size=` éventuelle (px du repère original). */
 export type TextRun = { text: string; scriptSize?: number };
@@ -344,7 +345,7 @@ export function extractTextPages(
   return pages;
 }
 
-// ── Verdict de débordement ────────────────────────────────────────────────────
+// Verdict de débordement
 
 /** Mesure rendue d'une page dans un navigateur (exprimée en px du stage, comme la boîte). */
 export type PageMeasurement = {
@@ -397,15 +398,7 @@ export type OverflowSummary = {
   worstPages: PageVerdict[];
 };
 
-export function percentile(values: readonly number[], p: number): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const index = (sorted.length - 1) * p;
-  const lo = Math.floor(index);
-  const hi = Math.ceil(index);
-  if (lo === hi) return sorted[lo]!;
-  return sorted[lo]! * (hi - index) + sorted[hi]! * (index - lo);
-}
+export { percentile };
 
 export function summarizeVerdicts(verdicts: readonly PageVerdict[], worstCount = 10): OverflowSummary {
   const byCause: Record<OverflowCause, number> = { ok: 0, hauteur: 0, largeur: 0, "les-deux": 0 };
@@ -426,7 +419,7 @@ export function summarizeVerdicts(verdicts: readonly PageVerdict[], worstCount =
   };
 }
 
-// ── Rapport (JSON + Markdown) ─────────────────────────────────────────────────
+// Rapport (JSON + Markdown)
 
 export type NominalSceneAnalysis = {
   script: string;
@@ -513,7 +506,7 @@ export type TextOverflowReport = {
   glyphProbes: GlyphProbe[];
   /** Constantes du port utilisées pour la mesure (px du stage). */
   box: { nominalFontPx: number; lineHeight: number; areaHeightPx: number; leftMarginStagePx: number };
-  /** Ce que l'original laisse comme marge gauche (mesure vidéo du propriétaire, cf. #319). */
+  /** Ce que l'original laisse comme marge gauche (mesure vidéo, cf. #319). */
   originalMarginScreenPx: number;
   /** Écart de marge gauche du port vs original (px écran). */
   marginDeltaScreenPx: number;
@@ -680,7 +673,7 @@ export function buildMarkdownReport(report: TextOverflowReport): string {
     );
     lines.push("");
     lines.push(
-      `Écart d'encre (x-height/capitale) port/original mesuré par le propriétaire : **×${v.inkRatio.toFixed(3)}** — ` +
+      `Écart d'encre (x-height/capitale) port/original mesuré sur la vidéo : **×${v.inkRatio.toFixed(3)}** — ` +
         "c'est un écart **cosmétique** (approximation `text-font-metrics`, `size-adjust` éventuel) ; il ne modifie ni la " +
         "taille em ni le pas des glyphes, donc il ne justifie **pas** de réduire la police.",
     );

@@ -208,7 +208,7 @@ function decodeTlg5(buf: Uint8Array, offset: number): TlgImage {
   return { width, height, channels, rgba };
 }
 
-// ── TLG6 ──
+// TLG6
 
 /** Longueurs de plages de la table Golomb (4 contextes, 9 paramètres `k`, somme 1024). */
 const TLG6_GOLOMB_RUNS: readonly (readonly number[])[] = [
@@ -437,7 +437,7 @@ export function decodeTlg(buf: Uint8Array): TlgImage {
   throw new TlgFormatError("signature TLG inconnue (fichier chiffré ou autre format)");
 }
 
-// ── Écriture PNG ──
+// Écriture PNG
 
 let crcTable: Uint32Array | undefined;
 

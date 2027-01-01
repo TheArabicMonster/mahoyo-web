@@ -96,7 +96,7 @@ test.describe("PWA installable et hors ligne", () => {
       return { total: uniquePaths.length, hits, ratio: uniquePaths.length > 0 ? hits / uniquePaths.length : 1, missing };
     }, assetsVersion);
     expect(hitRatio.total).toBeGreaterThan(0);
-    expect(hitRatio.ratio).toBeGreaterThanOrEqual(0.95);
+    expect(hitRatio.ratio, JSON.stringify(hitRatio)).toBeGreaterThanOrEqual(0.95);
 
     // 6. Purge à l'activation : un ancien cache d'assets factice est supprimé quand le SW
     //    s'active (pas pendant les fetches). On enregistre le même SW avec une URL de script

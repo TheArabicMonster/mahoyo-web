@@ -117,13 +117,19 @@ export function estimateCorrections(
   for (const [name, entry] of Object.entries(sprites)) {
     const key = poseKey(name);
     if (!key || entry.estimated || entry.centerCorrect === undefined || entry.verticalCorrect === undefined) continue;
-    measured.set(key, [...(measured.get(key) ?? []), name].sort());
+    const names = measured.get(key);
+    if (names) names.push(name);
+    else measured.set(key, [name]);
+  }
+  for (const names of measured.values()) {
+    names.sort();
+    if (names.length > MAX_REFERENCES) names.length = MAX_REFERENCES;
   }
   const done: string[] = [];
   for (const [name, entry] of Object.entries(sprites)) {
     if (entry.centerCorrect !== undefined || entry.verticalCorrect !== undefined) continue;
     const key = poseKey(name);
-    const references = key ? (measured.get(key) ?? []).slice(0, MAX_REFERENCES) : [];
+    const references = key ? measured.get(key) ?? [] : [];
     if (references.length === 0) continue;
     const target = load(name);
     if (!target) continue;

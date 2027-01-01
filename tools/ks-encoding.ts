@@ -136,13 +136,8 @@ function decodeKirikiriEncrypted(buffer: Buffer, mode: number): DecodeResult {
     }
 
     if (mode === 2) {
-      // Mode 2 : zlib. Après l'en-tête : deux int64 LE (taille compressée,
-      // taille décompressée), puis les données zlib.
-      const header = buffer.subarray(3);
-      //Lire les tailles (int64 LE = 8 octets chacun).
-      const _compressedSize = header.readBigInt64LE(0);
-      const _decompressedSize = header.readBigInt64LE(8);
-      const zlibData = header.subarray(16);
+      // Les deux tailles int64 précèdent le flux zlib après l’en-tête de trois octets.
+      const zlibData = buffer.subarray(3 + 2 * 8);
       const decompressed = inflateSync(zlibData);
       // Le résultat décompressé est de l'UTF-16LE.
       const decoder = new TextDecoder("utf-16le", { fatal: false });

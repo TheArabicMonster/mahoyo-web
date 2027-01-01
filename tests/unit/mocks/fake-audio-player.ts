@@ -2,11 +2,6 @@ import type { AudioChannel, AudioEvent, AudioSnapshot } from "@/kag/events.js";
 import type { SoundEngine, SoundPosition } from "@/renderer/audio-manager.js";
 import type { AudioPlayer, AudioSettings } from "@/renderer/types.js";
 
-/**
- * Mock d'AudioPlayer pour les tests d'orchestration du player. Il implémente aussi le contrat
- * `SoundEngine` de la galerie sonore (HUD-16, #209) : les tests de Sound mode utilisent ainsi
- * directement `FakeAudioPlayer`, comme demandé par l'issue.
- */
 export class FakeAudioPlayer implements AudioPlayer, SoundEngine {
   events: AudioEvent[] = [];
   settings: AudioSettings | null = null;

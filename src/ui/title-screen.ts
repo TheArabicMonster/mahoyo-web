@@ -15,7 +15,7 @@
  *     section.mh-ui-title-extra    (ouverte par Archive) liste des chapitres, voir `archive-view.ts`
  *
  * Extra remplace sur place les entrées du menu par celles du sous-menu (fondu croisé ≈ 1 s, sans
- * animation sous `prefers-reduced-motion`). Pas d'entrée Flowchart dans Extra (décision 2 du propriétaire).
+ * animation sous `prefers-reduced-motion`). Pas d'entrée Flowchart dans Extra.
  * Archive est grisée tant qu'aucun chapitre n'est déverrouillé ; Cgmode et Soundmode le restent tant que
  * leurs écrans (#208, #209) n'existent pas : l'action correspondante est alors absente de `TitleActions`.
  *
@@ -23,6 +23,7 @@
  * Entrée/Espace activent le bouton (natif), Échap = Back (sous-menu) ou retour au sous-menu (Archive).
  * Les entrées grisées restent atteignables (`aria-disabled`) et décrites par un texte masqué.
  */
+import { h } from "./dom.js";
 import { createArchiveView, type ArchiveView } from "./archive-view.js";
 import { t } from "./i18n.js";
 import type { GameLanguage, ScriptSummary } from "./types.js";
@@ -87,13 +88,6 @@ export type TitleScreen = {
   /** Vue affichée : menu principal, sous-menu Extra ou liste Archive. */
   readonly view: TitleView;
 };
-
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  el.className = cls;
-  if (text !== undefined) el.textContent = text;
-  return el;
-}
 
 function entry(label: string, id: string, run: () => void, cls = ""): HTMLButtonElement {
   const btn = h("button", `mh-ui-title-entry ${cls}`.trim(), label);
@@ -313,7 +307,7 @@ export function createTitleScreen(options: TitleScreenOptions): TitleScreen {
     }
   }
 
-  // ── Sous-menu Extra (HUD-08, #199) : remplace les entrées sur place, fondu croisé ──
+  // Sous-menu Extra (HUD-08, #199) : remplace les entrées sur place, fondu croisé
 
   const hasUnlocked = unlockedChapters === undefined ? scripts.length > 0 : unlockedChapters.length > 0;
   const submenu = h("nav", "mh-ui-title-extra-menu is-away");

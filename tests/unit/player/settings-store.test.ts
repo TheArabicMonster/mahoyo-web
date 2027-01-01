@@ -1,4 +1,5 @@
-import { describe, it, expect } from "vitest";
+import { createFakeStorage } from "../../fixtures/storage.js";
+import { describe, it, expect, vi } from "vitest";
 import {
   DEFAULT_SETTINGS,
   createLocalSettingsStore,
@@ -78,24 +79,9 @@ describe("mergeSettings", () => {
   });
 });
 
-/** Storage minimal en mémoire (même rôle que localStorage dans les tests). */
-function fakeStorage(): Storage {
-  const map = new Map<string, string>();
-  return {
-    get length() {
-      return map.size;
-    },
-    clear: () => map.clear(),
-    getItem: (key) => map.get(key) ?? null,
-    key: (index) => [...map.keys()][index] ?? null,
-    removeItem: (key) => void map.delete(key),
-    setItem: (key, value) => void map.set(key, value),
-  } as Storage;
-}
-
 describe("progression CG vue (HUD-15, #208)", () => {
   it("persiste et relit l'ensemble des clés de CG vues", async () => {
-    const storage = fakeStorage();
+    const storage = createFakeStorage();
     const store = createLocalSettingsStore(storage, "test.");
     await store.saveSeenCg(new Set(["cg01", "bg_a"]));
     expect(JSON.parse(storage.getItem("test.cg")!)).toEqual(["cg01", "bg_a"]);
@@ -103,7 +89,7 @@ describe("progression CG vue (HUD-15, #208)", () => {
   });
 
   it("ignore une donnée corrompue, non-tableau ou non textuelle", async () => {
-    const storage = fakeStorage();
+    const storage = createFakeStorage();
     const store = createLocalSettingsStore(storage, "test.");
     storage.setItem("test.cg", "{oops");
     expect(await store.loadSeenCg()).toEqual(new Set());
@@ -126,4 +112,18 @@ describe("progression CG vue (HUD-15, #208)", () => {
     loaded.add("cg02");
     expect(await store.loadSeenCg()).toEqual(new Set(["cg01"]));
   });
+});
+
+it("conserve les réglages pour la session sans localStorage", async () => {
+  vi.stubGlobal("localStorage", undefined);
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const store = createLocalSettingsStore();
+    await store.saveRead(new Set(["demo"]));
+    expect(await store.loadRead()).toEqual(new Set(["demo"]));
+    expect(warn).toHaveBeenCalledOnce();
+  } finally {
+    warn.mockRestore();
+    vi.unstubAllGlobals();
+  }
 });

@@ -1,78 +1,64 @@
-/**
- * Parsing asynchrone des scripts `.ks` avec Web Worker (Phase 3 perf).
- *
- * - Les petits scripts (< `WORKER_THRESHOLD_BYTES`) sont parsés directement sur le
- *   thread principal (< 0,5 ms, évite le coût de sérialisation `postMessage`).
- * - Les scripts plus gros sont déportés dans `parser-worker.ts` pour éliminer les
- *   Long Frames pendant les transitions et le lookahead.
- * - Repli synchrone transparent si `Worker` est indisponible (jsdom, Node, CSP).
- */
 import { lex } from "./lexer.js";
 import { parse } from "./parser.js";
 import type { ParsedScript } from "./types.js";
 
-/** Seuil (octets) à partir duquel le parsing est envoyé au Web Worker. */
+// Le seuil historique est mesuré en unités UTF-16, comme String.length.
 export const WORKER_THRESHOLD_BYTES = 4096;
-
-type PendingJob = {
-  resolve: (script: ParsedScript) => void;
-  reject: (reason: unknown) => void;
-};
 
 let worker: Worker | null = null;
 let workerUnavailable = false;
 let nextId = 1;
-const pending = new Map<number, PendingJob>();
+const pending = new Map<number, (script?: ParsedScript) => void>();
+
+function stopWorker(failed: boolean): void {
+  worker?.terminate();
+  worker = null;
+  workerUnavailable = failed;
+  // Chaque appelant reprend son propre texte sur le thread principal.
+  for (const resolve of pending.values()) resolve();
+  pending.clear();
+  if (failed) console.warn("Worker KAG indisponible, analyse locale des scripts.");
+}
 
 function ensureWorker(): Worker | null {
   if (workerUnavailable || typeof Worker !== "function") return null;
   if (worker) return worker;
   try {
     const instance = new Worker(new URL("./parser-worker.ts", import.meta.url), { type: "module" });
-    instance.onmessage = (event: MessageEvent<{ id: number; script?: ParsedScript; error?: string }>) => {
-      const { id, script, error } = event.data;
-      const job = pending.get(id);
-      if (!job) return;
+    instance.onmessage = (event: MessageEvent<{ id: number; script?: ParsedScript }>) => {
+      const { id, script } = event.data;
+      const resolve = pending.get(id);
+      if (!resolve) return;
       pending.delete(id);
-      if (script) job.resolve(script);
-      else job.reject(new Error(error ?? "Erreur de parsing dans le worker"));
+      if (!script) console.warn("Analyse KAG refusée par le Worker, nouvel essai local.");
+      resolve(script);
     };
-    instance.onerror = () => {
-      workerUnavailable = true;
-      worker = null;
-      for (const [, job] of pending) job.reject(new Error("Worker de parsing indisponible"));
-      pending.clear();
+    instance.onerror = instance.onmessageerror = () => {
+      if (worker === instance) stopWorker(true);
     };
     worker = instance;
     return worker;
   } catch {
-    workerUnavailable = true;
+    stopWorker(true);
     return null;
   }
 }
 
-/** Parse un script `.ks`, dans un Web Worker si sa taille le justifie et que l'environnement le permet. */
 export async function parseScriptAsync(text: string): Promise<ParsedScript> {
-  if (text.length < WORKER_THRESHOLD_BYTES) {
-    return parse(lex(text));
-  }
-  const w = ensureWorker();
-  if (!w) return parse(lex(text));
-  const id = nextId++;
-  try {
-    return await new Promise<ParsedScript>((resolve, reject) => {
-      pending.set(id, { resolve, reject });
-      w.postMessage({ id, text });
-    });
-  } catch {
-    return parse(lex(text));
-  }
+  const instance = text.length >= WORKER_THRESHOLD_BYTES ? ensureWorker() : null;
+  if (!instance) return parse(lex(text));
+  const script = await new Promise<ParsedScript | undefined>((resolve) => {
+    const id = nextId++;
+    pending.set(id, resolve);
+    try {
+      instance.postMessage({ id, text });
+    } catch {
+      stopWorker(true);
+    }
+  });
+  return script ?? parse(lex(text));
 }
 
-/** Termine le worker (utile pour les tests / nettoyage). */
 export function disposeParserWorker(): void {
-  worker?.terminate();
-  worker = null;
-  workerUnavailable = false;
-  pending.clear();
+  stopWorker(false);
 }

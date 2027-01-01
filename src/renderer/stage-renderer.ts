@@ -1,3 +1,4 @@
+import { systemPrefersReducedMotion } from "@/core/reduced-motion.js";
 import { getPerfProbe } from "@/core/perf-probe.js";
 import type { AssetResolver } from "@/core/asset-resolver.js";
 import type {
@@ -26,15 +27,6 @@ import {
 import { compileAction, FEATHER_VAR, resolveKeyframes, type DiscreteChange } from "./action-compiler.js";
 import { sampleTrack } from "./easing-track.js";
 
-/** Nom de storage lisible depuis une URL d'asset (diagnostic mode revue #400). */
-function decodeStorageName(url: string): string {
-  const file = url.split("/").pop() ?? "";
-  try {
-    return decodeURIComponent(file).replace(/\.(png|jpe?g|webp)$/i, "");
-  } catch {
-    return file;
-  }
-}
 import { partbgOrigin, partbgInnerTransform, partbgWrapperTransform, spriteTransform } from "./transform-helpers.js";
 import { partbgClipRect, resolvePlacement, spriteVerticalAnchorY, type ImageSize, type Rect } from "./sprite-placement.js";
 import { SpriteComposer, compositionKey, metaAnchor, monoFrameFor, spriteMetaFor, type SpriteMetaTable } from "./sprite-compose.js";
@@ -61,6 +53,16 @@ import {
 } from "./text-fit.js";
 import { CLICK_GLYPHS, frameImageOpacity, indicatorOffset, resolveFrameStyle, type FrameStyle } from "./text-frame.js";
 import { tlaEasingCss, tlaProgress } from "@/core/easing.js";
+
+/** Nom de storage lisible depuis une URL d'asset (diagnostic mode revue #400). */
+function decodeStorageName(url: string): string {
+  const file = url.split("/").pop() ?? "";
+  try {
+    return decodeURIComponent(file).replace(/\.(png|jpe?g|webp)$/i, "");
+  } catch {
+    return file;
+  }
+}
 
 /**
  * Facteur d'agrandissement du stage : le jeu travaille en 1024×576, le viewport fait 1280×720.
@@ -166,7 +168,7 @@ type TextUnit = {
 /**
  * Implémentation DOM de StageRenderer.
  *
- * Hypothèses simplificatrices (documentées dans docs/agents/A-QUESTIONS.md) :
+ * Hypothèses simplificatrices (documentées dans docs/NOTES_IMPLEMENTATION.md) :
  * - `universal` (image de règle) : masque SVG de luminance animé sur l'ancienne scène
  *   (`startRuleMask`) ; repli en fondu enchaîné si la règle est introuvable.
  * - Les animations se résolvent immédiatement en mode instant ; sinon elles
@@ -214,7 +216,7 @@ export class DomStageRenderer implements StageRenderer {
   private textEl: HTMLElement | null = null;
   private indicatorEl: HTMLElement | null = null;
   private waitEl: HTMLElement | null = null;
-  /** Zone de texte dédiée sous la scène en portrait (#210, décision propriétaire 4). */
+  /** Zone de texte dédiée sous la scène en portrait (#210). */
   private dockEl: HTMLElement | null = null;
   private portraitLayout = false;
   /** Sonde scene-ready (#360) : no-op sauf `?perf=1`. */
@@ -905,9 +907,18 @@ export class DomStageRenderer implements StageRenderer {
         promise = this.staffrollPromise;
         break;
     }
-    if (!promise) return;
-    if (signal.aborted) return;
-    await Promise.race([promise, new Promise<void>((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted"))))]).catch(() => {});
+    if (!promise || signal.aborted) return;
+    await new Promise<void>((resolve) => {
+      const finish = () => {
+        signal.removeEventListener("abort", finish);
+        resolve();
+      };
+      signal.addEventListener("abort", finish);
+      promise.then(finish, (error) => {
+        if (!signal.aborted) console.warn("Échec de l’effet visuel", what, error);
+        finish();
+      });
+    });
   }
 
   hurryText(): void {
@@ -952,7 +963,7 @@ export class DomStageRenderer implements StageRenderer {
         animation.finish();
         animation.commitStyles();
       } catch {
-        /* WAAPI indisponible */
+        console.debug("Impossible de figer la piste à la dernière image.");
       }
     }
     this.trackAnimations.clear();
@@ -1154,7 +1165,7 @@ export class DomStageRenderer implements StageRenderer {
         try {
           ctx.drawImage(el, 0, 0, w, h);
         } catch {
-          /* image non dessinable / CORS */
+          console.debug("Image indisponible pour la vignette.");
         }
       }
       ctx.restore();
@@ -1234,7 +1245,7 @@ export class DomStageRenderer implements StageRenderer {
           try {
             ctx.drawImage(layer, left, top, nw, nh);
           } catch {
-            /* image non dessinable / CORS */
+            console.debug("Image indisponible pour la vignette.");
           }
         }
       }
@@ -1380,7 +1391,7 @@ export class DomStageRenderer implements StageRenderer {
     if (resolve) resolve();
   }
 
-  // ── Interne ──
+  // Interne
 
   private injectStyles(): void {
     if (document.getElementById("mh-stage-styles")) return;
@@ -1763,7 +1774,6 @@ export class DomStageRenderer implements StageRenderer {
         to { transform: translateX(-100%); }
       }
       .mh-stage-wait {
-        /* Anneau retiré à la demande du propriétaire : l'attente reste non interruptible. */
         display: none;
         position: absolute;
         right: 20px;
@@ -2093,7 +2103,7 @@ export class DomStageRenderer implements StageRenderer {
     queueMicrotask(() => {
       if (this.animations.has(id)) return;
       const innerEl = pending.def.isPartbg ? el.querySelector<HTMLElement>(".mh-stage-partbg-img") : null;
-      const ctrl = new AnimationController(pending.def, id, el, (raw) => this.animationImageSrc(id, raw), () => this.stopAnimation(id), innerEl);
+      const ctrl = new AnimationController(pending.def, el, (raw) => this.animationImageSrc(id, raw), () => this.stopAnimation(id), innerEl);
       this.animations.set(id, ctrl);
       this.refreshStableLayers();
     });
@@ -2537,7 +2547,7 @@ export class DomStageRenderer implements StageRenderer {
       }
 
       if (isPartbg) {
-        // ── Partbg : div width×height overflow:hidden + <img> interne ──
+        // Partbg : div width×height overflow:hidden + <img> interne
         let wrapper = el as HTMLElement | undefined;
         if (!wrapper) {
           wrapper = document.createElement("div");
@@ -2623,7 +2633,7 @@ export class DomStageRenderer implements StageRenderer {
         }
         this.spritesEl.appendChild(wrapper);
       } else {
-        // ── Sprite simple : <img> ──
+        // Sprite simple : <img>
         let img = el as HTMLImageElement | undefined;
         if (!img || img.tagName !== "IMG") {
           img = document.createElement("img");
@@ -2835,12 +2845,7 @@ export class DomStageRenderer implements StageRenderer {
     const key = `${track.target}:${track.prop}`;
     const previous = this.trackAnimations.get(key);
     if (previous) {
-      try {
-        previous.commitStyles();
-      } catch {
-        /* WAAPI non disponible / déjà annulée */
-      }
-      previous.cancel();
+      cancelAnimation(previous);
       this.trackAnimations.delete(key);
     }
     const lastValues = track.keyframes[track.keyframes.length - 1];
@@ -2946,12 +2951,7 @@ export class DomStageRenderer implements StageRenderer {
       const animation = el.animate(frames, { duration: track.duration, easing: "linear", fill: "forwards" });
       this.trackAnimations.set(key, animation);
       animation.onfinish = () => {
-        try {
-          animation.commitStyles();
-        } catch {
-          /* ignore */
-        }
-        animation.cancel();
+        cancelAnimation(animation);
         if (this.trackAnimations.get(key) === animation) this.trackAnimations.delete(key);
       };
       return;
@@ -2969,12 +2969,8 @@ export class DomStageRenderer implements StageRenderer {
       const animation = sprite.animate(frames, { duration: track.duration, easing: "linear", fill: "forwards" });
       this.trackAnimations.set(key, animation);
       animation.onfinish = () => {
-        try {
-          animation.commitStyles();
-        } catch {
-          /* ignore */
-        }
-        animation.cancel();
+        cancelAnimation(animation);
+        if (this.trackAnimations.get(key) === animation) this.trackAnimations.delete(key);
       };
     }
   }
@@ -3342,7 +3338,7 @@ export class DomStageRenderer implements StageRenderer {
           animatable.animate([{ translate: fromCss }, { translate: toCss }], { duration: time, easing, fill: "forwards" });
           continue;
         } catch {
-          // Pas de WAAPI exploitable : repli sur la transformation finale.
+          console.debug("Animation indisponible, application de la position finale.");
         }
       }
       el.style.setProperty("translate", toCss);
@@ -3699,7 +3695,7 @@ export class DomStageRenderer implements StageRenderer {
     canvas.width = 1024;
     canvas.height = 576;
     canvas.dataset.effect = "focusline";
-    const reduced = this.prefersReducedMotion();
+    const reduced = systemPrefersReducedMotion();
     const appear = reduced ? 0 : Math.max(0, effect.appear);
     canvas.style.cssText =
       "position:absolute;left:0;top:0;width:1024px;height:576px;pointer-events:none;" +
@@ -3814,7 +3810,6 @@ export class DomStageRenderer implements StageRenderer {
     const effectiveDef = spriteAorder && !def.aorder ? { ...def, aorder: spriteAorder } : def;
     const ctrl = new AnimationController(
       effectiveDef,
-      target,
       el,
       (raw) => this.animationImageSrc(target, raw),
       () => this.stopAnimation(target),
@@ -4009,7 +4004,7 @@ export class DomStageRenderer implements StageRenderer {
     this.stopScreenShake((_, k) => k === key);
     if (target === undefined) this.stopQuake();
     if (opts.instant || !this.container || !this.settings.specialEffects) return;
-    if (this.prefersReducedMotion()) return;
+    if (systemPrefersReducedMotion()) return;
 
     const shake: ActiveShake = { mode: spec.mode, target, x: 0, y: 0, timer: null };
     this.shakes.set(key, shake);
@@ -4060,14 +4055,6 @@ export class DomStageRenderer implements StageRenderer {
     }
   }
 
-  /** `prefers-reduced-motion` : pas d'effet agressif (secousses, apparition animée). */
-  private prefersReducedMotion(): boolean {
-    try {
-      return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-    } catch {
-      return false;
-    }
-  }
 
   /**
    * `@noiseact` : animation des propriétés du bruit (approximation — seules opacité et monocro
@@ -4087,7 +4074,7 @@ export class DomStageRenderer implements StageRenderer {
     this.blendNoise(effect.type);
     const from = event.from > 1 ? event.from / 255 : event.from;
     const target = event.opacity > 1 ? event.opacity / 255 : event.opacity;
-    const time = opts.instant || this.prefersReducedMotion() ? 0 : event.time;
+    const time = opts.instant || systemPrefersReducedMotion() ? 0 : event.time;
     el.style.transition = time > 0 ? `opacity ${time}ms linear` : "none";
     el.style.opacity = String(Math.min(1, Math.max(0, from)));
     el.style.filter = event.monocro ? "grayscale(100%)" : "";
@@ -4759,20 +4746,32 @@ function registerFeatherProperty(): void {
   }
 }
 
-/**
- * Contrôleur d'animation basé sur Web Animations API.
- *
- * - Compile le `AnimationDef` via `compileAction` (keyframes WAAPI + discrete).
- * - Lance `el.animate(...)` sur le sprite persistant (réconciliation PR 5).
- * - Props discrètes (storage/effect/contrast/visible/type/absolute) appliquées
- *   au bon instant via setTimeout.
- * - `loop` → iterations: Infinity. `hurry()` épargne les loops (elles
- *   continuent en arrière-plan) mais résout le promise (pour @wact skip).
- * - `cancel()` (via @stopaction) annule tout.
- *
- * Fallback : si `el.animate` n'existe pas (jsdom), on simule via setTimeout
- * (pas d'animation visuelle, juste la timing + discrete).
- */
+// Sans commitStyles, cancel rétablit le style antérieur à l’animation.
+function cancelAnimation(animation: Animation, preserveStyle = true): void {
+  if (preserveStyle) {
+    try {
+      animation.commitStyles?.();
+    } catch {
+      console.debug("Style d’animation non conservé.");
+    }
+  }
+  try {
+    animation.cancel();
+  } catch {
+    console.debug("Annulation d’animation impossible.");
+  }
+}
+
+function finishAnimation(animation: Animation | null): void {
+  if (!animation) return;
+  try {
+    animation.finish();
+  } catch {
+    // Une animation de durée infinie ne possède pas d’état final.
+    cancelAnimation(animation, false);
+  }
+}
+
 class AnimationController {
   promise: Promise<void>;
   /** Accès en lecture au flag loop (pour waitFor("animation") global : on n'attend pas les loops). */
@@ -4788,7 +4787,6 @@ class AnimationController {
 
   constructor(
     def: AnimationDef,
-    private target: string,
     private el: HTMLElement | null,
     private imageSrc: (raw: string) => string,
     private onDone: () => void,
@@ -4957,106 +4955,36 @@ class AnimationController {
     }
   }
 
-  /** Termine l'animation (résout le promise + onDone). Idempotent. */
+  private releaseChildren(): void {
+    for (const animation of this.childOpacityAnimations) cancelAnimation(animation);
+    this.childOpacityAnimations = [];
+    if (this.maskInnerAnimation) cancelAnimation(this.maskInnerAnimation, false);
+    this.maskInnerAnimation = null;
+  }
+
   private finish(): void {
     if (this.finished) return;
     this.finished = true;
     this.clearTimers();
-    for (const anim of this.childOpacityAnimations) {
-      try {
-        if (typeof (anim as Animation & { commitStyles?: () => void }).commitStyles === "function") {
-          (anim as Animation & { commitStyles: () => void }).commitStyles();
-        }
-      } catch {
-        // ignore
-      }
-      try {
-        anim.cancel();
-      } catch {
-        // ignore
-      }
-    }
-    this.childOpacityAnimations = [];
-    if (this.maskInnerAnimation) {
-      try {
-        this.maskInnerAnimation.cancel();
-      } catch {
-        // ignore
-      }
-      this.maskInnerAnimation = null;
-    }
+    this.releaseChildren();
     this.resolveFn();
     this.onDone();
   }
 
-  /**
-   * Hurry : résout le promise (pour @wact skip) mais ÉPARGNE les loops
-   * (l'animation WAAPI continue en arrière-plan). Pour les animations non-loop,
-   * on termine réellement (finish de l'animation WAAPI).
-   */
   hurry(): void {
     this.clearTimers();
     if (this.isLoop) {
-      // Loop : on résout le promise sans arrêter l'animation.
-      for (const anim of this.childOpacityAnimations) {
-      try {
-        if (typeof (anim as Animation & { commitStyles?: () => void }).commitStyles === "function") {
-          (anim as Animation & { commitStyles: () => void }).commitStyles();
-        }
-      } catch {
-        // ignore
-      }
-      try {
-        anim.cancel();
-      } catch {
-        // ignore
-      }
+      // Libérer @wact sans arrêter l’animation en boucle.
+      this.releaseChildren();
+      this.resolveFn();
+      return;
     }
-    this.childOpacityAnimations = [];
-    if (this.maskInnerAnimation) {
-      try {
-        this.maskInnerAnimation.cancel();
-      } catch {
-        // ignore
-      }
-      this.maskInnerAnimation = null;
-    }
-    this.resolveFn();
-    } else {
-      // Non-loop : termine immédiatement (jump à la fin).
-      // L'inner est terminé avant le wrapper : le finish du wrapper déclenche
-      // onfinish -> finish() -> onDone, ce qui annule le contrôleur et
-      // empêcherait d'atteindre l'inner si on le faisait après.
-      for (const anim of this.childOpacityAnimations) {
-        try {
-          anim.finish();
-        } catch {
-          anim.cancel();
-        }
-      }
-      if (this.maskInnerAnimation) {
-        try {
-          this.maskInnerAnimation.finish();
-        } catch {
-          this.maskInnerAnimation.cancel();
-        }
-      }
-      if (this.innerAnimation) {
-        try {
-          this.innerAnimation.finish();
-        } catch {
-          this.innerAnimation.cancel();
-        }
-      }
-      if (this.animation) {
-        try {
-          this.animation.finish();
-        } catch {
-          this.animation.cancel();
-        }
-      }
-      this.finish();
-    }
+    // La fin du conteneur peut détruire le contrôleur. Terminer ses enfants en premier.
+    for (const animation of this.childOpacityAnimations) finishAnimation(animation);
+    finishAnimation(this.maskInnerAnimation);
+    finishAnimation(this.innerAnimation);
+    finishAnimation(this.animation);
+    this.finish();
   }
 
   /**
@@ -5082,57 +5010,11 @@ class AnimationController {
   cancel(): void {
     this.clearTimers();
     this.finished = true;
-    if (this.animation) {
-      // Preserve the visual state produced by the animation before cancelling,
-      // otherwise WAAPI reverts to the pre-animation style (doc §8).
-      try {
-        if (typeof (this.animation as Animation & { commitStyles?: () => void }).commitStyles === "function") {
-          (this.animation as Animation & { commitStyles: () => void }).commitStyles();
-        }
-      } catch {
-        // ignore (jsdom, animation déjà terminée, etc.)
-      }
-      this.animation.cancel();
-      this.animation = null;
-    }
-    if (this.innerAnimation) {
-      try {
-        if (typeof (this.innerAnimation as Animation & { commitStyles?: () => void }).commitStyles === "function") {
-          (this.innerAnimation as Animation & { commitStyles: () => void }).commitStyles();
-        }
-      } catch {
-        // ignore (jsdom, animation déjà terminée, etc.)
-      }
-      try {
-        this.innerAnimation.cancel();
-      } catch {
-        // ignore
-      }
-      this.innerAnimation = null;
-    }
-    for (const anim of this.childOpacityAnimations) {
-      try {
-        if (typeof (anim as Animation & { commitStyles?: () => void }).commitStyles === "function") {
-          (anim as Animation & { commitStyles: () => void }).commitStyles();
-        }
-      } catch {
-        // ignore
-      }
-      try {
-        anim.cancel();
-      } catch {
-        // ignore
-      }
-    }
-    this.childOpacityAnimations = [];
-    if (this.maskInnerAnimation) {
-      try {
-        this.maskInnerAnimation.cancel();
-      } catch {
-        // ignore
-      }
-      this.maskInnerAnimation = null;
-    }
+    if (this.animation) cancelAnimation(this.animation);
+    if (this.innerAnimation) cancelAnimation(this.innerAnimation);
+    this.animation = null;
+    this.innerAnimation = null;
+    this.releaseChildren();
     this.resolveFn();
   }
 

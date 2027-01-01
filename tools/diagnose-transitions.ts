@@ -18,10 +18,11 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { loadScenario } from "./load-scenario.js";
 import { lex } from "../src/kag/lexer.js";
 import { parse } from "../src/kag/parser.js";
 import { Runtime } from "../src/kag/runtime.js";
-import type { Instruction, PageLayer, ParsedScript } from "../src/kag/types.js";
+import type { Instruction, PageLayer } from "../src/kag/types.js";
 import type { RenderEvent, TransitionSpec } from "../src/kag/events.js";
 import { annotateSource, buildLineMap } from "./trace-visual.js";
 
@@ -83,15 +84,6 @@ function parseArgs(argv: string[]): Cli {
   if (!out) out = join("/tmp", "mahoyo-diag", "transitions.json");
   if (md === "") md = join(dirname(out), "transitions.md");
   return { scripts, assetsDir: resolve(assetsDir), out, md, maxSteps };
-}
-
-async function loadScenario(assetsDir: string, storage: string): Promise<ParsedScript | null> {
-  for (const name of [storage, `${storage}.ks`, `${storage}.KS`]) {
-    const path = join(assetsDir, "scenario", name);
-    if (!existsSync(path)) continue;
-    return parse(lex(readFileSync(path, "utf-8")));
-  }
-  return null;
 }
 
 /** Enregistrement minimal d'un `onTrace` (aucun clone de texte). */
@@ -189,7 +181,7 @@ export async function diagnoseScript(
   runtime.onWarning = (message: string) => {
     if (!message.includes("__line")) warnings.push(message);
   };
-  runtime.scriptLoader = (storage: string) => loadScenario(assetsDir, storage);
+  runtime.scriptLoader = (storage) => loadScenario(assetsDir, storage);
 
   const records: TraceRecord[] = [];
   let step = 0;
