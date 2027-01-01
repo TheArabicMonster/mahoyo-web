@@ -1085,6 +1085,7 @@ export class Player implements PlayerCommands {
   }
 
   async dispose(): Promise<void> {
+    this.removeTitleUnlock();
     document.removeEventListener("visibilitychange", this.onVisibility);
     window.removeEventListener("resize", this.onViewportChange);
     document.removeEventListener("fullscreenchange", this.onFullscreenChange);
@@ -2416,13 +2417,23 @@ export class Player implements PlayerCommands {
       quick: { audio: this.settings.audio, language: this.settings.language, languages: this.availableLanguages() },
     });
     this.setTitleMusic(true);
-    // Sans geste préalable le navigateur refuse la lecture : elle démarre au premier clic ou à la première touche.
-    const unlock = () => void this.audio.unlock().catch(() => {});
-    for (const type of ["pointerdown", "keydown"]) window.addEventListener(type, unlock, { once: true, capture: true });
+    window.addEventListener("pointerdown", this.unlockTitle, true);
+    window.addEventListener("keydown", this.unlockTitle, true);
+  }
+
+  private readonly unlockTitle = (): void => {
+    this.removeTitleUnlock();
+    void this.audio.unlock().catch(() => {});
+  };
+
+  private removeTitleUnlock(): void {
+    window.removeEventListener("pointerdown", this.unlockTitle, true);
+    window.removeEventListener("keydown", this.unlockTitle, true);
   }
 
   setTitleMusic(on: boolean): void {
     if (this.state !== "title") return;
+    if (on && !this.deps.resolver.hasAudio(TITLE_BGM.storage)) return;
     const event: AudioEvent = on
       ? { kind: "play", channel: "bgm", loop: true, ...TITLE_BGM }
       : { kind: "stop", channel: "bgm", fadeOut: 600 };

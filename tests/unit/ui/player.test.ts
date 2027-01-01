@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
+import { createAssetResolver } from "@/core/asset-resolver.js";
 import { Player, type PlayerDeps, type RuntimeLike } from "@/ui/player.js";
 import { createMemorySaveStore, type SaveRecord } from "@/player/save-store.js";
 import { createMemorySettingsStore } from "@/player/settings-store.js";
@@ -164,6 +165,27 @@ async function start(ctx: ReturnType<typeof setup>) {
 }
 
 describe("Player", () => {
+  it("ne demande pas la musique du titre si le manifeste ne la contient pas", async () => {
+    const resolver = createAssetResolver({
+      manifest: { version: 1, generatedAt: "", images: {}, audio: {}, scenarios: {} },
+    });
+    const ctx = setup(undefined, { resolver });
+    current = ctx.player;
+    await current.ready;
+    expect(ctx.audio.events.some((event) => event.kind === "play" && event.channel === "bgm")).toBe(false);
+  });
+
+  it("déverrouille le son au premier geste sans conserver le second écouteur", async () => {
+    const ctx = setup();
+    current = ctx.player;
+    await current.ready;
+    expect(ctx.audio.events).toContainEqual(expect.objectContaining({ kind: "play", storage: "m35" }));
+    const unlock = vi.spyOn(ctx.audio, "unlock");
+    window.dispatchEvent(new Event("pointerdown"));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift" }));
+    expect(unlock).toHaveBeenCalledTimes(1);
+  });
+
   it("construit les composants, injecte les commandes et affiche le titre", async () => {
     const ctx = setup();
     current = ctx.player;

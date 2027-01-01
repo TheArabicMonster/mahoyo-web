@@ -57,9 +57,9 @@ test.describe("Configuration (HUD-09)", () => {
     await page.keyboard.press("End");
     await page.keyboard.press("ArrowUp");
     await expect(page.locator('[data-tab="shortcuts"]')).toBeFocused();
-    // 13 commandes du navigateur, deux touches par action. Quitter est réservé au système.
-    await expect(page.locator(".mh-cfg-keyrow")).toHaveCount(13);
-    await expect(page.locator(".mh-ui-key")).toHaveCount(26);
+    await expect(page.locator(".mh-cfg-keyrow")).toHaveCount(14);
+    await expect(page.locator(".mh-ui-key")).toHaveCount(28);
+    await expect(page.locator('.mh-ui-key[data-action="flowchart"]').first()).toHaveText("M");
     await expect(page.locator('.mh-ui-key[data-action="quit"]')).toHaveCount(0);
     await expect(page.locator('[data-tab="shortcuts"]')).toHaveCSS("outline-style", "none");
     await page.keyboard.press("ArrowRight");
